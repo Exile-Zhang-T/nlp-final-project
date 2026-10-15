@@ -167,6 +167,16 @@ MUTATIONS: tuple[Mutation, ...] = (
         breaks="bad advice is effectively never retired",
     ),
     Mutation(
+        name="adaptive-retirement-floor",
+        path="src/agentevo/memory.py",
+        old="        return max(MIN_USABLE_SAMPLE, min(MIN_USES_FOR_PRUNE, attempts))",
+        new="        return MIN_USES_FOR_PRUNE",
+        breaks=(
+            "the retirement rule becomes unreachable again for any family "
+            "attempted fewer than five times"
+        ),
+    ),
+    Mutation(
         name="tuning-retrieval-weight-floor",
         path="src/agentevo/memory.py",
         old="MIN_RETRIEVAL_WEIGHT = 0.4",

@@ -317,3 +317,83 @@ def test_jsonl_files_are_valid_json_lines(tmp_path: Path) -> None:
         assert path.exists(), f"{name} should have been created"
         for line in path.read_text().splitlines():
             assert isinstance(json.loads(line), dict)
+
+
+# ---------------------------------------------------------------------------
+# the retirement threshold adapts to how much evidence the family has
+# ---------------------------------------------------------------------------
+def _success_episode(task_id: str, family: str):
+    from agentevo.memory import Episode
+
+    return Episode(
+        episode_id="",
+        agent_id="a",
+        task_id=task_id,
+        task_family=family,
+        task_description="d",
+        outcome="success",
+        score=1.0,
+        duration_sec=0.1,
+    )
+
+
+def test_the_retirement_threshold_scales_with_the_family_sample(
+    tmp_path: Path,
+) -> None:
+    """A fixed five is unreachable for a family attempted four times.
+
+    Those were exactly the families where bad advice survived forever, because
+    the rule that was supposed to remove it could never fire.
+    """
+    memory = AgentMemory("a", tmp_path / "a")
+    for index in range(4):
+        memory.record_episode(_success_episode(f"t{index}", "rare"))
+
+    lesson = memory.add_lesson("bad advice", task_family="rare")
+    assert memory.evidence_floor("rare") == 4
+    assert lesson.min_uses == 4
+
+    for _ in range(4):
+        memory.record_feedback(lesson.lesson_id, success=False)
+    assert lesson.status == "deprecated", (
+        "four failures out of four attempts is everything there was to learn"
+    )
+
+
+def test_two_failures_are_never_enough(tmp_path: Path) -> None:
+    """A family that has only been tried once still cannot retire after two."""
+    memory = AgentMemory("a", tmp_path / "a")
+    memory.record_episode(_success_episode("t0", "tiny"))
+    lesson = memory.add_lesson("bad advice", task_family="tiny")
+
+    assert memory.evidence_floor("tiny") == 3
+    for _ in range(2):
+        memory.record_feedback(lesson.lesson_id, success=False)
+    assert lesson.status == "active", "two failures is what a coin does"
+
+
+def test_the_documented_cap_still_binds_on_a_large_family(tmp_path: Path) -> None:
+    """Adaptive below five, fixed at five above it."""
+    memory = AgentMemory("a", tmp_path / "a")
+    for index in range(9):
+        memory.record_episode(_success_episode(f"t{index}", "busy"))
+    assert memory.evidence_floor("busy") == MIN_USES_FOR_PRUNE
+    assert memory.evidence_floor("never-attempted") == MIN_USES_FOR_PRUNE
+
+
+def test_the_floor_is_the_same_whichever_accessor_was_used(tmp_path: Path) -> None:
+    """`status` is derived; it must not depend on the order of calls."""
+    memory = AgentMemory("a", tmp_path / "a")
+    for index in range(4):
+        memory.record_episode(_success_episode(f"t{index}", "rare"))
+
+    fresh = memory.add_lesson("bad advice", task_family="rare")
+    for _ in range(4):
+        memory.record_feedback(fresh.lesson_id, success=False)
+    # No call to lessons()/get_lesson() in between: the floor has to be right
+    # on the object the caller already holds.
+    assert fresh.status == "deprecated"
+
+    fetched = memory.get_lesson(fresh.lesson_id)
+    assert fetched.status == "deprecated"
+    assert [item for item in memory.prune()] == [fetched]

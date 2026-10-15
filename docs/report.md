@@ -2,7 +2,7 @@
 
 Backend: `mock` · sandbox: `guarded` · distilled every 1 sub-task(s)
 
-Generated: 2026-10-15T17:06:51.615815+00:00
+Generated: 2026-10-15T17:31:46.850750+00:00
 
 Every figure below is computed from the recorded run log; nothing is
 transcribed by hand.
@@ -13,7 +13,7 @@ transcribed by hand.
 |---|---|
 | Runs | 80 |
 | **Task Completion Rate** | **76.2%** (61/80) |
-| **Mean Execution Time** | **0.0037 s** |
+| **Mean Execution Time** | **0.0044 s** |
 | Mean tool calls | 2.20 |
 | Mean retries | 0.00 |
 | Mean score | 0.9115 |
@@ -22,8 +22,8 @@ Per run label:
 
 | Run label | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| memory-off | 40 | 67.5% | 0.0037 | 2.20 | 0.00 |
-| memory-on | 40 | 85.0% | 0.0037 | 2.20 | 0.00 |
+| memory-off | 40 | 67.5% | 0.0043 | 2.20 | 0.00 |
+| memory-on | 40 | 85.0% | 0.0044 | 2.20 | 0.00 |
 
 ## 2. Evolution curve
 
@@ -34,11 +34,11 @@ attempted. If memory helps, later attempts should complete more often.
 
 | Attempt | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| attempt 1 | 12 | 75.0% | 0.0038 | 2.17 | 0.00 |
-| attempt 2 | 12 | 75.0% | 0.0037 | 2.17 | 0.00 |
-| attempt 3 | 9 | 100.0% | 0.0031 | 2.11 | 0.00 |
-| attempt 4 | 5 | 0.0% | 0.0051 | 2.20 | 0.00 |
-| attempt 5 | 2 | 0.0% | 0.0013 | 3.00 | 0.00 |
+| attempt 1 | 12 | 75.0% | 0.0045 | 2.17 | 0.00 |
+| attempt 2 | 12 | 75.0% | 0.0045 | 2.17 | 0.00 |
+| attempt 3 | 9 | 100.0% | 0.0036 | 2.11 | 0.00 |
+| attempt 4 | 5 | 0.0% | 0.0060 | 2.20 | 0.00 |
+| attempt 5 | 2 | 0.0% | 0.0015 | 3.00 | 0.00 |
 
 Completion rate went from 75.0% on the first attempts to 0.0% on the last: **declined** (-0.7500).
 
@@ -46,11 +46,11 @@ Completion rate went from 75.0% on the first attempts to 0.0% on the last: **dec
 
 | Attempt | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| attempt 1 | 12 | 75.0% | 0.0037 | 2.17 | 0.00 |
-| attempt 2 | 12 | 75.0% | 0.0038 | 2.17 | 0.00 |
-| attempt 3 | 9 | 100.0% | 0.0031 | 2.11 | 0.00 |
-| attempt 4 | 5 | 100.0% | 0.0053 | 2.20 | 0.00 |
-| attempt 5 | 2 | 100.0% | 0.0014 | 3.00 | 0.00 |
+| attempt 1 | 12 | 75.0% | 0.0045 | 2.17 | 0.00 |
+| attempt 2 | 12 | 75.0% | 0.0044 | 2.17 | 0.00 |
+| attempt 3 | 9 | 100.0% | 0.0036 | 2.11 | 0.00 |
+| attempt 4 | 5 | 100.0% | 0.0062 | 2.20 | 0.00 |
+| attempt 5 | 2 | 100.0% | 0.0017 | 3.00 | 0.00 |
 
 Completion rate went from 75.0% on the first attempts to 100.0% on the last: **improved** (+0.2500).
 
@@ -58,18 +58,18 @@ Completion rate went from 75.0% on the first attempts to 100.0% on the last: **i
 
 | Family | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| ambiguous_brief | 4 | 100.0% | 0.0009 | 2.00 | 0.00 |
-| code_execution | 4 | 100.0% | 0.0152 | 3.00 | 0.00 |
-| code_writing | 6 | 100.0% | 0.0008 | 2.00 | 0.00 |
+| ambiguous_brief | 4 | 100.0% | 0.0010 | 2.00 | 0.00 |
+| code_execution | 4 | 100.0% | 0.0186 | 3.00 | 0.00 |
+| code_writing | 6 | 100.0% | 0.0009 | 2.00 | 0.00 |
 | data_extraction | 8 | 37.5% | 0.0005 | 1.00 | 0.00 |
-| exact_computation | 8 | 37.5% | 0.0216 | 3.00 | 0.00 |
-| file_editing | 6 | 100.0% | 0.0006 | 2.00 | 0.00 |
-| house_style | 10 | 80.0% | 0.0018 | 3.00 | 0.00 |
-| multi_step | 6 | 100.0% | 0.0006 | 2.00 | 0.00 |
-| note_taking | 8 | 37.5% | 0.0004 | 1.00 | 0.00 |
-| retrieval | 4 | 100.0% | 0.0009 | 2.00 | 0.00 |
-| source_harvesting | 6 | 100.0% | 0.0007 | 2.00 | 0.00 |
-| team_convention | 10 | 80.0% | 0.0012 | 3.00 | 0.00 |
+| exact_computation | 8 | 37.5% | 0.0258 | 3.00 | 0.00 |
+| file_editing | 6 | 100.0% | 0.0005 | 2.00 | 0.00 |
+| house_style | 10 | 80.0% | 0.0020 | 3.00 | 0.00 |
+| multi_step | 6 | 100.0% | 0.0007 | 2.00 | 0.00 |
+| note_taking | 8 | 37.5% | 0.0005 | 1.00 | 0.00 |
+| retrieval | 4 | 100.0% | 0.0010 | 2.00 | 0.00 |
+| source_harvesting | 6 | 100.0% | 0.0008 | 2.00 | 0.00 |
+| team_convention | 10 | 80.0% | 0.0013 | 3.00 | 0.00 |
 
 ### Step-budget saturation
 
@@ -83,7 +83,7 @@ No run exhausted its step budget, so no family's pass rate is being pinned by th
 |---|---|---|---|
 | Runs | 40 | 40 | — |
 | Completion rate | 67.5% | 85.0% | +0.1750 |
-| Mean duration (s) | 0.0037 | 0.0037 | +0.0000 |
+| Mean duration (s) | 0.0043 | 0.0044 | +0.0000 |
 | Mean tool calls | 2.20 | 2.20 | +0.00 |
 | Mean retries | 0.00 | 0.00 | +0.00 |
 | Runs where memory fired | 0 (0.0%) | 7 (17.5%) | — |
@@ -105,7 +105,7 @@ These tasks cannot be passed from the agent's own workspace or prompt; success r
 | Run label | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
 | memory-off | 2 | 0.0% | 0.0013 | 3.00 | 0.00 |
-| memory-on | 2 | 100.0% | 0.0013 | 3.00 | 0.00 |
+| memory-on | 2 | 100.0% | 0.0017 | 3.00 | 0.00 |
 
 Probe outcomes per arm: `memory-off` 0/2, `memory-on` 2/2.
 

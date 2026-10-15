@@ -33,6 +33,13 @@ MIN_RETRIEVAL_WEIGHT = 0.4
 MIN_USES_FOR_PRUNE = 5
 """A lesson must be tried this many times before it can be retired."""
 
+MIN_USABLE_SAMPLE = 3
+"""Floor under the adaptive retirement threshold.
+
+Never retire advice on two observations, however badly they went: two failures
+is what a coin does. Above this, the ceiling adapts to the family (below).
+"""
+
 PRUNE_WEIGHT_THRESHOLD = 0.4
 """Below this weight (and past MIN_USES_FOR_PRUNE) a lesson is deprecated."""
 
@@ -135,6 +142,9 @@ class Lesson:
     used_count: int = 0
     success_count: int = 0
     merge_count: int = 0
+    #: Evidence this lesson needs before it can be retired. ``0`` means the
+    #: global default; the owning memory sets it from the family's sample size.
+    min_uses: int = 0
 
     @property
     def weight(self) -> float:
@@ -143,7 +153,8 @@ class Lesson:
     @property
     def status(self) -> Literal["active", "deprecated"]:
         """Derived, not stored -- see the module docstring."""
-        if self.used_count >= MIN_USES_FOR_PRUNE and self.weight < PRUNE_WEIGHT_THRESHOLD:
+        floor = self.min_uses or MIN_USES_FOR_PRUNE
+        if self.used_count >= floor and self.weight < PRUNE_WEIGHT_THRESHOLD:
             return "deprecated"
         return "active"
 
@@ -182,6 +193,8 @@ class Skill:
     agent_roles: list[str] = field(default_factory=list)
     use_count: int = 0
     success_count: int = 0
+    #: See :attr:`Lesson.min_uses`.
+    min_uses: int = 0
 
     @property
     def weight(self) -> float:
@@ -189,7 +202,8 @@ class Skill:
 
     @property
     def status(self) -> Literal["active", "deprecated"]:
-        if self.use_count >= MIN_USES_FOR_PRUNE and self.weight < PRUNE_WEIGHT_THRESHOLD:
+        floor = self.min_uses or MIN_USES_FOR_PRUNE
+        if self.use_count >= floor and self.weight < PRUNE_WEIGHT_THRESHOLD:
             return "deprecated"
         return "active"
 
@@ -330,21 +344,57 @@ class AgentMemory:
         )
         self._lessons[lesson.lesson_id] = lesson
         _append_jsonl(self.lessons_path, lesson.as_dict())
+        self._apply_floor(lesson)
         return lesson
+
+    def _apply_floor(self, item) -> None:
+        """Attach the family's evidence floor to a lesson or skill.
+
+        Called on every path that hands one out, so ``status`` reads the same
+        no matter which accessor a caller used. Leaving it to a single accessor
+        would make a derived property depend on call order, which is exactly
+        the kind of state the module refuses to store.
+        """
+        item.min_uses = self.evidence_floor(item.task_family)
 
     def lessons(self, *, include_deprecated: bool = True) -> list[Lesson]:
         items = sorted(self._lessons.values(), key=lambda lesson: lesson.lesson_id)
+        for lesson in items:
+            self._apply_floor(lesson)
         if include_deprecated:
             return items
         return [lesson for lesson in items if lesson.status == "active"]
 
+    def evidence_floor(self, task_family: str) -> int:
+        """How many tries a lesson needs before it can be retired.
+
+        A fixed threshold of five is unreachable for a family that has only
+        been attempted four times, so rare families kept bad advice forever --
+        the retirement rule silently did not apply to exactly the families with
+        the least evidence to spare.
+
+        The rule is "as many uses as the family has attempts, capped at the
+        documented five and floored at three": a lesson that failed every
+        attempt a family ever made has seen all the evidence there is, while
+        two failures are still indistinguishable from a coin.
+
+        A family with no recorded attempts keeps the documented five: an empty
+        sample is not evidence that the family is small.
+        """
+        attempts = len(self.episodes_for_family(task_family))
+        if attempts == 0:
+            return MIN_USES_FOR_PRUNE
+        return max(MIN_USABLE_SAMPLE, min(MIN_USES_FOR_PRUNE, attempts))
+
     def get_lesson(self, lesson_id: str) -> Lesson:
         try:
-            return self._lessons[lesson_id]
+            lesson = self._lessons[lesson_id]
         except KeyError as exc:
             raise UnknownLesson(
                 f"no lesson {lesson_id!r} for agent {self.agent_id!r}"
             ) from exc
+        self._apply_floor(lesson)
+        return lesson
 
     def record_feedback(
         self, lesson_id: str, *, success: bool, store: str = "own"
@@ -397,10 +447,13 @@ class AgentMemory:
         self._skills[skill.skill_id] = skill
         path = self.root / "skills" / f"{skill.skill_id}-{_slug(name)}.md"
         path.write_text(_render_skill(skill), encoding="utf-8")
+        self._apply_floor(skill)
         return skill
 
     def skills(self, *, include_deprecated: bool = True) -> list[Skill]:
         items = sorted(self._skills.values(), key=lambda skill: skill.skill_id)
+        for skill in items:
+            skill.min_uses = self.evidence_floor(skill.task_family)
         if include_deprecated:
             return items
         return [skill for skill in items if skill.status == "active"]
