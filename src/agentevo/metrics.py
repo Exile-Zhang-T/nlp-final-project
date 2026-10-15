@@ -67,6 +67,9 @@ class RunRecord:
     #: Private messages this run read from its inbox. Evidence that the direct
     #: channel of requirement 2.1 is actually carrying traffic.
     unread_messages: int = 0
+    #: Characters of recalled experience this run had injected into its prompt.
+    #: ``retrieved_lessons`` says whether memory fired; this says what it cost.
+    recall_chars: int = 0
     recorded_at: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
@@ -103,6 +106,7 @@ class RunRecord:
             "probe": self.probe,
             "backend": self.backend,
             "unread_messages": self.unread_messages,
+            "recall_chars": self.recall_chars,
             "run_label": self.run_label,
             "episode_id": self.episode_id,
             "error": self.error,
@@ -139,6 +143,7 @@ class Aggregate:
     #: A near-zero value means the ablation compared two identical conditions.
     runs_with_recall: int = 0
     mean_recalled: float = 0.0
+    mean_recall_chars: float = 0.0
 
     @property
     def recall_coverage(self) -> float:
@@ -159,6 +164,7 @@ class Aggregate:
             "runs_with_recall": self.runs_with_recall,
             "recall_coverage": round(self.recall_coverage, 4),
             "mean_recalled": round(self.mean_recalled, 4),
+            "mean_recall_chars": round(self.mean_recall_chars, 4),
         }
 
 
@@ -220,6 +226,7 @@ class Metrics:
             human_questions=sum(r.human_questions for r in records),
             runs_with_recall=with_recall,
             mean_recalled=statistics.fmean(r.recalled for r in records),
+            mean_recall_chars=statistics.fmean(r.recall_chars for r in records),
         )
 
     def overall(self, *, label: str = "all") -> Aggregate:

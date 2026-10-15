@@ -2,7 +2,7 @@
 
 Backend: `deepseek` · sandbox: `guarded` · distilled every 1 sub-task(s)
 
-Generated: 2026-10-15T16:31:10.744154+00:00
+Generated: 2026-10-15T16:59:51.990816+00:00
 
 Every figure below is computed from the recorded run log; nothing is
 transcribed by hand.
@@ -77,6 +77,7 @@ No run exhausted its step budget, so no family's pass rate is being pinned by th
 | Mean retries | 0.60 | 1.00 | +0.40 |
 | Runs where memory fired | 0 (0.0%) | 4 (40.0%) | — |
 | Mean items recalled | 0.00 | 1.20 | — |
+| Mean recalled characters | 0 | 0 | — |
 
 A positive completion-rate difference means the memory-enabled run did
 better on the same task set. A negative duration difference means it was

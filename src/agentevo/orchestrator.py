@@ -390,6 +390,7 @@ class Orchestrator:
                         max_steps=result.step_budget,
                         probe=spec.probe,
                         backend=result.backend,
+                        recall_chars=result.recall_chars,
                         unread_messages=result.unread_messages,
                     )
                 )

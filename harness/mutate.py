@@ -119,6 +119,18 @@ MUTATIONS: tuple[Mutation, ...] = (
         breaks="irreversible actions run without asking the human",
     ),
     Mutation(
+        name="approval-shell-patterns",
+        path="src/agentevo/hitl.py",
+        old="""            for pattern in self.irreversible_commands:
+                if re.search(pattern, command):""",
+        new="""            for pattern in self.irreversible_commands:
+                if False:""",
+        breaks=(
+            "rm -rf and sudo go through the sandbox with no human approval, "
+            "which is the hole the pattern list was added to close"
+        ),
+    ),
+    Mutation(
         name="step-budget-bound",
         path="src/agentevo/agent.py",
         old="            for _ in range(self.max_steps):",

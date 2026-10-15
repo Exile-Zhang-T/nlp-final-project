@@ -4,8 +4,8 @@ Each row is a deliberate defect injected into a private copy of the
 source tree. A row that is *killed* is a behaviour the suite defends;
 a row that *survives* is a behaviour nothing checks.
 
-- Mutations: 13
-- Killed: 13
+- Mutations: 14
+- Killed: 14
 - Survived: 0
 - Unusable anchors: 0
 
@@ -20,6 +20,7 @@ Mutation score: **100.0%**.
 | `mailbox-cap` | `src/agentevo/team.py` | ✅ killed | a runaway sender can fill a peer's mailbox without limit |
 | `sandbox-executable-allowlist` | `src/agentevo/sandbox.py` | ✅ killed | the subprocess backend runs any executable it is handed |
 | `approval-gate` | `src/agentevo/hitl.py` | ✅ killed | irreversible actions run without asking the human |
+| `approval-shell-patterns` | `src/agentevo/hitl.py` | ✅ killed | rm -rf and sudo go through the sandbox with no human approval, which is the hole the pattern list was added to close |
 | `step-budget-bound` | `src/agentevo/agent.py` | ✅ killed | the step budget stops bounding a run |
 | `tuning-top-k` | `src/agentevo/memory.py` | ✅ killed | retrieval offers fewer items than the documented default |
 | `tuning-prune-min-uses` | `src/agentevo/memory.py` | ✅ killed | bad advice is effectively never retired |

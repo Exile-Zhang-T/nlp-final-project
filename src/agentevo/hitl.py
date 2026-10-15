@@ -22,6 +22,7 @@ place to reason about what needs consent.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -159,6 +160,32 @@ class ApprovalPolicy:
 
     critical_tools: frozenset[str] = frozenset({"git", "run_command"})
     critical_actions: frozenset[str] = frozenset({"push"})
+    #: Shell fragments that make a ``run_command`` irreversible or
+    #: outward-facing, so it is worth interrupting for.
+    #:
+    #: Until this existed the policy only ever fired on ``git push``: the
+    #: ``critical_tools`` branch returned False unconditionally, so an agent
+    #: could run ``rm -rf`` or ``sudo`` with no human in the loop at all. The
+    #: list is deliberately short and about *consequences*, not about tools --
+    #: plain `ls`, `cat` and `python3` are not interruptible, because a policy
+    #: that asks constantly trains its operator to approve without reading.
+    irreversible_commands: tuple[str, ...] = (
+        r"\brm\b",
+        r"\brmdir\b",
+        r"\bdd\b",
+        r"\btruncate\b",
+        r"\bmkfs\b",
+        r"\bsudo\b",
+        r"\bsu\b",
+        r"\bchown\b",
+        r"\bchmod\b",
+        r"\bkill(all)?\b",
+        r"git\s+push",
+        r"\bssh\b",
+        r"\bscp\b",
+        r"\bnc\b",
+        r"\|\s*(sh|bash)\b",
+    )
     ask_on_ambiguity: bool = True
     max_questions_per_task: int = 3
 
@@ -166,8 +193,12 @@ class ApprovalPolicy:
         action = str(args.get("action", "")).lower()
         if action and action in self.critical_actions:
             return True, f"{tool_name} {action} is irreversible or outward-facing"
-        if tool_name in self.critical_tools and action:
-            return False, ""
+        if tool_name == "run_command":
+            argv = args.get("argv") or ()
+            command = " ".join(str(part) for part in argv)
+            for pattern in self.irreversible_commands:
+                if re.search(pattern, command):
+                    return True, f"command matches {pattern!r}: {command[:80]}"
         return False, ""
 
     def exhausted(self, asked_so_far: int) -> bool:

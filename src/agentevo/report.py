@@ -258,6 +258,8 @@ def _section_ablation(ablation: dict) -> list[str]:
         f"({_pct(right.get('recall_coverage', 0.0))}) | — |",
         f"| Mean items recalled | {left.get('mean_recalled', 0.0):.2f} | "
         f"{right.get('mean_recalled', 0.0):.2f} | — |",
+        f"| Mean recalled characters | {left.get('mean_recall_chars', 0.0):.0f} | "
+        f"{right.get('mean_recall_chars', 0.0):.0f} | — |",
         "",
         "A positive completion-rate difference means the memory-enabled run did",
         "better on the same task set. A negative duration difference means it was",

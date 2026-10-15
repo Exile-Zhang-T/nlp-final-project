@@ -106,6 +106,12 @@ class AgentResult:
     backend: str = ""
     step_budget: int = 0
     unread_messages: int = 0
+    #: Characters of recalled experience injected into this run's prompt. The
+    #: item count says whether memory fired; this says what it cost. Memory is
+    #: not free in a real model -- it occupies context and the model has to read
+    #: it -- so the ablation needs a number for it rather than treating the
+    #: effect as pure gain.
+    recall_chars: int = 0
     artifact_samples: dict[str, str] = field(default_factory=dict)
 
     def as_episode(self, *, task_family: str, description: str) -> Episode:
@@ -223,7 +229,14 @@ class Agent:
         # otherwise register only the first one.
         before = _fingerprint(self.workspace)
 
-        messages = self._initial_messages(task_family, description, recalled, inbox)
+        recalled_block = (
+            self.memory.render_for_prompt(recalled)
+            if self.memory is not None and recalled
+            else ""
+        )
+        messages = self._initial_messages(
+            task_family, description, recalled, inbox, recalled_block
+        )
         invocations: list[ToolInvocation] = []
         retries = 0
         questions_asked = 0
@@ -307,6 +320,7 @@ class Agent:
             backend=getattr(self.llm, "name", "unknown"),
             step_budget=self.max_steps,
             unread_messages=len(inbox),
+            recall_chars=len(recalled_block),
         )
 
         # Keep a truncated copy of what was produced. Distillation needs to
@@ -355,6 +369,7 @@ class Agent:
         description: str,
         recalled: list[Recalled],
         inbox: list[Message] | None = None,
+        recalled_block: str = "",
     ) -> list[Message]:
         system = build_system_prompt(self.tools)
         if self.room is not None and self.include_room:
@@ -368,10 +383,12 @@ class Agent:
             lines = ["Private messages addressed to you:"]
             lines += [f"- from {m.sender}: {m.content}" for m in inbox]
             system = f"{system}\n" + "\n".join(lines) + "\n"
-        if self.memory is not None and recalled:
-            rendered = self.memory.render_for_prompt(recalled)
-            if rendered:
-                system = f"{system}\n{rendered}\n"
+        if not recalled_block and self.memory is not None and recalled:
+            # Direct callers (tests, tooling) may pass `recalled` without the
+            # pre-rendered block; render it here so the prompt is the same.
+            recalled_block = self.memory.render_for_prompt(recalled)
+        if recalled_block:
+            system = f"{system}\n{recalled_block}\n"
         return [
             Message(role="system", content=system),
             Message(role="user", content=f"Task family: {task_family}\n{description}"),
