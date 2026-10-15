@@ -52,6 +52,40 @@ def test_tasks_are_sorted_into_headroom_ceiling_and_floor() -> None:
     assert stats["rare"].verdict == "thin", "one run is not evidence"
 
 
+# ---------------------------------------------------------------------------
+# separating difficulty from accidents
+# ---------------------------------------------------------------------------
+def test_a_single_failure_is_called_noise_not_headroom() -> None:
+    """One coin landing badly is not evidence that a task is hard."""
+    records = [_run("t", "success") for _ in range(9)] + [_run("t", "failure")]
+    (stat,) = calibrate.summarise(records, min_runs=4)
+    assert stat.passes == 9 and stat.runs == 10
+    assert stat.verdict == "noise"
+
+
+def test_failures_caused_by_unparsable_output_are_noise() -> None:
+    """dev-code-01's misses were malformed JSON, not difficulty.
+
+    Classifying them as headroom would send someone off to make a task harder
+    that the model had already solved -- a very specific wrong fix.
+    """
+    records = [_run("t", "success") for _ in range(4)] + [
+        _run("t", "failure", error="model kept returning malformed output")
+        for _ in range(2)
+    ]
+    (stat,) = calibrate.summarise(records, min_runs=4)
+    assert stat.verdict == "noise"
+
+
+def test_repeated_verification_failures_are_real_headroom() -> None:
+    records = [_run("t", "success") for _ in range(4)] + [
+        _run("t", "partial", error="unmet: x.md contains 'service:'")
+        for _ in range(2)
+    ]
+    (stat,) = calibrate.summarise(records, min_runs=4)
+    assert stat.verdict == "headroom"
+
+
 def test_a_budget_pinned_run_is_excluded_from_the_pass_rate() -> None:
     """A run cut short by the budget measures the budget, not the task."""
     records = [_run("t", "success") for _ in range(4)] + [

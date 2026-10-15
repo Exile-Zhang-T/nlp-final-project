@@ -10,6 +10,10 @@ every task into one of four buckets:
 ``headroom``
     Mixed results across runs. These are the only tasks that can measure an
     effect, and the report should quote them separately (see the probe section).
+``noise``
+    Mixed, but only one failure out of many. A single miss is usually a
+    one-off -- a malformed response, a transient -- rather than difficulty.
+    Repeat it before counting it.
 ``ceiling``
     Passed every run. Either genuinely easy or the model already has the
     capability; replace with something harder before the next round.
@@ -80,6 +84,23 @@ def _budget_of(record: dict) -> int:
     return int(match.group(1)) if match else 0
 
 
+def _is_transient(rows: list[dict]) -> bool:
+    """True when the misses look like accidents rather than difficulty.
+
+    Two shapes qualify. One failure out of many is a coin landing badly. And
+    if *every* failure is the model emitting something unparsable, the task
+    itself was never the obstacle -- ``dev-code-01``'s two misses were both
+    malformed JSON, and treating them as difficulty would have been a
+    misdiagnosis with a very specific wrong fix.
+    """
+    misses = [r for r in rows if r.get("outcome") != "success"]
+    if not misses:
+        return False
+    if len(misses) == 1:
+        return True
+    return all("malformed" in (r.get("error") or "").lower() for r in misses)
+
+
 def _is_real(record: dict) -> bool:
     """Real-model runs only, by default.
 
@@ -117,6 +138,12 @@ def summarise(
             verdict = "ceiling"
         elif passes == 0:
             verdict = "floor"
+        elif _is_transient(rows):
+            # A task can look discriminating for reasons that have nothing to
+            # do with difficulty: a single bad run, or failures whose recorded
+            # cause is the model emitting unparsable text. Counting those as
+            # headroom would send someone off to make an easy task harder.
+            verdict = "noise"
         else:
             verdict = "headroom"
         stats.append(
@@ -168,6 +195,10 @@ def render(
         f"{counts['floor'] / total:.1%} | failed every run — broken or impossible |"
         if total
         else "| floor | 0 | — | failed every run |",
+        f"| noise | {counts['noise']} | "
+        f"{counts['noise'] / total:.1%} | mixed, but only one failure — repeat it |"
+        if total
+        else "| noise | 0 | — | mixed, but only one failure |",
         f"| thin | {counts['thin']} | "
         f"{counts['thin'] / total:.1%} | not enough runs to judge |"
         if total
@@ -192,7 +223,14 @@ def render(
         "| Task | Family | Runs | Passed | Rate | Mean tools | Budget | Pinned | Verdict |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
-    order = {"floor": 0, "budget-bound": 1, "headroom": 2, "thin": 3, "ceiling": 4}
+    order = {
+        "floor": 0,
+        "budget-bound": 1,
+        "headroom": 2,
+        "noise": 3,
+        "thin": 4,
+        "ceiling": 5,
+    }
     for stat in sorted(stats, key=lambda s: (order[s.verdict], s.task_id)):
         budget = str(stat.budget) if stat.budget else "—"
         rate = f"{stat.rate:.0%}" if stat.runs else "—"
@@ -303,10 +341,10 @@ def main(argv: list[str] | None = None) -> int:
         f"{len(stats)} tasks, {len(records)} runs — "
         f"headroom {counts['headroom']}, ceiling {counts['ceiling']}, "
         f"floor {counts['floor']}, budget-bound {counts['budget-bound']}, "
-        f"thin {counts['thin']}"
+        f"noise {counts['noise']}, thin {counts['thin']}"
     )
     for stat in stats:
-        if stat.verdict in {"headroom", "floor", "budget-bound"}:
+        if stat.verdict in {"headroom", "floor", "budget-bound", "noise"}:
             print(f"  {stat.verdict:8} {stat.task_id:16} {stat.passes}/{stat.runs}")
 
     if args.out is not None:

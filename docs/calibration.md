@@ -7,21 +7,22 @@ Runs that ran out of steps are excluded from the pass rates below: a run cut sho
 
 | Verdict | Tasks | Share | Meaning |
 |---|---|---|---|
-| **headroom** | 7 | 14.3% | mixed results — the only tasks that carry information |
+| **headroom** | 2 | 4.1% | mixed results — the only tasks that carry information |
 | ceiling | 42 | 85.7% | passed every run — no headroom |
 | floor | 0 | 0.0% | failed every run — broken or impossible |
+| noise | 5 | 10.2% | mixed, but only one failure — repeat it |
 | thin | 0 | 0.0% | not enough runs to judge |
 | budget-bound | 0 | 0.0% | every run was cut short by the budget |
 
 | Task | Family | Runs | Passed | Rate | Mean tools | Budget | Pinned | Verdict |
 |---|---|---|---|---|---|---|---|---|
-| `dev-code-01` | code_writing | 6/6 | 4 | 67% | 2.3 | 12 | 0 | headroom |
-| `dev-exec-02` | code_execution | 6/6 | 5 | 83% | 3.5 | 12 | 0 | headroom |
-| `dev-implicit-02` | implicit_standard | 3/3 | 2 | 67% | 11.0 | 20 | 0 | headroom |
-| `dev-style-03` | house_style | 9/12 | 8 | 89% | 8.4 | 12 | 3 | headroom |
-| `dev-team-01` | team_convention | 25/26 | 24 | 96% | 7.3 | 20 | 1 | headroom |
 | `dev-team-04` | team_convention | 23/26 | 17 | 74% | 7.8 | 20 | 3 | headroom |
 | `dev-team-05` | team_convention | 24/26 | 16 | 67% | 6.3 | 20 | 2 | headroom |
+| `dev-code-01` | code_writing | 6/6 | 4 | 67% | 2.3 | 12 | 0 | noise |
+| `dev-exec-02` | code_execution | 6/6 | 5 | 83% | 3.5 | 12 | 0 | noise |
+| `dev-implicit-02` | implicit_standard | 3/3 | 2 | 67% | 11.0 | 20 | 0 | noise |
+| `dev-style-03` | house_style | 9/12 | 8 | 89% | 8.4 | 12 | 3 | noise |
+| `dev-team-01` | team_convention | 25/26 | 24 | 96% | 7.3 | 20 | 1 | noise |
 | `dev-brief-01` | ambiguous_brief | 6/6 | 6 | 100% | 6.3 | 12 | 0 | ceiling |
 | `dev-brief-02` | ambiguous_brief | 6/6 | 6 | 100% | 5.7 | 12 | 0 | ceiling |
 | `dev-code-02` | code_writing | 6/6 | 6 | 100% | 5.2 | 12 | 0 | ceiling |
