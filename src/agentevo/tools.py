@@ -51,6 +51,11 @@ class ToolContext:
     ask_human: Callable[[str], str] | None = None
     #: Called by ``post_message`` to reach the rest of the team.
     broadcast: Callable[[str], None] | None = None
+    #: Called by ``post_message`` when the target is a *named member* rather
+    #: than the room. Takes ``(target, content)`` and returns a status string
+    #: such as ``accepted`` or ``queued``. ``None`` means this run has no
+    #: mailbox, and a direct message is refused rather than silently broadcast.
+    direct_message: Callable[[str, str], str] | None = None
     #: Repository root the git tool may act on. ``None`` disables git writes.
     repo_root: Path | None = None
     #: Search backend injected by the caller; ``None`` disables web search.
@@ -501,21 +506,47 @@ class AskUserTool:
 
 
 class PostMessageTool:
-    """Send a message to the rest of the team (the group-chat topology)."""
+    """Talk to the team: the room when ``target`` is ``team``, private otherwise.
+
+    Requirement 2.1 names *both* topologies, so one tool has to cover both and
+    the distinction has to be real. Before this was fixed, ``target`` was only
+    used as a label: ``target="engineer"`` broadcast to everybody while
+    claiming to be addressed to one member. A message that says "to you" and
+    reaches everyone is worse than no private channel at all, because the
+    sender cannot tell the difference from the tool result.
+    """
 
     name = "post_message"
-    summary = 'args: {"content": "...", "target": "team|agent-name"}'
+    summary = (
+        'args: {"content": "...", "target": "team|agent-name"} '
+        '- "team" broadcasts to the shared room; a member name sends privately'
+    )
     policy = ToolPolicy()
 
     def run(self, args: dict, ctx: ToolContext) -> ToolResult:
         content = str(args.get("content", "")).strip()
         if not content:
             return ToolResult.failure("post_message needs 'content'")
-        if ctx.broadcast is None:
-            return ToolResult.failure("this run has no team channel attached")
         target = str(args.get("target", "team")).strip() or "team"
-        ctx.broadcast(f"[{ctx.agent_name} -> {target}] {content}")
-        return ToolResult.success(f"posted to {target}")
+
+        if target in {"team", "room", "*"}:
+            if ctx.broadcast is None:
+                return ToolResult.failure("this run has no team channel attached")
+            ctx.broadcast(f"[{ctx.agent_name} -> team] {content}")
+            return ToolResult.success("posted to team")
+
+        if ctx.direct_message is None:
+            return ToolResult.failure(
+                "this run has no mailbox attached, so a private message cannot "
+                "be delivered. Post to 'team' instead, or run with a mailbox."
+            )
+        if target == ctx.agent_name:
+            return ToolResult.failure("cannot send a private message to yourself")
+        try:
+            status = ctx.direct_message(target, content)
+        except Exception as exc:  # an unknown or full mailbox must not kill the run
+            return ToolResult.failure(f"private message to {target!r} failed: {exc}")
+        return ToolResult.success(f"private message to {target}: {status}")
 
 
 # ---------------------------------------------------------------------------

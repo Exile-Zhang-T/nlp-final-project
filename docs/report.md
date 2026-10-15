@@ -2,7 +2,7 @@
 
 Backend: `mock` · sandbox: `subprocess` · distilled every 1 sub-task(s)
 
-Generated: 2026-10-15T15:55:13.365434+00:00
+Generated: 2026-10-15T16:07:10.139227+00:00
 
 Every figure below is computed from the recorded run log; nothing is
 transcribed by hand.
@@ -13,7 +13,7 @@ transcribed by hand.
 |---|---|
 | Runs | 80 |
 | **Task Completion Rate** | **76.2%** (61/80) |
-| **Mean Execution Time** | **0.0032 s** |
+| **Mean Execution Time** | **0.0034 s** |
 | Mean tool calls | 2.20 |
 | Mean retries | 0.00 |
 | Mean score | 0.9115 |
@@ -22,8 +22,8 @@ Per run label:
 
 | Run label | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| memory-off | 40 | 67.5% | 0.0031 | 2.20 | 0.00 |
-| memory-on | 40 | 85.0% | 0.0032 | 2.20 | 0.00 |
+| memory-off | 40 | 67.5% | 0.0034 | 2.20 | 0.00 |
+| memory-on | 40 | 85.0% | 0.0034 | 2.20 | 0.00 |
 
 ## 2. Evolution curve
 
@@ -34,11 +34,11 @@ attempted. If memory helps, later attempts should complete more often.
 
 | Attempt | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| attempt 1 | 12 | 75.0% | 0.0031 | 2.17 | 0.00 |
-| attempt 2 | 12 | 75.0% | 0.0032 | 2.17 | 0.00 |
-| attempt 3 | 9 | 100.0% | 0.0028 | 2.11 | 0.00 |
-| attempt 4 | 5 | 0.0% | 0.0044 | 2.20 | 0.00 |
-| attempt 5 | 2 | 0.0% | 0.0012 | 3.00 | 0.00 |
+| attempt 1 | 12 | 75.0% | 0.0035 | 2.17 | 0.00 |
+| attempt 2 | 12 | 75.0% | 0.0034 | 2.17 | 0.00 |
+| attempt 3 | 9 | 100.0% | 0.0029 | 2.11 | 0.00 |
+| attempt 4 | 5 | 0.0% | 0.0050 | 2.20 | 0.00 |
+| attempt 5 | 2 | 0.0% | 0.0015 | 3.00 | 0.00 |
 
 Completion rate went from 75.0% on the first attempts to 0.0% on the last: **declined** (-0.7500).
 
@@ -46,11 +46,11 @@ Completion rate went from 75.0% on the first attempts to 0.0% on the last: **dec
 
 | Attempt | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| attempt 1 | 12 | 75.0% | 0.0032 | 2.17 | 0.00 |
-| attempt 2 | 12 | 75.0% | 0.0032 | 2.17 | 0.00 |
-| attempt 3 | 9 | 100.0% | 0.0028 | 2.11 | 0.00 |
-| attempt 4 | 5 | 100.0% | 0.0046 | 2.20 | 0.00 |
-| attempt 5 | 2 | 100.0% | 0.0015 | 3.00 | 0.00 |
+| attempt 1 | 12 | 75.0% | 0.0034 | 2.17 | 0.00 |
+| attempt 2 | 12 | 75.0% | 0.0034 | 2.17 | 0.00 |
+| attempt 3 | 9 | 100.0% | 0.0030 | 2.11 | 0.00 |
+| attempt 4 | 5 | 100.0% | 0.0052 | 2.20 | 0.00 |
+| attempt 5 | 2 | 100.0% | 0.0014 | 3.00 | 0.00 |
 
 Completion rate went from 75.0% on the first attempts to 100.0% on the last: **improved** (+0.2500).
 
@@ -59,17 +59,23 @@ Completion rate went from 75.0% on the first attempts to 100.0% on the last: **i
 | Family | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
 | ambiguous_brief | 4 | 100.0% | 0.0009 | 2.00 | 0.00 |
-| code_execution | 4 | 100.0% | 0.0111 | 3.00 | 0.00 |
-| code_writing | 6 | 100.0% | 0.0008 | 2.00 | 0.00 |
+| code_execution | 4 | 100.0% | 0.0117 | 3.00 | 0.00 |
+| code_writing | 6 | 100.0% | 0.0009 | 2.00 | 0.00 |
 | data_extraction | 8 | 37.5% | 0.0005 | 1.00 | 0.00 |
-| exact_computation | 8 | 37.5% | 0.0182 | 3.00 | 0.00 |
-| file_editing | 6 | 100.0% | 0.0005 | 2.00 | 0.00 |
-| house_style | 10 | 80.0% | 0.0020 | 3.00 | 0.00 |
-| multi_step | 6 | 100.0% | 0.0007 | 2.00 | 0.00 |
+| exact_computation | 8 | 37.5% | 0.0196 | 3.00 | 0.00 |
+| file_editing | 6 | 100.0% | 0.0006 | 2.00 | 0.00 |
+| house_style | 10 | 80.0% | 0.0022 | 3.00 | 0.00 |
+| multi_step | 6 | 100.0% | 0.0008 | 2.00 | 0.00 |
 | note_taking | 8 | 37.5% | 0.0005 | 1.00 | 0.00 |
-| retrieval | 4 | 100.0% | 0.0009 | 2.00 | 0.00 |
-| source_harvesting | 6 | 100.0% | 0.0007 | 2.00 | 0.00 |
-| team_convention | 10 | 80.0% | 0.0012 | 3.00 | 0.00 |
+| retrieval | 4 | 100.0% | 0.0010 | 2.00 | 0.00 |
+| source_harvesting | 6 | 100.0% | 0.0009 | 2.00 | 0.00 |
+| team_convention | 10 | 80.0% | 0.0014 | 3.00 | 0.00 |
+
+### Step-budget saturation
+
+Step budget(s) used: 12 tool calls per sub-task.
+
+No run exhausted its step budget, so no family's pass rate is being pinned by the budget. Completion rate is therefore a meaningful signal for this run.
 
 ## 4. Ablation: memory off vs memory on
 
@@ -77,7 +83,7 @@ Completion rate went from 75.0% on the first attempts to 100.0% on the last: **i
 |---|---|---|---|
 | Runs | 40 | 40 | — |
 | Completion rate | 67.5% | 85.0% | +0.1750 |
-| Mean duration (s) | 0.0031 | 0.0032 | +0.0001 |
+| Mean duration (s) | 0.0034 | 0.0034 | -0.0000 |
 | Mean tool calls | 2.20 | 2.20 | +0.00 |
 | Mean retries | 0.00 | 0.00 | +0.00 |
 | Runs where memory fired | 0 (0.0%) | 7 (17.5%) | — |

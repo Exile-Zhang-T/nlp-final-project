@@ -31,6 +31,7 @@ from .llm import Action, LLM, Message, parse_action
 from .memory import AgentMemory, Episode, Recalled
 from .room import Room
 from .sandbox import Sandbox, SubprocessSandbox
+from .team import Team
 from .tools import ToolContext, ToolRegistry, default_tools
 from .workspace import Workspace
 
@@ -102,6 +103,8 @@ class AgentResult:
     escape_attempts: int = 0
     human_questions: int = 0
     sandbox_backend: str = ""
+    step_budget: int = 0
+    unread_messages: int = 0
     artifact_samples: dict[str, str] = field(default_factory=dict)
 
     def as_episode(self, *, task_family: str, description: str) -> Episode:
@@ -151,6 +154,8 @@ class Agent:
         max_steps: int = 12,
         max_retries: int = 2,
         include_room: bool = True,
+        include_inbox: bool = True,
+        team: Team | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.name = name
@@ -174,6 +179,12 @@ class Agent:
         # to attribute an effect to *distilled* memory has to be able to hold
         # this channel still. ``include_room=False`` is that control.
         self.include_room = include_room
+        # The mailbox is the private half of requirement 2.1. It is drained at
+        # the start of each sub-task and acknowledged as it is read, so a
+        # message is delivered exactly once and an agent that was offline when
+        # it was sent still receives it when it next wakes.
+        self.include_inbox = include_inbox
+        self.team = team
         self._clock = clock
 
     # -- public API --------------------------------------------------------
@@ -192,6 +203,18 @@ class Agent:
         if use_memory and self.memory is not None:
             recalled = self.memory.retrieve(description, task_family=task_family)
 
+        # Private messages that arrived while this agent was busy or offline.
+        # Reading them is what acknowledges them, so delivery happens exactly
+        # once even though the mailbox is durable across restarts.
+        inbox: list[Message] = []
+        if self.include_inbox and self.team is not None:
+            try:
+                inbox = self.team.inbox(self.name)
+                for message in inbox:
+                    self.team.acknowledge(self.name, message.message_id)
+            except Exception:  # a mailbox problem must not abort the sub-task
+                inbox = []
+
         # What each file looked like before the run, so `artifacts` can mean
         # "what this run wrote" rather than "everything in the workspace".
         # Comparing modification times rather than mere presence matters
@@ -199,7 +222,7 @@ class Agent:
         # otherwise register only the first one.
         before = _fingerprint(self.workspace)
 
-        messages = self._initial_messages(task_family, description, recalled)
+        messages = self._initial_messages(task_family, description, recalled, inbox)
         invocations: list[ToolInvocation] = []
         retries = 0
         questions_asked = 0
@@ -280,6 +303,8 @@ class Agent:
             escape_attempts=self.workspace.escape_count,
             human_questions=questions_asked,
             sandbox_backend=getattr(self.sandbox, "name", "unknown"),
+            step_budget=self.max_steps,
+            unread_messages=len(inbox),
         )
 
         # Keep a truncated copy of what was produced. Distillation needs to
@@ -327,12 +352,20 @@ class Agent:
         task_family: str,
         description: str,
         recalled: list[Recalled],
+        inbox: list[Message] | None = None,
     ) -> list[Message]:
         system = build_system_prompt(self.tools)
         if self.room is not None and self.include_room:
             view = self.room.render_for(self.name)
             if view:
                 system = f"{system}\n{view}\n"
+        if inbox:
+            # Private traffic is deliberately rendered *after* the room and
+            # labelled, so an agent can tell what the whole team saw apart from
+            # what was said to it alone.
+            lines = ["Private messages addressed to you:"]
+            lines += [f"- from {m.sender}: {m.content}" for m in inbox]
+            system = f"{system}\n" + "\n".join(lines) + "\n"
         if self.memory is not None and recalled:
             rendered = self.memory.render_for_prompt(recalled)
             if rendered:
@@ -370,6 +403,11 @@ class Agent:
             if self.room is not None:
                 self.room.post(self.name, text, kind="chat")
 
+        def direct_message(target: str, content: str) -> str:
+            if self.team is None:
+                raise RuntimeError("no mailbox attached to this run")
+            return self.team.send(self.name, target, content).status
+
         return ToolContext(
             agent_name=self.name,
             workspace=self.workspace,
@@ -378,6 +416,7 @@ class Agent:
             allow_git_push=self.allow_git_push,
             ask_human=ask_human if self.human is not None else None,
             broadcast=broadcast if self.room is not None else None,
+            direct_message=direct_message if self.team is not None else None,
             repo_root=self.repo_root,
             search=self.search,
             extra={"task_id": task_id, "questions_asked": questions_asked},

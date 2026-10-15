@@ -9,6 +9,7 @@ measured -- there is no hand-copied table to drift out of date.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -131,12 +132,102 @@ def _section_families(metrics: Metrics) -> list[str]:
     by_family = metrics.by_family()
     if not by_family:
         return []
-    return [
+    lines = [
         "## 3. Results by task family",
         "",
         _aggregate_table(by_family.values(), first_column="Family"),
         "",
     ]
+    lines += _section_budget(metrics)
+    return lines
+
+
+def _section_budget(metrics: Metrics) -> list[str]:
+    """Flag families whose pass rate is pinned against the step budget.
+
+    A family that exhausts its budget in most runs cannot be used to measure a
+    toggle: the outcome is decided by how briskly the model explored, not by
+    the variable under test. The round-4 ablation reported memory as harmful
+    for exactly this reason, so the harness now says when it happens.
+    """
+    records = metrics.records()
+    budgets = sorted({b for b in (_budget_of(r) for r in records) if b})
+    if not budgets:
+        return []
+
+    saturated: dict[str, tuple[int, int]] = {}
+    for record in records:
+        if record.exhausted_budget:
+            hit, total = saturated.get(record.task_family, (0, 0))
+            saturated[record.task_family] = (hit + 1, total)
+    totals: dict[str, int] = {}
+    for record in records:
+        totals[record.task_family] = totals.get(record.task_family, 0) + 1
+    saturated = {
+        family: (hit, totals[family]) for family, (hit, _) in saturated.items()
+    }
+
+    lines = [
+        "### Step-budget saturation",
+        "",
+        f"Step budget(s) used: {', '.join(str(b) for b in budgets)} tool calls "
+        "per sub-task.",
+        "",
+    ]
+    if not saturated:
+        lines += [
+            "No run exhausted its step budget, so no family's pass rate is being "
+            "pinned by the budget. Completion rate is therefore a meaningful "
+            "signal for this run.",
+            "",
+        ]
+        return lines
+
+    lines += [
+        "| Family | Runs that ran out of steps | Share |",
+        "|---|---|---|",
+    ]
+    for family, (hit, total) in sorted(
+        saturated.items(), key=lambda item: (-item[1][0] / item[1][1], item[0])
+    ):
+        lines.append(f"| {family} | {hit} of {total} | {_pct(hit / total)} |")
+    family, (hit, total) = max(
+        saturated.items(), key=lambda item: item[1][0] / item[1][1]
+    )
+    share = hit / total
+    lines.append("")
+    if share >= 0.25:
+        lines.append(
+            f"> **Budget warning.** `{family}` exhausted its step budget in "
+            f"{hit} of {total} runs ({_pct(share)}). Any completion-rate "
+            f"difference on that family is confounded with the budget: raise "
+            f"`--max-steps` and re-run before attributing it to the toggled "
+            f"variable."
+        )
+    else:
+        lines.append(
+            f"> **Budget note.** `{family}` touched the step ceiling in {hit} of "
+            f"{total} runs ({_pct(share)}). Small, but it is still a run whose "
+            f"outcome was decided by the budget rather than by the task."
+        )
+    lines.append("")
+    return lines
+
+
+_BUDGET_IN_ERROR = re.compile(r"hit the (\d+)-step budget")
+
+
+def _budget_of(record: RunRecord) -> int:
+    """The step budget a run used, from its own record.
+
+    Logs written before ``max_steps`` was recorded still name the budget inside
+    the failure message, so an old run's report can still carry the warning
+    instead of silently losing it.
+    """
+    if record.max_steps:
+        return record.max_steps
+    match = _BUDGET_IN_ERROR.search(record.error or "")
+    return int(match.group(1)) if match else 0
 
 
 def _section_ablation(ablation: dict) -> list[str]:

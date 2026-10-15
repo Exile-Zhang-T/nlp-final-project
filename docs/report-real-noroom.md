@@ -2,7 +2,7 @@
 
 Backend: `deepseek` · sandbox: `subprocess` · distilled every 1 sub-task(s)
 
-Generated: 2026-10-15T15:47:19.379300+00:00
+Generated: 2026-10-15T16:07:10.332033+00:00
 
 Every figure below is computed from the recorded run log; nothing is
 transcribed by hand.
@@ -59,6 +59,16 @@ Completion rate went from 100.0% on the first attempts to 100.0% on the last: **
 | Family | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
 | team_convention | 30 | 83.3% | 16.6121 | 6.77 | 0.57 |
+
+### Step-budget saturation
+
+Step budget(s) used: 20 tool calls per sub-task.
+
+| Family | Runs that ran out of steps | Share |
+|---|---|---|
+| team_convention | 1 of 30 | 3.3% |
+
+> **Budget note.** `team_convention` touched the step ceiling in 1 of 30 runs (3.3%). Small, but it is still a run whose outcome was decided by the budget rather than by the task.
 
 ## 4. Ablation: memory off vs memory on
 

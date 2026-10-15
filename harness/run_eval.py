@@ -97,6 +97,7 @@ def _run_once(
     max_steps: int = 12,
     families: tuple[str, ...] = (),
     room_in_prompt: bool = True,
+    inbox_in_prompt: bool = True,
 ):
     scenario = build_scenario(
         work_dir,
@@ -108,6 +109,7 @@ def _run_once(
         # model can explore, which swamps whatever the experiment is about.
         max_steps=max_steps,
         room_in_prompt=room_in_prompt,
+        inbox_in_prompt=inbox_in_prompt,
         # The dev set includes retrieval tasks; the fixture backend keeps the
         # run hermetic while still exercising the real tool code path.
         with_web_tools=True,
@@ -195,6 +197,15 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--no-inbox",
+        action="store_true",
+        help=(
+            "keep private messages out of agents' prompts. Like --no-room this "
+            "holds a content channel still; unlike it, messages stay queued "
+            "rather than being read, so a later run still delivers them."
+        ),
+    )
+    parser.add_argument(
         "--limit",
         type=int,
         default=0,
@@ -260,6 +271,7 @@ def main(argv: list[str] | None = None) -> int:
                 model=args.model,
                 max_steps=args.max_steps,
                 room_in_prompt=not args.no_room,
+                inbox_in_prompt=not args.no_inbox,
                 families=families,
             )
             on_scenario, on_goal = _run_once(
@@ -273,6 +285,7 @@ def main(argv: list[str] | None = None) -> int:
                 model=args.model,
                 max_steps=args.max_steps,
                 room_in_prompt=not args.no_room,
+                inbox_in_prompt=not args.no_inbox,
                 families=families,
             )
             report_metrics.extend(off_scenario.metrics.records())
@@ -319,6 +332,7 @@ def main(argv: list[str] | None = None) -> int:
             max_steps=args.max_steps,
             families=families,
             room_in_prompt=not args.no_room,
+            inbox_in_prompt=not args.no_inbox,
         )
         report_metrics.extend(scenario.metrics.records())
         memory_stats = scenario.memory_stats()

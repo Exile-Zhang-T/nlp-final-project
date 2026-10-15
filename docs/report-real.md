@@ -2,7 +2,7 @@
 
 Backend: `deepseek` · sandbox: `subprocess` · distilled every 1 sub-task(s)
 
-Generated: 2026-10-15T15:47:19.255240+00:00
+Generated: 2026-10-15T16:07:10.204174+00:00
 
 Every figure below is computed from the recorded run log; nothing is
 transcribed by hand.
@@ -70,6 +70,16 @@ Completion rate went from 100.0% on the first attempts to 100.0% on the last: **
 | retrieval | 4 | 100.0% | 8.4919 | 2.75 | 0.00 |
 | source_harvesting | 6 | 100.0% | 6.9388 | 3.00 | 0.00 |
 | team_convention | 10 | 100.0% | 22.0297 | 9.70 | 0.10 |
+
+### Step-budget saturation
+
+Step budget(s) used: 20 tool calls per sub-task.
+
+| Family | Runs that ran out of steps | Share |
+|---|---|---|
+| house_style | 1 of 10 | 10.0% |
+
+> **Budget note.** `house_style` touched the step ceiling in 1 of 10 runs (10.0%). Small, but it is still a run whose outcome was decided by the budget rather than by the task.
 
 ## 4. Ablation: memory off vs memory on
 

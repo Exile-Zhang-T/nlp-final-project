@@ -160,8 +160,17 @@ class Team:
         self._members: dict[str, Member] = {}
         self._tasks: dict[str, Task] = {}
         self._messages: dict[str, Message] = {}
-        self._pending: dict[str, list[str]] = {}  # member -> queued message ids
+        #: member -> message ids addressed to that member, in send order. This
+        #: is an index, not a queue: ids stay here after delivery so the
+        #: recipient can still read them. ``_acknowledged`` is what advances
+        #: the message out of the inbox.
+        self._pending: dict[str, list[str]] = {}
+        #: Messages the transport handed over because the recipient was awake.
+        #: Informational only -- it is what ``Delivery.status`` reports.
         self._delivered: set[str] = set()
+        #: Messages the recipient has actually read. Only this removes a message
+        #: from ``inbox()``.
+        self._acknowledged: set[str] = set()
         self._task_seq = 0
         self._message_seq = 0
         self._replay()
@@ -228,11 +237,15 @@ class Team:
             self._message_seq = max(self._message_seq, message.sequence)
             self._pending.setdefault(message.target, []).append(message.message_id)
         elif kind == "delivered":
+            # Kept for logs written by the earlier build, where "delivered" also
+            # removed the message from the recipient's queue. That made a live
+            # recipient's mail permanently unreadable, so the removal is gone;
+            # replaying an old log through this branch is the corrected
+            # behaviour, not a regression.
             message_id = event["message_id"]
             self._delivered.add(message_id)
-            queue = self._pending.get(event["target"], [])
-            if message_id in queue:
-                queue.remove(message_id)
+        elif kind == "acknowledged":
+            self._acknowledged.add(event["message_id"])
         else:  # pragma: no cover - defensive
             raise TeamError(f"unknown event kind in log: {kind!r}")
 
@@ -286,9 +299,10 @@ class Team:
             )
 
         queue = self._pending.setdefault(target, [])
-        if len(queue) >= self.max_pending_per_member:
+        unread = [mid for mid in queue if mid not in self._acknowledged]
+        if len(unread) >= self.max_pending_per_member:
             raise MailboxFull(
-                f"{target!r} already has {len(queue)} pending messages "
+                f"{target!r} already has {len(unread)} unread messages "
                 f"(limit {self.max_pending_per_member})"
             )
 
@@ -313,18 +327,27 @@ class Team:
         return Delivery(message_id=message.message_id, status="queued")
 
     def inbox(self, name: str) -> list[Message]:
-        """Undelivered messages for ``name``, oldest first."""
+        """Messages addressed to ``name`` that it has not read yet, oldest first.
+
+        Reading is what removes a message from the inbox, not delivery. The
+        distinction matters because an agent is only "awake" between sub-tasks:
+        a message that arrives while it is running is delivered immediately, and
+        it still has to be waiting on the next turn.
+        """
         self.get_member(name)
         ids = self._pending.get(name, [])
-        return [self._messages[i] for i in ids if i not in self._delivered]
+        return [self._messages[i] for i in ids if i not in self._acknowledged]
 
     def acknowledge(self, name: str, message_id: str) -> None:
+        """Mark a message as read. Idempotent, and durable like everything else."""
         self.get_member(name)
         if message_id not in self._messages:
             raise TeamError(f"no message {message_id!r}")
-        if message_id in self._delivered:
+        if message_id in self._acknowledged:
             return
-        self._commit({"kind": "delivered", "message_id": message_id, "target": name})
+        self._commit(
+            {"kind": "acknowledged", "message_id": message_id, "target": name}
+        )
 
     def transcript(self) -> list[Message]:
         return sorted(self._messages.values(), key=lambda m: m.sequence)
@@ -521,7 +544,11 @@ class Team:
             "members": [m.as_dict() for m in self.roster()],
             "tasks": [t.as_dict() for t in self.list_tasks(include_cancelled=True)],
             "messages": [m.as_dict() for m in self.transcript()],
-            "pending": {k: list(v) for k, v in self._pending.items() if v},
+            "unread": {
+                name: [mid for mid in ids if mid not in self._acknowledged]
+                for name, ids in self._pending.items()
+                if any(mid not in self._acknowledged for mid in ids)
+            },
         }
 
     def __iter__(self) -> Iterator[Member]:  # pragma: no cover - convenience

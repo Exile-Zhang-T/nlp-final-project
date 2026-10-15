@@ -82,7 +82,24 @@ def main() -> int:
     rule("3. The shared room saw the whole exchange")
     print(render_transcript(scenario.room))
 
-    rule("4. A task the agent executes code for")
+    rule("4. Private chat: one member, not the room")
+    room_before = len(scenario.room.transcript())
+    scenario.team.send(
+        "lead", "writer", "house convention: title / summary / owner, one line each"
+    )
+    print(f"  room messages before the DM : {room_before}")
+    print(f"  room messages after the DM  : {len(scenario.room.transcript())} "
+          "(a private message must not appear in the room)")
+    waiting = scenario.team.inbox("writer")
+    print(f"  writer's unread inbox       : "
+          f"{[m.content for m in waiting]}")
+
+    private_specs = [s for s in load_dev_set() if s.family == "multi_step"][:1]
+    scenario.run_specs(private_specs, run_label="demo", goal="Private handover")
+    print(f"  writer's unread inbox after : {scenario.team.inbox('writer')} "
+          "(reading it is what clears it)")
+
+    rule("5. A task the agent executes code for")
     exec_specs = [s for s in load_dev_set() if s.family == "code_execution"][:1]
     goal_exec = scenario.run_specs(exec_specs, run_label="demo", goal="Run a program")
     step = goal_exec.steps[0]
@@ -95,12 +112,12 @@ def main() -> int:
         print(f"  {step.step.owner}/output.txt -> "
               f"{workspace.read('output.txt').strip()!r}  (the program's real stdout)")
 
-    rule("5. A task where the agent asks the human")
+    rule("6. A task where the agent asks the human")
     print(f"  questions asked so far: {len(human.asked)}")
     for question in human.asked:
         print(f"    -> {question.text}")
 
-    rule("6. What distillation learned")
+    rule("7. What distillation learned")
     for name, stats in scenario.memory_stats().items():
         if not stats["episodes"]:
             continue
@@ -110,7 +127,7 @@ def main() -> int:
         for lesson in scenario.memories[name].lessons():
             print(f"      [{lesson.status}] {lesson.lesson_id}: {lesson.statement}")
 
-    rule("7. Same family again — the memory should now be used")
+    rule("8. Same family again — the memory should now be used")
     later = [spec for spec in load_dev_set() if spec.family == "note_taking"][3:]
     goal2 = scenario.run_specs(later, run_label="demo", distill_every=1, goal="More notes")
     for step in goal2.steps:
@@ -121,7 +138,7 @@ def main() -> int:
             f"tools={result.num_tool_calls if result else 0} recalled={recalled}"
         )
 
-    rule("8. Metrics")
+    rule("9. Metrics")
     overall = scenario.metrics.overall()
     print(f"  runs                 : {overall.runs}")
     print(f"  Task Completion Rate : {overall.completion_rate:.1%}")
@@ -129,6 +146,7 @@ def main() -> int:
     print(f"  mean tool calls      : {overall.mean_tool_calls:.2f}")
     print(f"  human questions      : {overall.human_questions}")
     print(f"  sandbox backend      : {scenario.sandbox.name}")
+    print(f"  private messages read: {sum(r.unread_messages for r in scenario.metrics.records())}")
     print()
     print(f"  artefacts are under {base}")
     print("  (timings are near zero for the mock model; only code_execution")

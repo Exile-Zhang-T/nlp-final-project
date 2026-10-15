@@ -25,7 +25,7 @@ constraint 2.4.
 
 | Requirement | Where it lives | Status |
 |---|---|---|
-| 2.1 Direct messaging | `team.py` — durable mailbox, per-member queues, offline delivery | ✅ |
+| 2.1 Direct messaging | `team.py` durable mailbox, reachable from the loop via `post_message(target=<member>)`, drained at the start of each sub-task | ✅ (wired in this round; it was library-only before, and `target` was merely a label) |
 | 2.1 **Multi-agent + human group chat** | `room.py` — one ordered transcript every participant reads | ✅ |
 | 2.1 Autonomous delegation | `orchestrator.py` — Lead plans, matches capability tags, assigns owners, broadcasts to the room | ✅ |
 | 2.1 Human-in-the-loop | `hitl.py` (channels + approval policy) + the `ask_user` tool; the `ambiguous_brief` task family cannot be passed without asking | ✅ |
@@ -111,9 +111,15 @@ replayed at construction, so a restart restores the roster, the mailbox and the
 board exactly.
 
 * **Roster** — one Lead plus named teammates carrying capability tags.
-* **Mailbox** — a message to an idle or running member is delivered
-  immediately (`accepted`); a message to an inactive or failed member is
-  queued and delivered when it wakes. Acknowledgements are idempotent.
+* **Mailbox** — private half of requirement 2.1. `post_message` with a member
+  name sends here; with `team` it broadcasts to the room instead, and a private
+  send never falls back to a broadcast. A message to an idle or running member
+  is delivered immediately (`accepted`); to an inactive or failed member it is
+  queued and delivered when it wakes. Delivery and *reading* are separate
+  steps: `inbox()` returns everything not yet acknowledged, and an agent
+  acknowledges a message as it reads it, which is what makes each message
+  consumed exactly once. Both `room_in_prompt` and `inbox_in_prompt` can be
+  switched off so an experiment can hold these channels still.
 * **Task board** — tasks carry dependency edges (a DAG) and an integer
   revision. Every mutation is compare-and-set: a caller passing a stale
   revision gets `StaleRevision` instead of silently overwriting a peer.
@@ -282,6 +288,7 @@ are exactly the class the suite is meant to catch:
 | The default sandbox is convention-level, and `run_command` walks around the path guard | A real-model agent read the answer key out of `src/agentevo/tasks.py`; numbers from any subprocess-backend run are unquotable | Use `--sandbox docker` for every quoted result; add a real boundary to the subprocess backend (`sandbox-exec` on macOS, `bwrap` on Linux) |
 | The group chat is an uncontrolled transfer channel | Agent A's broadcast reaches agent B's prompt, so an ablation that only toggles memory does not isolate distilled memory | `room_in_prompt=False` exists; make the safe value the default, and add the same switch for the mailbox |
 | The step budget is a global constant | A family whose pass rate sits on the budget boundary makes the experiment measure the budget. This produced a spurious −22.5 pt result in round 4 | Raise the budget, or have the harness warn when a family's runs exhaust it |
+| A capability can pass its tests without being reachable | The durable mailbox was implemented and fully tested for two rounds while no agent could send or read a private message, and `post_message`'s target was only a label | Each claimed capability needs an end-to-end path starting from a model tool call; library-only is "not wired", not "done" |
 | Real-model baseline is now 100% at an adequate budget | Ceiling effect: completion rate cannot measure anything on this dev set | Re-calibrate task difficulty against the real model, targeting a 50–70% baseline |
 | Mock model is deterministic by construction | The measured improvement demonstrates the *mechanism*, not that a real model learns | Done, across six rounds — and the honest answer is that only the `team_convention` family, under three simultaneous controls, gives an attributable result |
 | Agents run sequentially | The task board's CAS has never fired under real contention | Add a thread/process pool and re-test the board under load |

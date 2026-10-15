@@ -382,3 +382,111 @@ def test_report_handles_zero_runs() -> None:
     text = render_report(metrics=Metrics())
     assert "Task Completion Rate" in text
     assert "No failed runs were recorded" in text
+
+
+def test_report_warns_when_a_family_is_pinned_to_the_step_budget() -> None:
+    """The round-4 ablation reported memory as harmful because of this.
+
+    ``house_style`` passed at 11-12 of 12 steps in *both* arms, so the two
+    arms differed only in how briskly the model happened to explore. The
+    report has to say so rather than let the difference stand as a result.
+    """
+    metrics = Metrics()
+    for index in range(4):
+        metrics.record(
+            RunRecord(
+                task_id=f"t{index}",
+                task_family="house_style",
+                agent_id="a",
+                outcome="failure",
+                score=0.0,
+                duration_sec=1.0,
+                num_tool_calls=12,
+                num_retries=0,
+                attempt_index=1,
+                memory_enabled=True,
+                run_label="memory-on",
+                max_steps=12,
+                error="hit the 12-step budget without finishing",
+            )
+        )
+    assert metrics.records()[0].exhausted_budget
+
+    text = render_report(metrics=metrics)
+    assert "Step-budget saturation" in text
+    assert "Step budget(s) used: 12" in text
+    assert "Budget warning" in text
+    assert "`house_style` exhausted its step budget in 4 of 4 runs" in text
+
+    # A log written before the budget was a recorded field still carries it in
+    # the failure message, so the warning survives the schema change.
+    legacy = Metrics()
+    legacy.record(
+        RunRecord(
+            task_id="old",
+            task_family="house_style",
+            agent_id="a",
+            outcome="failure",
+            score=0.0,
+            duration_sec=1.0,
+            num_tool_calls=12,
+            num_retries=0,
+            attempt_index=1,
+            memory_enabled=True,
+            run_label="memory-on",
+            error="hit the 12-step budget without finishing",
+        )
+    )
+    legacy_text = render_report(metrics=legacy)
+    assert "Step budget(s) used: 12" in legacy_text
+    assert "Budget warning" in legacy_text
+
+
+def test_a_single_budget_hit_is_reported_without_overstating_it() -> None:
+    """One pinned run out of ten is a note, not a verdict on the family."""
+    metrics = Metrics()
+    for index in range(10):
+        metrics.record(
+            RunRecord(
+                task_id=f"t{index}",
+                task_family="house_style",
+                agent_id="a",
+                outcome="failure" if index == 0 else "success",
+                score=0.0 if index == 0 else 1.0,
+                duration_sec=1.0,
+                num_tool_calls=20,
+                num_retries=0,
+                attempt_index=1,
+                memory_enabled=False,
+                run_label="memory-off",
+                max_steps=20,
+                error="hit the 20-step budget without finishing" if index == 0 else None,
+            )
+        )
+    text = render_report(metrics=metrics)
+    assert "Budget note" in text
+    assert "Budget warning" not in text
+    assert "1 of 10" in text
+
+
+def test_report_clears_the_budget_when_no_family_is_saturated() -> None:
+    metrics = Metrics()
+    metrics.record(
+        RunRecord(
+            task_id="t0",
+            task_family="note_taking",
+            agent_id="a",
+            outcome="success",
+            score=1.0,
+            duration_sec=1.0,
+            num_tool_calls=2,
+            num_retries=0,
+            attempt_index=1,
+            memory_enabled=False,
+            run_label="memory-off",
+            max_steps=12,
+        )
+    )
+    text = render_report(metrics=metrics)
+    assert "No run exhausted its step budget" in text
+    assert "Budget warning" not in text

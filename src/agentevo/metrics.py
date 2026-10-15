@@ -46,6 +46,14 @@ class RunRecord:
     #: first real-model ablation made exactly that mistake.
     retrieved_lessons: int = 0
     retrieved_skills: int = 0
+    #: Tool-call budget this run was allowed. Recorded because a family whose
+    #: pass rate sits on the budget boundary makes the experiment measure the
+    #: budget instead of whatever was being toggled -- which is exactly how the
+    #: round-4 ablation produced a spurious -22.5 point result.
+    max_steps: int = 0
+    #: Private messages this run read from its inbox. Evidence that the direct
+    #: channel of requirement 2.1 is actually carrying traffic.
+    unread_messages: int = 0
     recorded_at: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
@@ -57,6 +65,11 @@ class RunRecord:
     @property
     def recalled(self) -> int:
         return self.retrieved_lessons + self.retrieved_skills
+
+    @property
+    def exhausted_budget(self) -> bool:
+        """True when this run ran out of steps rather than finishing."""
+        return "step budget" in (self.error or "").lower()
 
     def as_dict(self) -> dict:
         return {
@@ -73,6 +86,8 @@ class RunRecord:
             "memory_enabled": self.memory_enabled,
             "retrieved_lessons": self.retrieved_lessons,
             "retrieved_skills": self.retrieved_skills,
+            "max_steps": self.max_steps,
+            "unread_messages": self.unread_messages,
             "run_label": self.run_label,
             "episode_id": self.episode_id,
             "error": self.error,

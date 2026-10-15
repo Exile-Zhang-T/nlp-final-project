@@ -387,6 +387,8 @@ class Orchestrator:
                         retrieved_skills=sum(
                             1 for item in result.recalled if item.kind == "skill"
                         ),
+                        max_steps=result.step_budget,
+                        unread_messages=result.unread_messages,
                     )
                 )
 

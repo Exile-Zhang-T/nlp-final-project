@@ -76,8 +76,20 @@ def test_skill_lookup(team: Team) -> None:
 # mailbox
 # ---------------------------------------------------------------------------
 def test_message_to_live_member_is_accepted_immediately(team: Team) -> None:
+    """An awake recipient still has to *read* the message.
+
+    This used to assert an empty inbox here, on the theory that a live member
+    had been handed the message. Nothing in the system did that handing over,
+    and ``inbox()`` skipped delivered messages, so a live recipient's mail was
+    permanently unreadable. Delivery and reading are now separate steps:
+    ``Delivery.status`` reports whether the recipient was awake, and
+    ``acknowledge`` is what clears the inbox.
+    """
     delivery = team.send("lead", "worker", "please write the draft")
     assert delivery.status == "accepted"
+    assert [m.content for m in team.inbox("worker")] == ["please write the draft"]
+
+    team.acknowledge("worker", delivery.message_id)
     assert team.inbox("worker") == []
 
 
@@ -318,4 +330,4 @@ def test_state_survives_a_restart(tmp_path: Path) -> None:
 def test_snapshot_reports_every_section(team: Team) -> None:
     team.add_task("t")
     snapshot = team.snapshot()
-    assert {"members", "tasks", "messages", "pending"} <= set(snapshot)
+    assert {"members", "tasks", "messages", "unread"} <= set(snapshot)

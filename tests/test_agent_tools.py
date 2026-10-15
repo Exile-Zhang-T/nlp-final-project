@@ -18,6 +18,7 @@ from agentevo.llm import ScriptedLLM
 from agentevo.memory import AgentMemory
 from agentevo.room import Room
 from agentevo.sandbox import DockerSandbox, SubprocessSandbox
+from agentevo.team import Team
 from agentevo.tools import FixtureSearchBackend, SearchHit, default_tools
 from agentevo.workspace import Workspace
 
@@ -283,3 +284,118 @@ def test_agent_runs_code_inside_a_container(tmp_path: Path) -> None:
     assert result.outcome == "success"
     assert result.sandbox_backend == "docker"
     assert "inside container" in result.invocations[0].output
+
+
+# ---------------------------------------------------------------------------
+# private chat -- the other half of requirement 2.1
+# ---------------------------------------------------------------------------
+def _team_with(tmp_path: Path, *names: str) -> Team:
+    team = Team(tmp_path / "team" / "log.jsonl")
+    for name in names:
+        team.add_member(name, role="teammate")
+    return team
+
+
+def test_a_private_message_reaches_the_recipient_on_its_next_turn(
+    tmp_path: Path,
+) -> None:
+    """The mailbox was implemented and tested, but never wired into the loop.
+
+    A capability that no agent can reach is not a capability: requirement 2.1
+    asks for private chat, and before this the only reachable channel was the
+    public room.
+    """
+    team = _team_with(tmp_path, "sender", "tester")
+    team.send("sender", "tester", "the three keys are service, endpoint, contract")
+
+    llm = ScriptedLLM([_final("done")])
+    agent = Agent(
+        "tester",
+        llm,
+        Workspace("tester", tmp_path / "ws"),
+        team=team,
+        sandbox=SubprocessSandbox(),
+    )
+    agent.run(
+        task_id="t", task_family="f", description="d", verify=_verify_present("out.txt")
+    )
+
+    system = llm.calls[0][0].content
+    assert "Private messages addressed to you:" in system
+    assert "service, endpoint, contract" in system
+    assert team.inbox("tester") == [], "reading a message must acknowledge it"
+
+
+def test_a_private_message_is_delivered_exactly_once(tmp_path: Path) -> None:
+    team = _team_with(tmp_path, "sender", "tester")
+    team.send("sender", "tester", "only once")
+
+    llm = ScriptedLLM([_final("first"), _final("second")])
+    agent = Agent(
+        "tester",
+        llm,
+        Workspace("tester", tmp_path / "ws"),
+        team=team,
+        sandbox=SubprocessSandbox(),
+    )
+    for _ in range(2):
+        agent.run(
+            task_id="t",
+            task_family="f",
+            description="d",
+            verify=_verify_present("out.txt"),
+        )
+
+    assert "only once" in llm.calls[0][0].content
+    assert "only once" not in llm.calls[1][0].content
+
+
+def test_an_unread_message_stays_queued_when_the_inbox_is_turned_off(
+    tmp_path: Path,
+) -> None:
+    """The control has to be a real control: off means still queued, not lost."""
+    team = _team_with(tmp_path, "sender", "tester")
+    team.send("sender", "tester", "still waiting")
+
+    llm = ScriptedLLM([_final("done")])
+    agent = Agent(
+        "tester",
+        llm,
+        Workspace("tester", tmp_path / "ws"),
+        team=team,
+        include_inbox=False,
+        sandbox=SubprocessSandbox(),
+    )
+    agent.run(
+        task_id="t", task_family="f", description="d", verify=_verify_present("out.txt")
+    )
+
+    assert "still waiting" not in llm.calls[0][0].content
+    assert [m.content for m in team.inbox("tester")] == ["still waiting"]
+
+
+def test_an_agent_can_send_a_private_message_from_the_loop(tmp_path: Path) -> None:
+    team = _team_with(tmp_path, "tester", "engineer")
+    replies = [
+        _tool(
+            "post_message",
+            content="the format is service/endpoint/contract",
+            target="engineer",
+        ),
+        _final("done"),
+    ]
+    agent = Agent(
+        "tester",
+        ScriptedLLM(replies),
+        Workspace("tester", tmp_path / "ws"),
+        team=team,
+        sandbox=SubprocessSandbox(),
+    )
+    result = agent.run(
+        task_id="t", task_family="f", description="d", verify=_verify_present("out.txt")
+    )
+
+    assert result.invocations[0].ok
+    assert [m.content for m in team.inbox("engineer")] == [
+        "the format is service/endpoint/contract"
+    ]

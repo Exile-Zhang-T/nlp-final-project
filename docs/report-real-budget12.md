@@ -1,8 +1,8 @@
 # Evaluation Report — Evolutionary Multi-Agent Collaboration System
 
-Backend: `deepseek` · distilled every 1 sub-task(s)
+Backend: `deepseek` · sandbox: `subprocess` · distilled every 1 sub-task(s)
 
-Generated: 2026-10-15T15:06:30.149596+00:00
+Generated: 2026-10-15T16:07:10.455723+00:00
 
 Every figure below is computed from the recorded run log; nothing is
 transcribed by hand.
@@ -71,6 +71,17 @@ Completion rate went from 75.0% on the first attempts to 50.0% on the last: **de
 | source_harvesting | 6 | 100.0% | 6.9572 | 3.17 | 0.00 |
 | team_convention | 10 | 70.0% | 26.6123 | 10.30 | 0.20 |
 
+### Step-budget saturation
+
+Step budget(s) used: 12 tool calls per sub-task.
+
+| Family | Runs that ran out of steps | Share |
+|---|---|---|
+| house_style | 10 of 10 | 100.0% |
+| team_convention | 4 of 10 | 40.0% |
+
+> **Budget warning.** `house_style` exhausted its step budget in 10 of 10 runs (100.0%). Any completion-rate difference on that family is confounded with the budget: raise `--max-steps` and re-run before attributing it to the toggled variable.
+
 ## 4. Ablation: memory off vs memory on
 
 | Metric | memory OFF | memory ON | Difference |
@@ -80,12 +91,16 @@ Completion rate went from 75.0% on the first attempts to 50.0% on the last: **de
 | Mean duration (s) | 14.8407 | 15.1494 | +0.3087 |
 | Mean tool calls | 5.38 | 5.22 | -0.15 |
 | Mean retries | 0.17 | 0.38 | +0.20 |
+| Runs where memory fired | 0 (0.0%) | 0 (0.0%) | — |
+| Mean items recalled | 0.00 | 0.00 | — |
 
 A positive completion-rate difference means the memory-enabled run did
 better on the same task set. A negative duration difference means it was
 faster. If both differences are near zero, that is a finding worth
 reporting rather than hiding: it would mean the retrieved experience was
 not useful on this task set.
+
+> **Recall coverage warning.** Memory handed the agent something on only 0 of 40 memory-on runs (0.0%). On every other run the two arms were the *same condition*, so a gap in completion rate or in cost between them cannot be attributed to memory. Read the per-task rows in the raw JSONL before drawing a conclusion.
 
 ## 5. Failure modes
 
@@ -100,8 +115,8 @@ not useful on this task set.
 
 | Agent | Episodes | Lessons (active) | Lessons (deprecated) | Skills | Families |
 |---|---|---|---|---|---|
-| engineer | 22 | 3 | 0 | 3 | ambiguous_brief, code_execution, code_writing, exact_computation, file_editing, house_style, retrieval, team_convention |
-| researcher | 14 | 5 | 0 | 3 | data_extraction, note_taking, source_harvesting, team_convention |
+| engineer | 22 | 8 | 0 | 4 | ambiguous_brief, code_execution, code_writing, exact_computation, file_editing, house_style, retrieval, team_convention |
+| researcher | 14 | 5 | 0 | 4 | data_extraction, note_taking, source_harvesting, team_convention |
 | writer | 4 | 1 | 0 | 1 | multi_step, team_convention |
 
 `deprecated` counts lessons that were tried at least the configured

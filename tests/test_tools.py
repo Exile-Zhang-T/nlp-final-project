@@ -355,6 +355,51 @@ def test_post_message_needs_content(ctx: ToolContext) -> None:
     assert not PostMessageTool().run({}, ctx).ok
 
 
+def test_post_message_to_a_named_member_is_private(ctx: ToolContext) -> None:
+    """Requirement 2.1 wants private chat, not a private-looking broadcast."""
+    seen: list[str] = []
+    sent: list[tuple[str, str]] = []
+    ctx.broadcast = seen.append
+    ctx.direct_message = lambda target, content: (
+        sent.append((target, content)) or "accepted"
+    )
+
+    result = PostMessageTool().run(
+        {"content": "the format is service/endpoint/contract", "target": "engineer"}, ctx
+    )
+    assert result.ok
+    assert sent == [("engineer", "the format is service/endpoint/contract")]
+    assert seen == [], "a private message must not also go to the room"
+
+
+def test_post_message_refuses_a_private_send_without_a_mailbox(
+    ctx: ToolContext,
+) -> None:
+    """Silently broadcasting would be worse than failing: the sender could not tell."""
+    seen: list[str] = []
+    ctx.broadcast = seen.append
+    result = PostMessageTool().run({"content": "psst", "target": "engineer"}, ctx)
+    assert not result.ok
+    assert "mailbox" in (result.error or "")
+    assert seen == [], "the fallback must not leak the message to everyone"
+
+
+def test_post_message_survives_an_unknown_recipient(ctx: ToolContext) -> None:
+    def boom(target: str, content: str) -> str:
+        raise KeyError(f"no member {target!r}")
+
+    ctx.direct_message = boom
+    result = PostMessageTool().run({"content": "hi", "target": "ghost"}, ctx)
+    assert not result.ok
+    assert "ghost" in (result.error or "")
+
+
+def test_post_message_refuses_to_message_yourself(ctx: ToolContext) -> None:
+    ctx.direct_message = lambda target, content: "accepted"
+    result = PostMessageTool().run({"content": "note to self", "target": "tester"}, ctx)
+    assert not result.ok
+
+
 # ---------------------------------------------------------------------------
 # inventory
 # ---------------------------------------------------------------------------
