@@ -34,7 +34,7 @@ dsh 会把五个工具暴露成 `mcp__agentevo__memory_retrieve` 等。选 MCP �
 - 默认沙箱是子进程级"约定隔离"；容器后端已实现且是唯一的真实边界
 - agent 顺序执行，因此任务板的 CAS 从未在真实并发竞争中触发
 - 跨工作区的产物合并尚未实现（多 agent 协作编辑同一份文档会很吃力）
-- 变异测试是**手写的 14 个变异**（`python harness/mutate.py`，现为 14/14 killed），覆盖的是我想得到的行为，不等于测试没有盲区
+- 变异测试是**手写的 15 个变异**（`python harness/mutate.py`，现为 15/15 killed），覆盖的是我想得到的行为，不等于测试没有盲区
 - 独立 agent 审查因工具链故障未能执行（见审查说明书第 9 节）
 
 ## 快速开始
@@ -48,7 +48,7 @@ python harness/diagnostics.py
 # 2. 跑一遍演示，看完整故事（离线、确定性）
 python demo/run_demo.py
 
-# 3. 跑测试套件（383 个用例）
+# 3. 跑测试套件（385 个用例）
 python -m pytest tests/ -p no:cacheprovider
 
 # 4. 跑完整开发集评测并生成报告
@@ -124,7 +124,7 @@ src/agentevo/       核心库
   llm.py              LLM 接口（Scripted / Rule / DeepSeek）
 harness/            评测入口 + 能力诊断
 demo/               端到端演示
-tests/              测试套件（383 个用例）
+tests/              测试套件（385 个用例）
 tasks/dev-set/      开发任务集（26 个任务 / 9 个族）
 docs/               技术报告、方案书、架构文档、审查说明书、评测报告
 ```

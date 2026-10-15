@@ -63,6 +63,19 @@ MUTATIONS: tuple[Mutation, ...] = (
         breaks="a stale revision silently overwrites a peer's update",
     ),
     Mutation(
+        name="task-board-cross-process-reload",
+        path="src/agentevo/team.py",
+        old="""        with self._exclusive():
+            self._reload()
+            task = self.get_task(task_id)""",
+        new="""        with self._exclusive():
+            task = self.get_task(task_id)""",
+        breaks=(
+            "the compare-and-set is decided on a stale projection, so every "
+            "process believes it claimed the same task"
+        ),
+    ),
+    Mutation(
         name="lesson-weight-formula",
         path="src/agentevo/memory.py",
         old="    return (success_count + 1) / (used_count + 2)",

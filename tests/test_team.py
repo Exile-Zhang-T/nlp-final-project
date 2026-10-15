@@ -10,6 +10,7 @@ The two properties that matter most are asserted with generated inputs:
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 import pytest
@@ -331,3 +332,89 @@ def test_snapshot_reports_every_section(team: Team) -> None:
     team.add_task("t")
     snapshot = team.snapshot()
     assert {"members", "tasks", "messages", "unread"} <= set(snapshot)
+
+
+# ---------------------------------------------------------------------------
+# compare-and-set under real contention
+#
+# The board's whole promise is that two members cannot both own a task. That
+# had only ever been checked by handing a stale revision to a second caller in
+# the same thread -- which tests the comparison, not the concurrency. These two
+# tests run the race for real.
+# ---------------------------------------------------------------------------
+def test_cas_holds_under_thread_contention(tmp_path: Path) -> None:
+    team = Team(tmp_path / "team.jsonl")
+    for index in range(8):
+        team.add_member(f"m{index}", role="teammate")
+    task = team.add_task("contended")
+
+    winners: list[str] = []
+    refusals: list[str] = []
+    barrier = threading.Barrier(8)
+
+    def attempt(name: str) -> None:
+        barrier.wait()  # fire together rather than one after another
+        try:
+            team.claim(task.task_id, name, expected_revision=task.revision)
+            winners.append(name)
+        except Exception as exc:
+            refusals.append(type(exc).__name__)
+
+    threads = [threading.Thread(target=attempt, args=(f"m{i}",)) for i in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert len(winners) == 1, f"exactly one member may claim a task, got {winners}"
+    assert set(refusals) == {"StaleRevision"}
+    assert team.get_task(task.task_id).owner == winners[0]
+
+
+def test_cas_holds_across_processes(tmp_path: Path) -> None:
+    """The case a single process cannot test.
+
+    Each process projects the log at construction. Without a file lock they all
+    see revision 0 and all six believe they claimed the task -- measured before
+    the lock existed. This test would have failed then.
+    """
+    import subprocess
+    import sys
+    import textwrap
+
+    log = tmp_path / "team.jsonl"
+    team = Team(log)
+    for index in range(6):
+        team.add_member(f"m{index}", role="teammate")
+    task = team.add_task("contended")
+
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    script = textwrap.dedent(
+        f"""
+        import sys, time
+        sys.path.insert(0, {src!r})
+        from agentevo.team import Team
+        team = Team({str(log)!r})
+        time.sleep(0.4)          # let every process load the same stale view
+        try:
+            team.claim({task.task_id!r}, sys.argv[1],
+                       expected_revision={task.revision})
+            print("WON")
+        except Exception as exc:
+            print("LOST", type(exc).__name__)
+        """
+    )
+    procs = [
+        subprocess.Popen(
+            [sys.executable, "-c", script, f"m{index}"],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for index in range(6)
+    ]
+    results = [proc.communicate(timeout=60)[0].strip() for proc in procs]
+
+    assert results.count("WON") == 1, f"exactly one process may claim a task: {results}"
+    assert all(
+        line == "WON" or "StaleRevision" in line for line in results
+    ), results

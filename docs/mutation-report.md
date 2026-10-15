@@ -4,8 +4,8 @@ Each row is a deliberate defect injected into a private copy of the
 source tree. A row that is *killed* is a behaviour the suite defends;
 a row that *survives* is a behaviour nothing checks.
 
-- Mutations: 14
-- Killed: 14
+- Mutations: 15
+- Killed: 15
 - Survived: 0
 - Unusable anchors: 0
 
@@ -15,6 +15,7 @@ Mutation score: **100.0%**.
 |---|---|---|---|
 | `workspace-escape-guard` | `src/agentevo/workspace.py` | ✅ killed | `..` and symlink escapes stop being rejected (requirement 2.2) |
 | `task-board-cas` | `src/agentevo/team.py` | ✅ killed | a stale revision silently overwrites a peer's update |
+| `task-board-cross-process-reload` | `src/agentevo/team.py` | ✅ killed | the compare-and-set is decided on a stale projection, so every process believes it claimed the same task |
 | `lesson-weight-formula` | `src/agentevo/memory.py` | ✅ killed | the smoothing that keeps pruning sane is no longer the documented one |
 | `private-message-becomes-a-broadcast` | `src/agentevo/tools.py` | ✅ killed | POST_MESSAGE WITH A MEMBER NAME LEAKS TO EVERYONE (requirement 2.1) |
 | `mailbox-cap` | `src/agentevo/team.py` | ✅ killed | a runaway sender can fill a peer's mailbox without limit |

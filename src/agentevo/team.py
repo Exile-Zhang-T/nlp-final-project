@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -180,6 +181,50 @@ class Team:
         with self.log_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(event, ensure_ascii=False) + "\n")
 
+    @contextmanager
+    def _exclusive(self) -> Iterator[None]:
+        """Serialise a commit against other *processes*, when the OS allows it.
+
+        Threads alone are not the interesting case: two agents that each get
+        their own process both project this log at construction, so without a
+        file lock they both see revision 0 and both believe they claimed the
+        same task -- measured, not theorised: six processes, six winners.
+
+        ``flock`` is advisory and POSIX-only. Where it is unavailable the
+        commit still happens, unserialised; the guarantee is then what it
+        always was, process-local.
+        """
+        lock_path = self.log_path.with_name(self.log_path.name + ".lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            import fcntl
+        except ImportError:  # pragma: no cover - Windows
+            yield
+            return
+        with lock_path.open("a+") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+    def _reload(self) -> None:
+        """Rebuild every projection from the log on disk.
+
+        Rebuilding rather than re-applying is deliberate: replaying the same
+        log twice would append the same message ids to ``_pending`` a second
+        time, so an incremental refresh silently duplicates the mailbox.
+        """
+        self._members.clear()
+        self._tasks.clear()
+        self._messages.clear()
+        self._pending.clear()
+        self._delivered.clear()
+        self._acknowledged.clear()
+        self._task_seq = 0
+        self._message_seq = 0
+        self._replay()
+
     def _replay(self) -> None:
         if not self.log_path.exists():
             return
@@ -250,8 +295,40 @@ class Team:
             raise TeamError(f"unknown event kind in log: {kind!r}")
 
     def _commit(self, event: dict) -> None:
-        self._apply(event)
-        self._append(event)
+        # Read-modify-write under a lock. The reload is what makes a stale
+        # in-memory view visible to the compare-and-set check: without it, the
+        # `expected_revision` a caller passes is compared against a projection
+        # that may already be behind the file.
+        with self._exclusive():
+            self._reload()
+            self._apply(event)
+            self._append(event)
+
+    def _commit_checked(
+        self,
+        *,
+        task_id: str,
+        expected_revision: int,
+        build: Callable[[Task], dict],
+    ) -> Task:
+        """Compare-and-set inside the lock, which is the only place it works.
+
+        Checking the revision before taking the lock is what made the
+        cross-process case fail: every process passed the check against its own
+        stale projection and then appended its own claim. The decision and the
+        append have to be the same critical section.
+
+        ``build`` receives the freshly loaded task and returns the event to
+        commit, raising whatever the operation considers a refusal.
+        """
+        with self._exclusive():
+            self._reload()
+            task = self.get_task(task_id)
+            self._check_revision(task, expected_revision)
+            event = build(task)
+            self._apply(event)
+            self._append(event)
+            return self.get_task(task_id)
 
     # -- roster ------------------------------------------------------------
     def add_member(
@@ -434,86 +511,82 @@ class Team:
         return task
 
     def claim(self, task_id: str, member: str, *, expected_revision: int) -> Task:
-        task = self.get_task(task_id)
-        self.get_member(member)
-        self._check_revision(task, expected_revision)
-        if task.status == "done":
-            raise TaskAlreadyDone(f"{task_id!r} is already done")
-        if task.status == "cancelled":
-            raise TaskAlreadyDone(
-                f"{task_id!r} was cancelled and cannot be claimed"
-            )
-        if task.owner is not None and task.owner != member:
-            raise TaskAlreadyClaimed(
-                f"{task_id!r} is owned by {task.owner!r}, not {member!r}"
-            )
-        if not self.dependencies_met(task_id):
-            blocked = [d for d in task.deps if self._tasks[d].status != "done"]
-            raise TaskBlocked(f"{task_id!r} is waiting on {blocked}")
-        revision = task.revision + 1
-        self._commit(
-            {
+        def plan(task: Task) -> dict:
+            self.get_member(member)
+            if task.status == "done":
+                raise TaskAlreadyDone(f"{task_id!r} is already done")
+            if task.status == "cancelled":
+                raise TaskAlreadyDone(
+                    f"{task_id!r} was cancelled and cannot be claimed"
+                )
+            if task.owner is not None and task.owner != member:
+                raise TaskAlreadyClaimed(
+                    f"{task_id!r} is owned by {task.owner!r}, not {member!r}"
+                )
+            if not self.dependencies_met(task_id):
+                blocked = [d for d in task.deps if self._tasks[d].status != "done"]
+                raise TaskBlocked(f"{task_id!r} is waiting on {blocked}")
+            return {
                 "kind": "task_update",
                 "task_id": task_id,
                 "status": "in_progress",
                 "owner": member,
-                "revision": revision,
+                "revision": task.revision + 1,
             }
+
+        return self._commit_checked(
+            task_id=task_id, expected_revision=expected_revision, build=plan
         )
-        return task
 
     def complete(self, task_id: str, member: str, *, expected_revision: int) -> Task:
-        task = self.get_task(task_id)
-        self._check_revision(task, expected_revision)
-        if task.owner is not None and task.owner != member:
-            raise TaskAlreadyClaimed(
-                f"{task_id!r} is owned by {task.owner!r}, not {member!r}"
-            )
-        revision = task.revision + 1
-        self._commit(
-            {
+        def plan(task: Task) -> dict:
+            if task.owner is not None and task.owner != member:
+                raise TaskAlreadyClaimed(
+                    f"{task_id!r} is owned by {task.owner!r}, not {member!r}"
+                )
+            return {
                 "kind": "task_update",
                 "task_id": task_id,
                 "status": "done",
                 "owner": member,
-                "revision": revision,
+                "revision": task.revision + 1,
             }
+
+        return self._commit_checked(
+            task_id=task_id, expected_revision=expected_revision, build=plan
         )
-        return task
 
     def release(self, task_id: str, member: str, *, expected_revision: int) -> Task:
-        task = self.get_task(task_id)
-        self._check_revision(task, expected_revision)
-        if task.owner is not None and task.owner != member:
-            raise TaskAlreadyClaimed(
-                f"{task_id!r} is owned by {task.owner!r}, not {member!r}"
-            )
-        revision = task.revision + 1
-        self._commit(
-            {
+        def plan(task: Task) -> dict:
+            if task.owner is not None and task.owner != member:
+                raise TaskAlreadyClaimed(
+                    f"{task_id!r} is owned by {task.owner!r}, not {member!r}"
+                )
+            return {
                 "kind": "task_update",
                 "task_id": task_id,
                 "status": "open",
                 "owner": None,
-                "revision": revision,
+                "revision": task.revision + 1,
             }
+
+        return self._commit_checked(
+            task_id=task_id, expected_revision=expected_revision, build=plan
         )
-        return task
 
     def cancel(self, task_id: str, *, expected_revision: int) -> Task:
-        task = self.get_task(task_id)
-        self._check_revision(task, expected_revision)
-        revision = task.revision + 1
-        self._commit(
-            {
+        def plan(task: Task) -> dict:
+            return {
                 "kind": "task_update",
                 "task_id": task_id,
                 "status": "cancelled",
                 "owner": None,
-                "revision": revision,
+                "revision": task.revision + 1,
             }
+
+        return self._commit_checked(
+            task_id=task_id, expected_revision=expected_revision, build=plan
         )
-        return task
 
     def overlapping_scopes(self) -> list[tuple[str, str, str]]:
         """Pairs of in-progress tasks that plan to touch the same path.
