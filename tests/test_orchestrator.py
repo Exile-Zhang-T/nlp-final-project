@@ -144,6 +144,65 @@ def test_a_named_assignee_is_not_rotated(tmp_path: Path) -> None:
     assert [step.step.owner for step in goal.steps] == ["worker1", "worker0"]
 
 
+def _record(memory: AgentMemory, family: str, outcomes: list[bool]) -> None:
+    from agentevo.memory import Episode
+
+    for index, ok in enumerate(outcomes):
+        memory.record_episode(
+            Episode(
+                episode_id="",
+                agent_id=memory.agent_id,
+                task_id=f"{memory.agent_id}-{family}-{index}",
+                task_family=family,
+                task_description="d",
+                outcome="success" if ok else "failure",
+                score=1.0 if ok else 0.0,
+                duration_sec=0.1,
+            )
+        )
+
+
+def test_routing_prefers_the_teammate_with_a_record(tmp_path: Path) -> None:
+    """Memory should inform *who* does the work, not only *how* it is done."""
+    orchestrator, _ = _build_with_two_specialists(tmp_path)
+    _record(orchestrator.agents["worker1"].memory, "fam_a", [True, True])
+
+    goal = orchestrator.run_specs([_spec("t0", "fam_a")], run_label="x")
+    assert goal.steps[0].step.owner == "worker1"
+
+
+def test_the_better_record_wins(tmp_path: Path) -> None:
+    orchestrator, _ = _build_with_two_specialists(tmp_path)
+    _record(orchestrator.agents["worker0"].memory, "fam_a", [True, False])
+    _record(orchestrator.agents["worker1"].memory, "fam_a", [True, True, True])
+
+    goal = orchestrator.run_specs([_spec("t0", "fam_a")], run_label="x")
+    assert goal.steps[0].step.owner == "worker1"
+
+
+def test_one_attempt_is_not_a_record(tmp_path: Path) -> None:
+    """A single lucky try must not decide anything.
+
+    Preferring whoever succeeded once would make routing jumpy exactly at the
+    start of a run, when every record is one sample long.
+    """
+    orchestrator, _ = _build_with_two_specialists(tmp_path)
+    _record(orchestrator.agents["worker1"].memory, "fam_a", [True])
+
+    goal = orchestrator.run_specs([_spec("t0", "fam_a")], run_label="x")
+    assert goal.steps[0].step.owner == "worker0", "rotation still decides"
+
+
+def test_a_poor_record_hands_the_family_to_someone_else(tmp_path: Path) -> None:
+    """The point of the whole exercise: repeated failure gets noticed."""
+    orchestrator, _ = _build_with_two_specialists(tmp_path)
+    _record(orchestrator.agents["worker0"].memory, "fam_a", [True, True])
+    _record(orchestrator.agents["worker1"].memory, "fam_a", [False, False, False])
+
+    goal = orchestrator.run_specs([_spec("t0", "fam_a")], run_label="x")
+    assert goal.steps[0].step.owner == "worker0"
+
+
 def test_unknown_capability_falls_back_to_a_teammate(tmp_path: Path) -> None:
     orchestrator, _, _ = _build(tmp_path, skills=("fam_a",))
     goal = orchestrator.run_specs([_spec("t1", "unlisted_family")], run_label="x")

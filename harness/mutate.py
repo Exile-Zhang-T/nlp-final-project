@@ -189,6 +189,18 @@ MUTATIONS: tuple[Mutation, ...] = (
         ),
     ),
     Mutation(
+        name="routing-ignores-the-record",
+        path="src/agentevo/orchestrator.py",
+        old="""                best = self._best_record(matches, step.required_skill)
+                if best is not None:
+                    return best""",
+        new="                best = None",
+        breaks=(
+            "memory stops informing who does the work, so an agent that keeps "
+            "failing a family keeps being handed it"
+        ),
+    ),
+    Mutation(
         name="tuning-retrieval-weight-floor",
         path="src/agentevo/memory.py",
         old="MIN_RETRIEVAL_WEIGHT = 0.4",

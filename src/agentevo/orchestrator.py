@@ -36,6 +36,14 @@ from .team import Team
 
 LEAD_NAME = "lead"
 
+MIN_EVIDENCE_FOR_ROUTING = 2
+"""Attempts a teammate needs before a routing decision trusts its record.
+
+One attempt is a coin flip. Preferring whoever happened to succeed once would
+make routing noisy in exactly the situation where stability matters most --
+the start of a run, when every record is one sample long.
+"""
+
 
 @dataclass
 class PlanStep:
@@ -200,7 +208,21 @@ class Orchestrator:
 
     # -- delegation --------------------------------------------------------
     def _pick_owner(self, step: PlanStep) -> str:
-        """Choose a teammate by capability, falling back to round-robin."""
+        """Choose a teammate by capability, then by evidence, then by rotation.
+
+        Three tiers, in this order:
+
+        1. **A named assignee wins outright** -- that is a decision, not a
+           preference.
+        2. **Capability tags** narrow the field (requirement 2.1's role model).
+        3. Among equally capable teammates, **whoever has the better record on
+           this family** is preferred, and the rest are rotated over.
+
+        The third tier is what stops memory from being only about *how*: an
+        agent that keeps failing a family should stop being handed it. Rotation
+        remains the tie-break, so two untested teammates still take turns
+        instead of the first one taking everything.
+        """
         if step.assignee and step.assignee in self.agents:
             return step.assignee
         if step.required_skill:
@@ -210,6 +232,9 @@ class Orchestrator:
                 if not member.is_lead and step.required_skill in member.skills
             ]
             if matches:
+                best = self._best_record(matches, step.required_skill)
+                if best is not None:
+                    return best
                 taken = self._assignments.get(step.required_skill, 0)
                 self._assignments[step.required_skill] = taken + 1
                 return matches[taken % len(matches)].name
@@ -217,6 +242,33 @@ class Orchestrator:
         if teammates:
             return teammates[0].name
         return LEAD_NAME
+
+    def _best_record(self, matches, task_family: str) -> str | None:
+        """The candidate with the strongest record on this family, if any.
+
+        Returns ``None`` when nobody has evidence, which is the normal state
+        early in a run -- and the reason rotation still matters. A candidate
+        needs at least ``MIN_EVIDENCE_FOR_ROUTING`` attempts before their rate
+        is trusted: one lucky try is not a reason to prefer anyone.
+        """
+        scored: list[tuple[float, int, str]] = []
+        for member in matches:
+            agent = self.agents.get(member.name)
+            memory = getattr(agent, "memory", None)
+            if memory is None:
+                continue
+            try:
+                episodes = memory.episodes_for_family(task_family)
+            except Exception:  # a memory problem must not break delegation
+                continue
+            if len(episodes) < MIN_EVIDENCE_FOR_ROUTING:
+                continue
+            successes = sum(1 for episode in episodes if episode.succeeded)
+            scored.append((successes / len(episodes), len(episodes), member.name))
+        if not scored:
+            return None
+        scored.sort(key=lambda item: (-item[0], -item[1], item[2]))
+        return scored[0][2]
 
     # -- execution ---------------------------------------------------------
     def run_specs(
