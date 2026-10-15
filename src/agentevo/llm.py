@@ -20,7 +20,10 @@ from typing import Callable, Protocol
 from .errors import LLMError, MalformedResponse, MissingAPIKey
 
 DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com"
-DEFAULT_DEEPSEEK_MODEL = "deepseek-chat"
+#: Model names are account-specific. ``deepseek-flash`` is the cheap, fast tier
+#: and is the right default for bulk evaluation; override it (or pass ``model=``)
+#: if your account exposes different names.
+DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
 
 
 @dataclass(frozen=True)

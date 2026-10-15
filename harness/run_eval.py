@@ -32,11 +32,11 @@ from agentevo.mock import make_responder, make_search_backend  # noqa: E402
 from agentevo.report import write_report  # noqa: E402
 
 
-def _llm_factory(backend: str):
+def _llm_factory(backend: str, model: str):
     if backend == "deepseek":
         from agentevo import DeepSeekLLM
 
-        return lambda name: DeepSeekLLM()
+        return lambda name: DeepSeekLLM(model=model)
     return lambda name: RuleLLM(make_responder(), name=f"mock:{name}")
 
 
@@ -49,11 +49,12 @@ def _run_once(
     distill_every: int,
     limit: int = 0,
     sandbox: str = "subprocess",
+    model: str = "deepseek-flash",
 ):
     scenario = build_scenario(
         work_dir,
         use_memory=use_memory,
-        llm_factory=_llm_factory(backend),
+        llm_factory=_llm_factory(backend, model),
         sandbox=sandbox,
         # The dev set includes retrieval tasks; the fixture backend keeps the
         # run hermetic while still exercising the real tool code path.
@@ -86,6 +87,11 @@ def main(argv: list[str] | None = None) -> int:
         help="run twice (memory off vs on) and compare",
     )
     parser.add_argument("--backend", choices=("mock", "deepseek"), default="mock")
+    parser.add_argument(
+        "--model",
+        default="deepseek-flash",
+        help="model name for the deepseek backend (account-specific)",
+    )
     parser.add_argument(
         "--sandbox",
         choices=("subprocess", "docker", "auto"),
@@ -121,6 +127,7 @@ def main(argv: list[str] | None = None) -> int:
             distill_every=0,  # nothing to retrieve, so do not distil either
             limit=args.limit,
             sandbox=args.sandbox,
+            model=args.model,
         )
         on_scenario, on_goal = _run_once(
             args.work_dir / "memory-on",
@@ -130,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
             distill_every=args.distill_every,
             limit=args.limit,
             sandbox=args.sandbox,
+            model=args.model,
         )
         report_metrics.extend(off_scenario.metrics.records())
         report_metrics.extend(on_scenario.metrics.records())
@@ -151,6 +159,7 @@ def main(argv: list[str] | None = None) -> int:
             distill_every=args.distill_every,
             limit=args.limit,
             sandbox=args.sandbox,
+            model=args.model,
         )
         report_metrics.extend(scenario.metrics.records())
         memory_stats = scenario.memory_stats()

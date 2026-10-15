@@ -45,7 +45,23 @@ python harness/run_eval.py --ablation --out docs/report.md
 
 # 6. 用容器沙箱重跑一遍（真实隔离边界）
 python harness/run_eval.py --ablation --sandbox docker --out docs/report-docker.md
+
+# 7. 用真实 DeepSeek 模型跑一遍（需要 API key，约 15 分钟）
+export DEEPSEEK_API_KEY=...     # 从不写入仓库
+python harness/run_eval.py --backend deepseek --ablation --out docs/report-real.md
 ```
+
+## 三组实验结果（同一套 26 个任务）
+
+| 配置 | 总完成率 | 记忆增益 | 平均耗时 | 说明 |
+|---|---|---|---|---|
+| mock + 子进程沙箱 | 80.8% | +7.69 pt | 0.0013 s | 默认；确定可复现 |
+| mock + 容器沙箱 | 80.8% | +7.69 pt | 0.0149 s | 结果一致，隔离成本约 0.18 s/次执行 |
+| **真实 DeepSeek** | **98.1%** | +3.85 pt | **14.89 s** | 真实延迟；但 dev set 对真实模型太简单 |
+
+**第三行是最重要的发现，而且它是个负面结果**：真实模型上基线就有 96.2%，天花板效应让记忆的效果无法测量（26 次运行里只差 1 个任务，属于噪声）。同时它暴露了 mock 完全掩盖的成本——开记忆后平均多花 **4.25 秒**、多调 **1.54 次**工具。
+
+结论：**任务难度是按 mock 校准的，需要按真实模型重新校准**，否则"记忆有没有用"这个问题在真实模型上得不到答案。详见 [技术报告](docs/技术报告.md) 第 18 节。
 
 ## 目录结构
 
