@@ -79,6 +79,11 @@ class Episode:
     human_questions: int = 0
     tool_calls: list[dict] = field(default_factory=list)
     artifacts: list[str] = field(default_factory=list)
+    #: A truncated copy of what the agent actually produced, keyed by path.
+    #: Tool sequences alone say "how it worked"; this says "what success looked
+    #: like", which is what distillation needs to learn a convention rather
+    #: than a procedure.
+    artifact_samples: dict[str, str] = field(default_factory=dict)
     error: str | None = None
 
     @property
@@ -103,6 +108,7 @@ class Episode:
             "human_questions": self.human_questions,
             "tool_calls": list(self.tool_calls),
             "artifacts": list(self.artifacts),
+            "artifact_samples": dict(self.artifact_samples),
             "error": self.error,
         }
 
@@ -119,6 +125,11 @@ class Lesson:
     agent_id: str
     task_family: str
     statement: str
+    #: What sort of experience this is. Lessons of different kinds are never
+    #: merged with each other even when their wording is close -- the generated
+    #: statements all open with "For <family> tasks", which made a procedure
+    #: and a convention look like duplicates.
+    kind: str = "procedure"
     derived_from: list[str] = field(default_factory=list)
     created_at: str = field(default_factory=_utcnow)
     used_count: int = 0
@@ -142,6 +153,7 @@ class Lesson:
             "agent_id": self.agent_id,
             "task_family": self.task_family,
             "statement": self.statement,
+            "kind": self.kind,
             "derived_from": list(self.derived_from),
             "created_at": self.created_at,
         }
@@ -301,6 +313,7 @@ class AgentMemory:
         statement: str,
         *,
         task_family: str,
+        kind: str = "procedure",
         derived_from: Iterable[str] = (),
     ) -> Lesson:
         self._lesson_seq += 1
@@ -309,6 +322,7 @@ class AgentMemory:
             agent_id=self.agent_id,
             task_family=task_family,
             statement=statement.strip(),
+            kind=kind,
             derived_from=list(derived_from),
         )
         self._lessons[lesson.lesson_id] = lesson

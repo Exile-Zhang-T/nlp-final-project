@@ -184,7 +184,34 @@ def test_summary_lists_artifacts_and_gaps(tmp_path: Path) -> None:
 
 
 def test_seed_files_are_written_before_the_agent_runs(tmp_path: Path) -> None:
+    """Seeds are the task's input: present while it runs, gone afterwards.
+
+    Leaving them behind would let a later task of the same family re-read
+    material it is supposed to have learned instead.
+    """
     orchestrator, _, agents = _build(tmp_path)
+    worker = agents["worker0"]
+
+    # A responder that proves the seed was readable during the run.
+    seen: list[str] = []
+
+    def responder(messages):
+        if len(messages) == 2:
+            return json.dumps(
+                {"tool": "read_file", "args": {"path": "source.md"}}
+            )
+        body = "".join(m.content for m in messages if m.role == "user")
+        if "Tool read_file succeeded" in body and "out.md" not in body:
+            seen.append("read-ok")
+            return json.dumps(
+                {
+                    "tool": "write_file",
+                    "args": {"path": "out.md", "content": "# Heading\n\nbody\n"},
+                }
+            )
+        return json.dumps({"final": "done"})
+
+    worker.llm = RuleLLM(responder)
     spec = TaskSpec(
         task_id="seeded",
         family="fam_a",
@@ -194,7 +221,8 @@ def test_seed_files_are_written_before_the_agent_runs(tmp_path: Path) -> None:
         seed_files=(("source.md", "# Source\n\ncontent\n"),),
     )
     orchestrator.run_specs([spec], run_label="r")
-    assert agents["worker0"].workspace.read("source.md").startswith("# Source")
+    assert seen == ["read-ok"], "the seed must be readable while the task runs"
+    assert not worker.workspace.exists("source.md"), "the seed is not left behind"
 
 
 def test_distillation_runs_when_asked(tmp_path: Path) -> None:

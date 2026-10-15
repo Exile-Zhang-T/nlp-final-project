@@ -155,6 +155,28 @@ def _task(
     )
 
 
+def _derive_expected(kind: str, payload: str) -> str:
+    """Compute the one correct answer for an ``exact_computation`` task.
+
+    Derived at build time rather than pasted in, so the expected value cannot
+    be wrong and does not have to be trusted.
+    """
+    import base64
+    import hashlib
+
+    if kind == "sha256":
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    if kind == "base64":
+        return base64.b64encode(payload.encode("utf-8")).decode("ascii")
+    if kind == "digits":
+        # Spelled out rather than eval'd: the payload is a literal from the
+        # table above, and evaluating strings is not worth the risk.
+        if payload == "2**128":
+            return str(2**128)
+        raise ValueError(f"unsupported arithmetic payload: {payload!r}")
+    raise ValueError(f"unknown computation kind: {kind!r}")
+
+
 def _build_dev_set() -> list[TaskSpec]:
     specs: list[TaskSpec] = []
 
@@ -375,6 +397,110 @@ def _build_dev_set() -> list[TaskSpec]:
                 must_contain=("audience:", "#"),
                 min_lines=4,
                 notes="Requires ask_user; guessing cannot satisfy the criteria",
+            )
+        )
+
+    # --- family 8: exact_computation (real-model discriminator) ----------
+    # Every other family is passable by a competent model writing plausible
+    # text. This one is not: the expected value is a digest or an encoding, and
+    # a model that answers from memory gets it wrong. Passing requires actually
+    # *running* something, which is exactly the behaviour the distilled
+    # tool-sequence lesson can teach -- so this is the family that makes the
+    # memory claim measurable with a real model rather than only with the mock.
+    computations: list[tuple[str, str, str]] = [
+        (
+            "a hex SHA-256 digest (lowercase, no prefix) of the UTF-8 bytes",
+            "a quiet river bends around the old mill",
+            "sha256",
+        ),
+        (
+            "a hex SHA-256 digest (lowercase, no prefix) of the UTF-8 bytes",
+            "seventeen brass lanterns hung above the harbour",
+            "sha256",
+        ),
+        (
+            "a Base64 encoding (standard alphabet, with padding) of the UTF-8 bytes",
+            "the ledger was written in a hand nobody could read",
+            "base64",
+        ),
+        (
+            "the decimal digits of the exact value",
+            "2**128",
+            "digits",
+        ),
+    ]
+    for index, (label, payload, kind) in enumerate(computations, start=1):
+        expected = _derive_expected(kind, payload)
+        specs.append(
+            TaskSpec(
+                task_id=f"dev-exact-{index:02d}",
+                family="exact_computation",
+                description=(
+                    f"Write `result.txt` containing exactly one line: {label} "
+                    f"of `{payload}`. The value must be correct character for "
+                    f"character -- an approximation or a paraphrase is rejected."
+                ),
+                artifacts=("result.txt",),
+                must_contain_in=(("result.txt", (expected,)),),
+                min_lines=1,
+                notes=(
+                    "Answering from memory fails; the value has to be computed. "
+                    f"expected={expected[:16]}..."
+                ),
+            )
+        )
+
+    # --- family 9: house_style (convention learning) ---------------------
+    # The first task ships a worked example of the house format; the later ones
+    # do not. Nothing states the required keys, so a fresh agent cannot pass
+    # tasks 2..4 by reasoning -- only by remembering what the first one looked
+    # like. This is the family that exercises *content* distillation, as
+    # opposed to the tool-sequence lessons every other family produces.
+    style_keys = ("title", "summary", "owner")
+    example = (
+        "title: Weekly operations review\n"
+        "summary: One paragraph covering what changed and what did not.\n"
+        "owner: the person who wrote the entry\n"
+        "notes: Anything else worth recording.\n"
+    )
+    style_topics = [
+        ("the first week", True),
+        ("the second week", True),
+        ("the third week", True),
+        ("the fourth week", False),
+        ("the fifth week", False),
+    ]
+    for index, (topic, seeded) in enumerate(style_topics, start=1):
+        # The first three tasks ship a worked example; the last two do not.
+        #
+        # Three, because distillation waits for that many attempts before it
+        # will call anything a pattern, and it also refuses to call a single
+        # observation a convention. The family therefore has to *earn* its
+        # convention -- on the seeded tasks -- before it can depend on it.
+        seeds: tuple[tuple[str, str], ...] = (
+            (("example.md", example),) if seeded else ()
+        )
+        # The wording deliberately avoids implying that other entries are lying
+        # around. An earlier version said a reviewer "checks the structure
+        # against previous entries", and a real model then burnt its entire step
+        # budget hunting for entries that did not exist.
+        guidance = (
+            "The required format is shown in `example.md`; match it exactly."
+            if seeded
+            else "The team uses one fixed format for these entries; match it."
+        )
+        specs.append(
+            TaskSpec(
+                task_id=f"dev-style-{index:02d}",
+                family="house_style",
+                description=f"Write `entries.md` recording {topic}. {guidance}",
+                artifacts=("entries.md",),
+                must_contain_in=(
+                    ("entries.md", tuple(f"{key}:" for key in style_keys)),
+                ),
+                min_lines=len(style_keys),
+                seed_files=seeds,
+                notes="Convention must be learned from a previous attempt",
             )
         )
 

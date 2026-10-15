@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Literal
 
 from .errors import MalformedResponse, WorkspaceEscape
+from .evolution import SAMPLE_LIMIT
 from .hitl import ApprovalPolicy, HumanChannel, Question
 from .llm import Action, LLM, Message, parse_action
 from .memory import AgentMemory, Episode, Recalled
@@ -101,6 +102,7 @@ class AgentResult:
     escape_attempts: int = 0
     human_questions: int = 0
     sandbox_backend: str = ""
+    artifact_samples: dict[str, str] = field(default_factory=dict)
 
     def as_episode(self, *, task_family: str, description: str) -> Episode:
         return Episode(
@@ -122,6 +124,7 @@ class AgentResult:
                 for inv in self.invocations
             ],
             artifacts=list(self.artifacts),
+            artifact_samples=dict(self.artifact_samples),
             error=self.error,
         )
 
@@ -181,6 +184,13 @@ class Agent:
         recalled: list[Recalled] = []
         if use_memory and self.memory is not None:
             recalled = self.memory.retrieve(description, task_family=task_family)
+
+        # What each file looked like before the run, so `artifacts` can mean
+        # "what this run wrote" rather than "everything in the workspace".
+        # Comparing modification times rather than mere presence matters
+        # because a family whose tasks all write the same filename would
+        # otherwise register only the first one.
+        before = _fingerprint(self.workspace)
 
         messages = self._initial_messages(task_family, description, recalled)
         invocations: list[ToolInvocation] = []
@@ -256,7 +266,7 @@ class Agent:
             duration_sec=self._clock() - started,
             num_tool_calls=len(invocations),
             num_retries=retries,
-            artifacts=self.workspace.list(),
+            artifacts=_touched(self.workspace, before),
             recalled=recalled,
             invocations=invocations,
             error=error,
@@ -264,6 +274,17 @@ class Agent:
             human_questions=questions_asked,
             sandbox_backend=getattr(self.sandbox, "name", "unknown"),
         )
+
+        # Keep a truncated copy of what was produced. Distillation needs to
+        # compare successes with failures on *content*, not only on which tools
+        # ran, and the workspace may be overwritten by a later task.
+        samples: dict[str, str] = {}
+        for relative in result.artifacts:
+            try:
+                samples[relative] = self.workspace.read(relative)[:SAMPLE_LIMIT]
+            except Exception:
+                continue
+        result.artifact_samples = samples
 
         if self.memory is not None:
             self.memory.record_episode(
@@ -427,3 +448,27 @@ def _outcome(ok: bool, score: float, error: str | None) -> Outcome:
     if score > 0.0:
         return "partial"
     return "failure"
+
+
+def _fingerprint(workspace: Workspace) -> dict[str, int]:
+    """Modification time of every file, in nanoseconds."""
+    stamps: dict[str, int] = {}
+    for relative in workspace.list():
+        try:
+            stamps[relative] = workspace.path_of(relative).stat().st_mtime_ns
+        except OSError:  # pragma: no cover - racing deletion
+            continue
+    return stamps
+
+
+def _touched(workspace: Workspace, before: dict[str, int]) -> list[str]:
+    """Files the run created or rewrote."""
+    touched: list[str] = []
+    for relative in workspace.list():
+        try:
+            stamp = workspace.path_of(relative).stat().st_mtime_ns
+        except OSError:  # pragma: no cover
+            continue
+        if before.get(relative) != stamp:
+            touched.append(relative)
+    return sorted(touched)

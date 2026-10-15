@@ -99,10 +99,16 @@ class Aggregate:
 class Metrics:
     """Append-only metric log plus derived aggregates."""
 
-    def __init__(self, path: str | Path | None = None) -> None:
+    def __init__(self, path: str | Path | None = None, *, reset: bool = False) -> None:
         self.path = Path(path) if path is not None else None
         if self.path is not None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
+            if reset:
+                # The raw log is evidence for exactly one run. Appending across
+                # runs made a later analysis read stale records alongside fresh
+                # ones, which is worse than losing the history -- the generated
+                # report is the durable artefact.
+                self.path.write_text("", encoding="utf-8")
         self._records: list[RunRecord] = []
 
     # -- recording ---------------------------------------------------------

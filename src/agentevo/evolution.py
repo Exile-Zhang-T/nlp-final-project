@@ -20,6 +20,7 @@ Two candidate generators are provided:
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -41,6 +42,13 @@ DEFAULT_MIN_SUCCESSES_FOR_SKILL = 2
 MAX_NEW_PER_RUN = 3
 """Cap on new lessons created per distillation, to avoid a memory flood."""
 
+SAMPLE_LIMIT = 4000
+"""Characters of each artefact kept in an episode."""
+
+MIN_CONVENTION_SUPPORT = 2
+"""How many successful attempts must share a structural feature before it
+counts as a convention. One is a coincidence; two is a pattern."""
+
 
 @dataclass
 class DistillOutcome:
@@ -54,6 +62,9 @@ class DistillOutcome:
     episodes_considered: int = 0
     successes: int = 0
     failures: int = 0
+    #: Structural features shared by every successful attempt and absent from
+    #: the failures.
+    conventions: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     @property
     def did_something(self) -> bool:
@@ -62,9 +73,12 @@ class DistillOutcome:
     def summary(self) -> str:
         if self.skipped:
             return f"{self.task_family}: skipped ({self.skipped})"
+        conventions = (
+            f", {len(self.conventions)} convention(s)" if self.conventions else ""
+        )
         return (
             f"{self.task_family}: +{len(self.created_lessons)} lesson(s), "
-            f"+{len(self.created_skills)} skill(s), "
+            f"+{len(self.created_skills)} skill(s){conventions}, "
             f"{len(self.merged_into)} merged, "
             f"from {self.episodes_considered} episode(s)"
         )
@@ -132,19 +146,44 @@ class Evolver:
             if self.llm is not None
             else self._heuristic_candidates(task_family, episodes)
         )
+
+        # Content-level experience, mined separately from the tool sequence.
+        #
+        # A tool-sequence lesson answers "how did it work"; this answers "what
+        # did success look like". The distinction matters because a competent
+        # model already uses tools well -- measured on the dev set it solved 29
+        # of 30 tasks with no memory at all -- so the only experience that can
+        # still add value is a *convention* the model cannot infer.
+        conventions = extract_conventions(episodes)
+        if conventions:
+            outcome.conventions = conventions
+
         if not candidates:
             outcome.skipped = "no reusable pattern found"
             return outcome
 
         supporting = [e.episode_id for e in episodes if e.succeeded]
-        for statement in candidates[: self.max_new_per_run]:
-            merged_id = self._merge_if_duplicate(statement, supporting, task_family)
+        # The candidate list carries the kind of each entry, so a convention is
+        # never merged into a procedure that happens to share a sentence opener.
+        labelled: list[tuple[str, str]] = [
+            (statement, "procedure") for statement in candidates[: self.max_new_per_run]
+        ]
+        if conventions:
+            labelled.append((_convention_statement(task_family, conventions), "convention"))
+
+        for statement, kind in labelled:
+            merged_id = self._merge_if_duplicate(
+                statement, supporting, task_family, kind=kind
+            )
             if merged_id is not None:
                 outcome.merged_into.append(merged_id)
                 continue
             outcome.created_lessons.append(
                 self.memory.add_lesson(
-                    statement, task_family=task_family, derived_from=supporting
+                    statement,
+                    task_family=task_family,
+                    kind=kind,
+                    derived_from=supporting,
                 )
             )
 
@@ -214,7 +253,12 @@ class Evolver:
 
     # -- merge / promote ---------------------------------------------------
     def _merge_if_duplicate(
-        self, statement: str, supporting: list[str], task_family: str
+        self,
+        statement: str,
+        supporting: list[str],
+        task_family: str,
+        *,
+        kind: str = "procedure",
     ) -> str | None:
         """Merge only within the same task family.
 
@@ -227,7 +271,7 @@ class Evolver:
         existing = [
             lesson
             for lesson in self.memory.lessons()
-            if lesson.task_family == task_family
+            if lesson.task_family == task_family and lesson.kind == kind
         ]
         if not existing:
             return None
@@ -277,6 +321,75 @@ class Evolver:
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
+_KEY_LINE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9_-]{1,30})\s*:", re.M)
+
+
+def _keys_of(text: str) -> set[str]:
+    """The ``key:`` prefixes an artefact uses, lowercased.
+
+    Deliberately naive: it only recognises the shape ``name: value``. That
+    covers the convention-style artefacts this project produces, and refusing
+    to guess on free prose keeps a wrong inference out of memory.
+    """
+    return {match.group(1).lower() for match in _KEY_LINE.finditer(text or "")}
+
+
+def extract_conventions(
+    episodes: list[Episode],
+    *,
+    min_support: int = MIN_CONVENTION_SUPPORT,
+) -> dict[str, tuple[str, ...]]:
+    """Structural features every success shared and no failure had.
+
+    Returns ``{artifact_path: (required_key, ...)}``. Empty when there is not
+    enough evidence, which is the common case: most families have no fixed
+    structure to discover.
+    """
+    successes = [e for e in episodes if e.succeeded]
+    failures = [e for e in episodes if not e.succeeded]
+    if len(successes) < min_support:
+        return {}
+
+    by_path: dict[str, list[str]] = {}
+    for episode in successes:
+        for path, sample in episode.artifact_samples.items():
+            by_path.setdefault(path, []).append(sample)
+
+    failure_keys: dict[str, set[str]] = {}
+    for episode in failures:
+        for path, sample in episode.artifact_samples.items():
+            failure_keys.setdefault(path, set()).update(_keys_of(sample))
+
+    conventions: dict[str, tuple[str, ...]] = {}
+    for path, samples in by_path.items():
+        if len(samples) < min_support:
+            continue
+        shared = set.intersection(*(_keys_of(sample) for sample in samples))
+        if not shared:
+            continue
+        # Keep only the keys that actually discriminated success from failure;
+        # a key every attempt produced is not information.
+        required = sorted(shared - failure_keys.get(path, set()))
+        if required:
+            conventions[path] = tuple(required[:8])
+    return conventions
+
+
+def _convention_statement(
+    task_family: str, conventions: dict[str, tuple[str, ...]]
+) -> str:
+    parts = [
+        f"`{path}` must contain a line starting with `{key}:`"
+        for path, keys in sorted(conventions.items())
+        for key in keys
+    ]
+    return (
+        f"For {task_family} tasks, the output structure is fixed: "
+        + "; ".join(parts)
+        + ". Every successful attempt had these lines and the failures did not."
+    )
+
+
 def _signature(episode: Episode) -> tuple[str, ...]:
     return tuple(str(call.get("tool", "?")) for call in episode.tool_calls)
 

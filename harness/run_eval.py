@@ -114,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Name the raw log after the report so two runs into the same directory do
     # not append into one another's evidence file.
-    report_metrics = Metrics(args.out.with_suffix(".runs.jsonl"))
+    report_metrics = Metrics(args.out.with_suffix(".runs.jsonl"), reset=True)
     memory_stats: dict = {}
     ablation: dict | None = None
 

@@ -25,6 +25,7 @@ is measurable. Claiming real learning requires the DeepSeek backend.
 from __future__ import annotations
 
 import json
+import re
 from typing import Callable
 
 from .llm import Message
@@ -39,7 +40,9 @@ LEARNED_QUALITY = 3
 MIN_PASSING_QUALITY = 3
 """The lowest quality level that satisfies every task family's criteria."""
 
-NEEDS_EXPLORATION: frozenset[str] = frozenset({"note_taking", "data_extraction"})
+NEEDS_EXPLORATION: frozenset[str] = frozenset(
+    {"note_taking", "data_extraction", "exact_computation"}
+)
 """Families where the agent's first instinct is too terse.
 
 For every other family the default approach already satisfies the acceptance
@@ -201,6 +204,28 @@ def _plan(family: str, quality: int, messages: list[Message]) -> list[PlanEntry]
                 },
             ),
             lambda msgs: _write("brief.md", _brief(quality, msgs)),
+        ]
+
+    if family == "exact_computation":
+        # The same shape a real model would use: write a tiny script, run it,
+        # and copy its stdout. At low quality the script prints a plausible but
+        # wrong value, which is exactly the failure a real model makes when it
+        # answers a digest from memory instead of computing it.
+        return [
+            _write("compute.py", _compute_script(quality, messages)),
+            _tool("run_python", {"path": "compute.py"}),
+            lambda msgs: _write("result.txt", _computed_result(quality, msgs)),
+        ]
+
+    if family == "house_style":
+        # Three steps, and the third one depends on what the first two found:
+        # look around, try to read a worked example, then write using either
+        # that example or a remembered convention. With neither, the entry is
+        # written as prose and fails -- which is the whole point of the family.
+        return [
+            _tool("list_files", {"path": "."}),
+            _tool("read_file", {"path": "example.md"}),
+            lambda msgs: _write("entries.md", _house_style_entry(msgs)),
         ]
 
     return [_write("output.md", _notes(quality))]
@@ -401,6 +426,91 @@ def _brief(quality: int, messages: list[Message]) -> str:
     if quality < MIN_PASSING_QUALITY:
         body = body[: max(quality, 1)]
     return "\n".join(body) + "\n"
+
+
+def _compute_script(quality: int, messages: list[Message]) -> str:
+    """Emit a script that prints the right value, or a wrong one.
+
+    The expected value is read out of the task description so the mock does not
+    have to duplicate the computation table.
+    """
+    description = _latest_task(messages) or ""
+    payload = _extract_backtick(description, after="of `") or ""
+    broken = quality < MIN_PASSING_QUALITY
+    body = [
+        '"""Compute the requested value."""',
+        "import base64",
+        "import hashlib",
+        "",
+        "",
+        "def main():",
+    ]
+    if "SHA-256" in description:
+        body.append(f"    value = hashlib.sha256({payload!r}.encode()).hexdigest()")
+    elif "Base64" in description:
+        body.append(f"    value = base64.b64encode({payload!r}.encode()).decode()")
+    else:
+        body.append("    value = str(2 ** 128)")
+    if broken:
+        # A plausible-looking but incorrect answer.
+        body.append("    print('0' * 8 + value[8:])")
+    else:
+        body.append("    print(value)")
+    body += ["", "", 'if __name__ == "__main__":', "    main()"]
+    return "\n".join(body) + "\n"
+
+
+def _computed_result(quality: int, messages: list[Message]) -> str:
+    raw = _last_tool_output(messages).strip()
+    lines = [line for line in raw.splitlines() if line.strip()]
+    if lines and lines[0].startswith(("exit=", "[subprocess]", "[docker]")):
+        lines = lines[1:]
+    if not lines:
+        lines = ["(the command produced no output)"]
+    return lines[0] + "\n"
+
+
+def _extract_backtick(text: str, *, after: str) -> str | None:
+    start = text.find(after)
+    if start == -1:
+        return None
+    rest = text[start + len(after) :]
+    end = rest.find("`")
+    return rest[:end] if end != -1 else None
+
+
+def _house_style_entry(messages: list[Message]) -> str:
+    """Write an entry in the house format -- if the format is actually known.
+
+    Unlike the other families this one reads the *content* of recalled memory:
+    the convention lesson names the required keys, and the responder extracts
+    them from the system prompt exactly as a model would. That keeps the
+    simulation honest -- the behaviour changes because of what the lesson says,
+    not merely because some memory was present.
+    """
+    system = messages[0].content if messages else ""
+    known = _convention_keys(system) or _keys_from_example(messages)
+    body = ["# Entries", "", "Weekly operations review."]
+    for key in sorted(known):
+        body.append(f"{key}: filled in for this entry")
+    return "\n".join(body) + "\n"
+
+
+def _convention_keys(system_prompt: str) -> set[str]:
+    """Read required keys out of a recalled convention lesson."""
+    return {
+        match.group(1)
+        for match in re.finditer(r"must contain a line starting with `([a-z_]+):`", system_prompt)
+    }
+
+
+def _keys_from_example(messages: list[Message]) -> set[str]:
+    """Read the required keys out of a worked example the agent just read."""
+    text = _last_tool_output(messages)
+    return {
+        match.group(1).lower()
+        for match in re.finditer(r"^([A-Za-z][A-Za-z0-9_]*)\s*:", text, re.M)
+    }
 
 
 def _search_query(messages: list[Message]) -> str:

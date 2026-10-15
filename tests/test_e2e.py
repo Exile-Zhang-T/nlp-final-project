@@ -20,7 +20,7 @@ from agentevo.tasks import REPEATED_FAMILIES, REPETITIONS, TaskSpec
 # ---------------------------------------------------------------------------
 def test_dev_set_shape() -> None:
     specs = load_dev_set()
-    assert len(specs) == 26
+    assert len(specs) == 35
     families = {spec.family for spec in specs}
     assert {
         "note_taking",
@@ -30,6 +30,8 @@ def test_dev_set_shape() -> None:
         "code_execution",
         "retrieval",
         "ambiguous_brief",
+        "exact_computation",
+        "house_style",
     } <= families
     for family in REPEATED_FAMILIES:
         assert len([s for s in specs if s.family == family]) == REPETITIONS
@@ -66,6 +68,26 @@ def test_ambiguous_tasks_cannot_be_satisfied_by_guessing() -> None:
     for spec in briefs:
         assert "ask" in spec.description.lower()
         assert "audience:" in spec.must_contain
+
+
+def test_exact_computation_tasks_resist_guessing() -> None:
+    """The real-model discriminator.
+
+    Every other family can be passed by a model writing plausible text. These
+    cannot: the expected value is a digest, an encoding, or a large power, so
+    the only reliable route is to compute it. Without a family like this, a
+    competent model passes the whole set first try and the memory experiment has
+    no headroom to measure anything.
+    """
+    exact = [spec for spec in load_dev_set() if spec.family == "exact_computation"]
+    assert exact, "the dev set needs a family a real model cannot guess"
+    for spec in exact:
+        expected = spec.per_artifact_requirements().get("result.txt", ())
+        assert expected, f"{spec.task_id} must assert on the computed value"
+        value = expected[0]
+        assert len(value) >= 32, f"{spec.task_id} expects a value worth computing"
+        # Nothing in the description may leak the answer.
+        assert value not in spec.description
 
 
 def test_every_task_is_self_consistent() -> None:

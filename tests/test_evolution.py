@@ -10,6 +10,7 @@ from agentevo.evolution import (
     DEFAULT_DEDUP_THRESHOLD,
     DEFAULT_TRIGGER_REPEATS,
     Evolver,
+    extract_conventions,
 )
 from agentevo.memory import AgentMemory, Episode
 
@@ -232,3 +233,93 @@ def test_outcome_summary_is_readable(memory: AgentMemory) -> None:
     outcome = Evolver(memory).distill("f")
     assert outcome.did_something
     assert "f:" in outcome.summary()
+
+
+# ---------------------------------------------------------------------------
+# content-level distillation
+# ---------------------------------------------------------------------------
+def _with_sample(index: int, family: str, outcome: str, sample: str) -> Episode:
+    episode = _episode(index, family, outcome=outcome)
+    episode.artifact_samples = {"out.md": sample}
+    return episode
+
+
+def test_conventions_are_mined_from_shared_structure() -> None:
+    """The mechanism that captures *what success looked like*."""
+    episodes = [
+        _with_sample(1, "f", "success", "title: A\nsummary: s\ntags: x\nbody\n"),
+        _with_sample(2, "f", "success", "title: B\nsummary: s\ntags: y\nbody\n"),
+        _with_sample(3, "f", "failure", "summary: s\nbody\n"),
+    ]
+    assert extract_conventions(episodes) == {"out.md": ("tags", "title")}
+
+
+def test_one_success_is_not_a_convention() -> None:
+    episodes = [_with_sample(1, "f", "success", "title: A\n")]
+    assert extract_conventions(episodes) == {}
+
+
+def test_a_key_every_attempt_has_is_not_a_convention() -> None:
+    """A feature that does not separate success from failure carries no signal."""
+    episodes = [
+        _with_sample(1, "f", "success", "title: A\n"),
+        _with_sample(2, "f", "success", "title: B\n"),
+        _with_sample(3, "f", "failure", "title: C\n"),
+    ]
+    assert extract_conventions(episodes) == {}
+
+
+def test_free_prose_yields_no_convention() -> None:
+    episodes = [
+        _with_sample(1, "f", "success", "just prose here\n"),
+        _with_sample(2, "f", "success", "more prose\n"),
+    ]
+    assert extract_conventions(episodes) == {}
+
+
+def test_convention_becomes_its_own_lesson_kind(memory: AgentMemory) -> None:
+    """Procedures and conventions must not merge into one another.
+
+    Both statement templates open with "For <family> tasks", so a
+    bag-of-words comparison finds them nearly identical. The `kind` field is
+    what keeps a content lesson from being swallowed by a tool-sequence one.
+    """
+    for index in range(1, 4):
+        memory.record_episode(
+            _with_sample(index, "f", "success", "title: A\nsummary: s\n")
+        )
+    outcome = Evolver(memory).distill("f")
+
+    kinds = {lesson.kind for lesson in memory.lessons()}
+    assert "convention" in kinds, "a shared structure should produce a convention lesson"
+    assert "procedure" in kinds
+    convention = next(l for l in memory.lessons() if l.kind == "convention")
+    assert "must contain a line starting with `title:`" in convention.statement
+    assert outcome.conventions
+
+
+def test_procedure_and_convention_are_not_merged(memory: AgentMemory) -> None:
+    for index in range(1, 4):
+        memory.record_episode(
+            _with_sample(index, "f", "success", "title: A\nsummary: s\n")
+        )
+    Evolver(memory).distill("f")
+    again = Evolver(memory).distill("f")
+    # Second pass: same evidence, so both candidates merge into their own kind
+    # rather than creating duplicates.
+    kinds = [lesson.kind for lesson in memory.lessons()]
+    assert kinds.count("convention") == 1
+    assert again.created_lessons == []
+
+
+def test_statement_names_every_required_key(memory: AgentMemory) -> None:
+    for index in range(1, 4):
+        memory.record_episode(
+            _with_sample(index, "f", "success", "title: A\nowner: x\nsummary: s\n")
+        )
+    outcome = Evolver(memory).distill("f")
+    statement = next(
+        l.statement for l in outcome.created_lessons if l.kind == "convention"
+    )
+    for key in ("title", "owner", "summary"):
+        assert f"`{key}:`" in statement

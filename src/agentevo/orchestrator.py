@@ -325,6 +325,16 @@ class Orchestrator:
                 use_memory=use_memory,
             )
 
+            # Seeds are this task's *input*, not part of the agent's workspace.
+            # Leaving them behind would let a later task of the same family
+            # re-read material it is supposed to have learned, which is exactly
+            # the distinction the house_style family exists to test.
+            for path in spec.seed_map():
+                try:
+                    agent.workspace.delete(path)
+                except Exception:  # pragma: no cover - cleanup must never fail a run
+                    pass
+
             board_task = self.team.get_task(step.task_id)
             if result.outcome == "success":
                 self.team.complete(
