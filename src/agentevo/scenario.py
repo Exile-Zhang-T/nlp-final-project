@@ -145,7 +145,7 @@ def build_scenario(
     evolver_llm: LLM | None = None,
     max_steps: int = 12,
     clean: bool = True,
-    sandbox: str | Sandbox = "subprocess",
+    sandbox: str | Sandbox = "guarded",
     human: HumanChannel | None = None,
     search: SearchBackend | None = None,
     allow_network: bool = False,
@@ -163,10 +163,12 @@ def build_scenario(
     ``use_memory=False`` is the ablation configuration: agents still record
     episodes (so nothing else changes) but never retrieve from them.
 
-    The sandbox defaults to ``"subprocess"`` because it starts instantly and is
-    what the evaluation harness needs for many runs. Pass ``"docker"`` for a
-    real isolation boundary, or ``"auto"`` to take the container when one is
-    available.
+    The sandbox defaults to ``"guarded"``: a kernel-enforced path blacklist
+    (macOS ``sandbox-exec``) when the host offers one, and the convention-only
+    subprocess backend otherwise. The default used to be ``"subprocess"``, and
+    that is how a real-model run came to read its own answer key out of
+    ``src/agentevo/tasks.py``. Pass ``"docker"`` for a full boundary, or
+    ``"auto"`` to take the container whenever one is ready.
     """
     base = Path(base_dir).expanduser().resolve()
     if clean:

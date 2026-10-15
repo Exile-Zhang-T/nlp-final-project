@@ -17,15 +17,31 @@ can be added later without touching callers.
     leakage through inherited variables. It is *not* a security boundary --
     a determined command can still read anything the user can read.
 
+``SeatbeltSandbox``
+    Wraps the command in ``sandbox-exec`` with a profile that hides the
+    directories the agent has no business reading -- the repository itself and
+    the user's home -- while re-allowing the agent's own workspace. This is a
+    **kernel-enforced denial**, so a shell cannot walk around it the way it
+    walks around a path guard. It is a blacklist, not a whitelist: everything
+    not named in the profile stays reachable. It exists because the subprocess
+    backend demonstrably leaked the answer key (see the note below), and
+    because the container is not always running.
+
 ``DockerSandbox``
     Runs the command inside a container with only the agent's workspace bind
     mounted, no network by default, a read-only root filesystem, and CPU,
     memory and PID limits. This **is** a real boundary, at the cost of needing
     a container runtime and paying container start-up latency.
 
-The honest summary is in `docs/技术报告.md`: if the deployment matters, use the
-container backend; the subprocess backend exists so the system is testable and
-usable without one.
+.. warning::
+
+   ``SubprocessSandbox`` is not a security boundary, and that is not a
+   hypothetical. In the round-4 real-model evaluation an agent ran
+   ``git rev-parse --show-toplevel``, read ``src/agentevo/tasks.py`` -- which
+   contains the acceptance criteria for the task it was failing -- and also
+   read artefacts left by earlier runs. The path guard in ``workspace.py``
+   protects the file tools; it does not protect a shell. Use ``seatbelt`` or
+   ``docker`` for anything whose numbers will be quoted.
 """
 
 from __future__ import annotations
@@ -35,6 +51,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -230,7 +247,125 @@ class SubprocessSandbox:
 
 
 # ---------------------------------------------------------------------------
-# backend 2: a container
+# backend 2: a kernel-enforced path blacklist (macOS)
+# ---------------------------------------------------------------------------
+SEATBELT_EXECUTABLE = "/usr/bin/sandbox-exec"
+
+
+def _seatbelt_quote(path: Path) -> str:
+    """Escape a path for a sandbox profile string literal."""
+    text = str(path).replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{text}"'
+
+
+@dataclass
+class SeatbeltSandbox:
+    """macOS ``sandbox-exec``: the shell can no longer read around the guard.
+
+    The profile is a *blacklist* applied after ``(allow default)``: every
+    directory in ``deny_roots`` is made unreadable and unwritable, then the
+    agent's own workspace is re-allowed on top. Order matters -- in a Seatbelt
+    profile the last matching rule wins -- so re-allowing the workspace after
+    denying the tree that contains it is what makes this usable.
+
+    A blacklist is weaker than a container: anything not named stays reachable.
+    It is, however, strong enough to block the escape that actually happened
+    (reading the repository and other runs' artefacts), it needs no runtime,
+    and it costs one extra process instead of one extra container.
+    """
+
+    name: str = "seatbelt"
+    #: Directories to hide. The defaults are the two trees that matter in
+    #: practice: the user's home (where the repository and its scratch space
+    #: normally live) and the working directory the scenario was launched from.
+    #: Either can be a no-op if the workspace is not underneath it; the profile
+    #: never weakens what the caller asked for.
+    deny_roots: tuple[Path, ...] = field(
+        default_factory=lambda: (Path.home(), Path.cwd())
+    )
+    executable_allowlist: frozenset[str] = field(
+        default_factory=lambda: SubprocessSandbox().executable_allowlist
+    )
+
+    def available(self) -> bool:
+        return sys.platform == "darwin" and Path(SEATBELT_EXECUTABLE).exists()
+
+    def profile(self, workspace_root: Path) -> str:
+        root = _require_workspace_root(workspace_root)
+        rules = ["(version 1)", "(allow default)"]
+        for denied in self.deny_roots:
+            # Resolve before comparing: on macOS a temp dir is reported as
+            # /var/... but resolves to /private/var/..., and a string compare
+            # would silently skip the rule and leave the tree readable.
+            resolved = Path(denied).expanduser().resolve()
+            if not resolved.exists() or resolved == root or resolved == Path(resolved.anchor):
+                # Never emit a rule for "/" -- that silently turns this
+                # blacklist into a whitelist and breaks the interpreter.
+                continue
+            # Only worth denying a tree that actually contains the workspace;
+            # otherwise the rule hides nothing the agent could reach anyway.
+            if root.is_relative_to(resolved):
+                rules.append(
+                    f"(deny file-read* file-write* (subpath {_seatbelt_quote(resolved)}))"
+                )
+        rules.append(
+            f"(allow file-read* file-write* (subpath {_seatbelt_quote(root)}))"
+        )
+        return "\n".join(rules)
+
+    def build_argv(
+        self, argv: Sequence[str], *, workspace_root: Path
+    ) -> list[str]:
+        return [
+            SEATBELT_EXECUTABLE,
+            "-p",
+            self.profile(workspace_root),
+            *[str(part) for part in argv],
+        ]
+
+    def run(
+        self,
+        argv: Sequence[str],
+        *,
+        workspace_root: Path,
+        timeout: float = DEFAULT_TIMEOUT_SEC,
+        env: dict[str, str] | None = None,
+    ) -> ExecResult:
+        if not argv:
+            raise SandboxError("empty argv")
+        if not self.available():
+            raise SandboxError("sandbox-exec is not available on this host")
+        root = _require_workspace_root(workspace_root)
+        timeout = _clamp_timeout(timeout)
+
+        program = Path(argv[0]).name
+        if self.executable_allowlist and program not in self.executable_allowlist:
+            raise SandboxError(
+                f"{program!r} is not on this sandbox's executable allowlist: "
+                f"{sorted(self.executable_allowlist)}"
+            )
+
+        full = self.build_argv(argv, workspace_root=root)
+        exit_code, out, err, duration, timed_out = _run_with_timeout(
+            full, cwd=root, env=_scrub_env(env, home=root), timeout=timeout
+        )
+        stdout, cut_a = _decode(out)
+        stderr, cut_b = _decode(err)
+        return ExecResult(
+            ok=(exit_code == 0 and not timed_out),
+            exit_code=exit_code,
+            stdout=stdout,
+            stderr=stderr,
+            duration_sec=duration,
+            backend=self.name,
+            timed_out=timed_out,
+            truncated=cut_a or cut_b,
+            argv=tuple(str(part) for part in argv),
+        )
+
+
+# ---------------------------------------------------------------------------
+# backend 3: a container
 # ---------------------------------------------------------------------------
 DEFAULT_DOCKER_IMAGE = "python:3.12-alpine"
 
@@ -355,31 +490,55 @@ class DockerSandbox:
 def choose_sandbox(prefer: str = "auto") -> Sandbox:
     """Pick a backend.
 
-    ``auto`` prefers the container when the runtime and image are both ready,
-    and otherwise falls back to the subprocess backend. Callers that care about
-    the guarantee should ask for ``"docker"`` explicitly and handle the error.
+    ``auto`` takes the strongest backend that is ready: the container when the
+    runtime and image are both present, then the Seatbelt profile when the host
+    offers one, and only then the convention-only subprocess backend. Callers
+    that care about the guarantee should name a backend explicitly and handle
+    the error rather than rely on the ordering.
     """
     if prefer == "docker":
         return DockerSandbox()
     if prefer == "subprocess":
         return SubprocessSandbox()
+    if prefer == "seatbelt":
+        return SeatbeltSandbox()
+    if prefer == "guarded":
+        # The default for anything that runs real work: take the kernel-enforced
+        # blacklist when the host offers one, and fall back to the convention
+        # backend rather than refuse to start. Named separately from "auto"
+        # because "auto" prefers the container, and a container per command is
+        # too slow for the evaluation harness.
+        seatbelt = SeatbeltSandbox()
+        return seatbelt if seatbelt.available() else SubprocessSandbox()
     if prefer != "auto":
         raise SandboxError(f"unknown sandbox preference: {prefer!r}")
 
     docker = DockerSandbox()
     if docker.available() and docker.image_present():
         return docker
+    seatbelt = SeatbeltSandbox()
+    if seatbelt.available():
+        return seatbelt
     return SubprocessSandbox()
 
 
 def describe_backends() -> list[dict]:
     """A small inventory, used by the report and the diagnostics command."""
     docker = DockerSandbox()
+    seatbelt = SeatbeltSandbox()
     return [
         {
             "name": "subprocess",
             "available": True,
-            "isolation": "convention (cwd + scrubbed env + timeout)",
+            "isolation": "convention only (cwd + scrubbed env + timeout) -- no "
+            "filesystem boundary; an agent can read the repository and its own "
+            "answer key",
+        },
+        {
+            "name": "seatbelt",
+            "available": seatbelt.available(),
+            "isolation": "kernel-enforced path blacklist (sandbox-exec); hides "
+            "the home tree, re-allows the workspace",
         },
         {
             "name": "docker",

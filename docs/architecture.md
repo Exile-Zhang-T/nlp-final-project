@@ -31,7 +31,7 @@ constraint 2.4.
 | 2.1 Human-in-the-loop | `hitl.py` (channels + approval policy) + the `ask_user` tool; the `ambiguous_brief` task family cannot be passed without asking | ✅ |
 | 2.2 Per-agent memory | `memory.py` — three layers, per-agent directory | ✅ |
 | 2.2 Learning from success/failure | `evolution.py` + the feedback loop in `agent.py` | ✅ (mechanism proven; see the mock caveat below) |
-| 2.2 Isolated workspace and filesystem | `workspace.py` path guard **plus** `sandbox.py` execution backends | ✅ *with the container backend* — the default subprocess backend does not confine reads, and this was demonstrated by a real-model escape (§3.2) |
+| 2.2 Isolated workspace and filesystem | `workspace.py` path guard **plus** `sandbox.py` execution backends | ✅ with the default `guarded` (kernel path blacklist) or `docker`; the `subprocess` fallback does not confine reads, which a real-model escape demonstrated (§3.2) |
 | 2.3 Internet search and retrieval | `tools.py::WebSearchTool` + pluggable backends (`FixtureSearchBackend`, `DuckDuckGoBackend`) | ✅ |
 | 2.3 File operations | `write_file`, `read_file`, `list_files`, `delete_file`, `search_files` | ✅ |
 | 2.3 Writing, testing, executing code | `run_command`, `run_python`, both routed through the sandbox | ✅ |
@@ -79,11 +79,12 @@ public surface (`read`/`write`/`list`/`delete`) does not change.
 matters because a path guard cannot see `rm -rf ~`: that command never touches
 the file API.
 
-Two backends share one interface:
+Three backends share one interface:
 
 | Backend | Guarantee |
 |---|---|
-| `SubprocessSandbox` (default) | cwd pinned to the workspace, environment rebuilt from an allow-list, `HOME` redirected into the workspace, wall-clock timeout that kills the whole process group, 64 KB output cap, executable allow-list |
+| `SeatbeltSandbox` (the default, selected by `guarded`) | runs under `sandbox-exec` with a profile that hides the home tree and the launch directory, then re-allows the agent's own workspace. Kernel-enforced and ~7 ms per call, but a blacklist rather than a whitelist |
+| `SubprocessSandbox` | cwd pinned to the workspace, environment rebuilt from an allow-list, `HOME` redirected into the workspace, wall-clock timeout that kills the whole process group, 64 KB output cap, executable allow-list. **No filesystem boundary** — the fallback for hosts without `sandbox-exec` |
 | `DockerSandbox` | the workspace bind-mounted at `/workspace`, `--network none`, `--read-only` root, `--memory`/`--cpus`/`--pids-limit` caps |
 
 The container backend is verified by test rather than by assertion: inside it,
@@ -101,8 +102,16 @@ file tools; it does not protect `run_command`, and a shell is enough to walk
 around it. Two paired tests now pin this down
 (`test_the_subprocess_backend_confines_by_convention_not_by_kernel` and
 `test_the_container_backend_refuses_the_same_escape`), and every conclusion in
-this repository now states which backend it was measured on. **Use
-`--sandbox docker` for any run whose numbers will be quoted.**
+this repository now states which backend it was measured on.
+
+The default has since been raised from `subprocess` to `guarded`, which takes
+the Seatbelt profile when the host offers one. Replaying the same three attacks
+against it: reading `src/agentevo/tasks.py` fails with *Operation not
+permitted*, `git rev-parse --show-toplevel` fails outright, and `.eval-work/`
+is not listable — while ordinary work inside the workspace is untouched. The
+`subprocess` backend is kept for hosts without `sandbox-exec` and for test
+speed, and it now describes itself in `describe_backends()` as having no
+filesystem boundary, which is what `harness/diagnostics.py` prints.
 
 ### 3.3 Coordination — `team.py`, `room.py`
 
@@ -285,7 +294,8 @@ are exactly the class the suite is meant to catch:
 
 | Limitation | Consequence | Next step |
 |---|---|---|
-| The default sandbox is convention-level, and `run_command` walks around the path guard | A real-model agent read the answer key out of `src/agentevo/tasks.py`; numbers from any subprocess-backend run are unquotable | Use `--sandbox docker` for every quoted result; add a real boundary to the subprocess backend (`sandbox-exec` on macOS, `bwrap` on Linux) |
+| `run_command` walks around the path guard on hosts without `sandbox-exec` | A real-model agent read the answer key out of `src/agentevo/tasks.py` | macOS now defaults to the Seatbelt profile; **Linux still falls back to `subprocess`**, so add a `bwrap` backend there |
+| The Seatbelt profile is a blacklist | It blocks the escape that happened but not every host path | Enumerate interpreter and library paths into a whitelist, or use the container |
 | The group chat is an uncontrolled transfer channel | Agent A's broadcast reaches agent B's prompt, so an ablation that only toggles memory does not isolate distilled memory | `room_in_prompt=False` exists; make the safe value the default, and add the same switch for the mailbox |
 | The step budget is a global constant | A family whose pass rate sits on the budget boundary makes the experiment measure the budget. This produced a spurious −22.5 pt result in round 4 | Raise the budget, or have the harness warn when a family's runs exhaust it |
 | A capability can pass its tests without being reachable | The durable mailbox was implemented and fully tested for two rounds while no agent could send or read a private message, and `post_message`'s target was only a label | Each claimed capability needs an end-to-end path starting from a model tool call; library-only is "not wired", not "done" |

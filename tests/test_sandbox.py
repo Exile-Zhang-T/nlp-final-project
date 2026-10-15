@@ -12,6 +12,7 @@ from agentevo.errors import SandboxError
 from agentevo.sandbox import (
     MAX_OUTPUT_BYTES,
     DockerSandbox,
+    SeatbeltSandbox,
     SubprocessSandbox,
     choose_sandbox,
     describe_backends,
@@ -207,6 +208,77 @@ def test_the_container_backend_refuses_the_same_escape(ws: Path) -> None:
     assert "EXPECTED-VALUE" not in escaped.stdout
 
 
+# ---------------------------------------------------------------------------
+# seatbelt backend: a kernel-enforced blacklist, and the new default
+# ---------------------------------------------------------------------------
+def test_seatbelt_profile_denies_the_tree_then_reallows_the_workspace(
+    ws: Path,
+) -> None:
+    """Order matters: the last matching rule wins, so the re-allow comes last."""
+    sandbox = SeatbeltSandbox(deny_roots=(ws.parent,))
+    profile = sandbox.profile(ws)
+    assert "(allow default)" in profile
+    deny_at = profile.index("(deny file-read*")
+    allow_at = profile.index("(allow file-read* file-write* (subpath")
+    assert deny_at < allow_at, "the workspace re-allow must come after the deny"
+    assert ws.parent.resolve().as_posix() in profile
+    assert ws.resolve().as_posix() in profile
+
+
+def test_seatbelt_ignores_a_deny_root_that_does_not_contain_the_workspace(
+    ws: Path, tmp_path: Path
+) -> None:
+    unrelated = tmp_path / "elsewhere"
+    unrelated.mkdir()
+    profile = SeatbeltSandbox(deny_roots=(unrelated,)).profile(ws)
+    assert "deny file-read*" not in profile
+
+
+@pytest.mark.skipif(
+    not SeatbeltSandbox().available(), reason="sandbox-exec is not available"
+)
+def test_seatbelt_blocks_the_escape_that_actually_happened(ws: Path) -> None:
+    """The round-4 escape, replayed against the backend that now stops it.
+
+    A real-model agent ran ``git rev-parse --show-toplevel``, read
+    ``src/agentevo/tasks.py`` and recovered the answer key. The subprocess
+    backend still allows all of that; this one does not.
+    """
+    (ws.parent / "answer-key.txt").write_text("EXPECTED-VALUE", encoding="utf-8")
+    sandbox = SeatbeltSandbox(deny_roots=(ws.parent,))
+
+    blocked = sandbox.run(
+        ["cat", "../answer-key.txt"], workspace_root=ws, timeout=30
+    )
+    assert "EXPECTED-VALUE" not in blocked.stdout
+    assert blocked.exit_code != 0
+
+    root_probe = sandbox.run(
+        ["sh", "-c", "git rev-parse --show-toplevel"], workspace_root=ws, timeout=30
+    )
+    assert root_probe.exit_code != 0, "the repo root must not be discoverable"
+
+
+@pytest.mark.skipif(
+    not SeatbeltSandbox().available(), reason="sandbox-exec is not available"
+)
+def test_seatbelt_leaves_normal_work_alone(ws: Path) -> None:
+    """A sandbox that breaks the tools is not a sandbox anyone will keep."""
+    (ws / "seed.txt").write_text("SEED", encoding="utf-8")
+    sandbox = SeatbeltSandbox(deny_roots=(ws.parent,))
+
+    read = sandbox.run(["cat", "seed.txt"], workspace_root=ws, timeout=30)
+    assert read.stdout.strip() == "SEED"
+
+    write = sandbox.run(
+        ["sh", "-c", "python3 -c 'print(6*7)' > out.txt; cat out.txt"],
+        workspace_root=ws,
+        timeout=60,
+    )
+    assert write.exit_code == 0
+    assert (ws / "out.txt").read_text().strip() == "42"
+
+
 @pytest.mark.skipif(
     not (DockerSandbox().available() and DockerSandbox().image_present()),
     reason="docker daemon or image unavailable",
@@ -265,11 +337,22 @@ def test_docker_has_no_network_by_default(ws: Path) -> None:
 def test_choose_sandbox_honours_an_explicit_request() -> None:
     assert isinstance(choose_sandbox("subprocess"), SubprocessSandbox)
     assert isinstance(choose_sandbox("docker"), DockerSandbox)
+    assert isinstance(choose_sandbox("seatbelt"), SeatbeltSandbox)
 
 
 def test_choose_sandbox_auto_always_returns_something_usable() -> None:
     chosen = choose_sandbox("auto")
-    assert chosen.name in {"subprocess", "docker"}
+    assert chosen.name in {"subprocess", "seatbelt", "docker"}
+    assert chosen.available()
+
+
+def test_the_default_preference_takes_a_boundary_when_one_exists() -> None:
+    """``guarded`` is the default, and it must not silently be the weak one."""
+    chosen = choose_sandbox("guarded")
+    if SeatbeltSandbox().available():
+        assert chosen.name == "seatbelt"
+    else:  # pragma: no cover - depends on the host
+        assert chosen.name == "subprocess"
     assert chosen.available()
 
 
@@ -280,5 +363,8 @@ def test_choose_sandbox_rejects_nonsense() -> None:
 
 def test_backend_inventory_is_descriptive() -> None:
     rows = {row["name"]: row for row in describe_backends()}
-    assert set(rows) == {"subprocess", "docker"}
+    assert set(rows) == {"subprocess", "seatbelt", "docker"}
     assert "isolation" in rows["subprocess"] and "isolation" in rows["docker"]
+    # The weak backend has to say so, in the inventory the diagnostics command
+    # prints. If this line ever softens, the caveat has drifted.
+    assert "no filesystem boundary" in rows["subprocess"]["isolation"]

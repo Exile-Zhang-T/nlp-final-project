@@ -8,7 +8,7 @@ NLP 期末项目（MAIE5221 / ARIN5202）：一个**与任何 agent 框架解耦
 - **群聊 + 私聊两种拓扑**：`post_message` 的 `target="team"` 广播到共享转录，写成员名则走邮箱私聊——**两者互斥，私聊不会退化成广播**。agent 在每条子任务开始时读取并确认收件箱
 - **实验控制**：`--no-room` / `--no-inbox` 可以按住这两条内容通道，`--sandbox docker` 换真实执行边界，`--repeats` 重复整轮，报告会自动警告"召回覆盖率过低"和"某个任务族被步数预算卡住"
 - **按能力委派**：Lead 按任务的 family 匹配队友的技能标签派活，并记录全过程
-- **双层隔离**：① 工作区路径守卫（拒绝绝对路径、`..` 逃逸、符号链接逃逸）；② 执行沙箱——子进程后端（cwd 固定 + 环境变量白名单 + 超时杀进程组）与 **Docker 容器后端**（只挂载工作区、默认无网络、只读根文件系统、CPU/内存/PID 限额）。⚠️ **注意：第①层只保护文件工具，`run_command` 会绕过它**——见下面"做不到"第一条
+- **双层隔离**：① 工作区路径守卫（拒绝绝对路径、`..` 逃逸、符号链接逃逸）；② 执行沙箱三个后端——**`sandbox-exec` 内核路径黑名单（默认）**、子进程后端、**Docker 容器后端**（只挂载工作区、默认无网络、只读根文件系统、CPU/内存/PID 限额）。⚠️ 第①层只保护文件工具，`run_command` 会绕过它；第②层的黑名单能挡住真实发生过的逃逸，但仍是黑名单——见下面"做不到"第一条
 - **完整工具集（作业 2.3 四类）**：联网检索 `web_search`、文件增删改查、**执行代码** `run_command` / `run_python`、**版本控制** `git`
 - **Human-in-the-Loop**：agent 遇到歧义主动暂停提问；不可逆动作（如 `git push`）需要人类批准；每次问答写入审计日志
 - **三层记忆**：`episodes.jsonl`（情景）→ 蒸馏 → `lessons.jsonl`（语义）+ `skills/*.md`（程序性），全部纯文本
@@ -29,12 +29,12 @@ dsh 会把五个工具暴露成 `mcp__agentevo__memory_retrieve` 等。选 MCP �
 ## 现在**不**能做到的（明确边界）
 
 - **只接了工具层，没替换 dsh 的 agent loop**（那需要 Cordis 插件，当前需求不要求）
-- **⚠️ `run_command` 没有文件系统边界**。默认的子进程后端只钉住工作目录、洗掉环境变量、设超时；**它不限制进程能读什么文件**。真实模型评测中，一个 agent 用 `git rev-parse --show-toplevel` 找到仓库根目录，读到了 `src/agentevo/tasks.py`（答案就在里面）和别的运行留下的产物。结论性实验必须加 `--sandbox docker`。两条对称测试把这条限制钉住了（`tests/test_sandbox.py`）
+- **⚠️ 沙箱边界是"够用"而不是"完整"**。默认的 `guarded` 走 macOS `sandbox-exec`，已能挡住真实发生过的逃逸（读源码答案、读别的运行的产物、`git rev-parse`），代价约 7 ms/次；但它是**黑名单**，不在名单里的路径（如 `/etc/passwd`）仍可读。**Linux 上 `guarded` 会退回没有边界的 `subprocess`**——这是已知缺口。要完整边界请用 `--sandbox docker`。相关测试在 `tests/test_sandbox.py`
 - **"学习效果"只在受控条件下被证实了一部分**。干净可归因的结果只有一条：`team_convention` 家族里，两个"学生"任务关记忆 **0/4 通过**、开记忆 **4/4 通过**。至于"记忆让真实模型整体变强"——**未被证实**，因为步数预算给够之后两臂都是 100%，这套任务集测不出来
 - 默认沙箱是子进程级"约定隔离"；容器后端已实现且是唯一的真实边界
 - agent 顺序执行，因此任务板的 CAS 从未在真实并发竞争中触发
 - 跨工作区的产物合并尚未实现（多 agent 协作编辑同一份文档会很吃力）
-- 变异测试是**手写的 12 个变异**（`python harness/mutate.py`，现为 12/12 killed），覆盖的是我想得到的行为，不等于测试没有盲区
+- 变异测试是**手写的 13 个变异**（`python harness/mutate.py`，现为 13/13 killed），覆盖的是我想得到的行为，不等于测试没有盲区
 - 独立 agent 审查因工具链故障未能执行（见审查说明书第 9 节）
 
 ## 快速开始
@@ -48,7 +48,7 @@ python harness/diagnostics.py
 # 2. 跑一遍演示，看完整故事（离线、确定性）
 python demo/run_demo.py
 
-# 3. 跑测试套件（347 个用例）
+# 3. 跑测试套件（352 个用例）
 python -m pytest tests/ -p no:cacheprovider
 
 # 4. 跑完整开发集评测并生成报告
@@ -59,6 +59,9 @@ python harness/run_eval.py --ablation --out docs/report.md
 
 # 6. 用容器沙箱重跑一遍（真实隔离边界）
 python harness/run_eval.py --ablation --sandbox docker --out docs/report-docker.md
+
+# 6b. 验证测试套件自身有没有用（约 40 秒）
+python harness/mutate.py --out docs/mutation-report.md
 
 # 7. 用真实 DeepSeek 模型跑一遍（需要 API key，约 15 分钟）
 export DEEPSEEK_API_KEY=...     # 从不写入仓库
@@ -109,7 +112,7 @@ src/agentevo/       核心库
   llm.py              LLM 接口（Scripted / Rule / DeepSeek）
 harness/            评测入口 + 能力诊断
 demo/               端到端演示
-tests/              测试套件（347 个用例）
+tests/              测试套件（352 个用例）
 tasks/dev-set/      开发任务集（26 个任务 / 9 个族）
 docs/               技术报告、方案书、架构文档、审查说明书、评测报告
 ```

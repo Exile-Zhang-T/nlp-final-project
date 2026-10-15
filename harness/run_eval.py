@@ -151,8 +151,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--sandbox",
-        choices=("subprocess", "docker", "auto"),
-        default="subprocess",
+        choices=("guarded", "seatbelt", "subprocess", "docker", "auto"),
+        default="guarded",
         help="execution isolation backend for tools that run commands",
     )
     parser.add_argument(

@@ -86,8 +86,27 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         name="sandbox-executable-allowlist",
         path="src/agentevo/sandbox.py",
-        old="        if self.executable_allowlist and program not in self.executable_allowlist:",
-        new="        if False:",
+        # The anchor has to include the call below it: both the subprocess and
+        # the Seatbelt backend contain the guard, and only the subprocess one
+        # is followed by `_run_with_timeout(argv, ...)` rather than `(full, ...)`.
+        old="""        if self.executable_allowlist and program not in self.executable_allowlist:
+            raise SandboxError(
+                f"{program!r} is not on this sandbox's executable allowlist: "
+                f"{sorted(self.executable_allowlist)}"
+            )
+
+        exit_code, out, err, duration, timed_out = _run_with_timeout(
+            argv, cwd=root, env=_scrub_env(env, home=root), timeout=timeout
+        )""",
+        new="""        if False:
+            raise SandboxError(
+                f"{program!r} is not on this sandbox's executable allowlist: "
+                f"{sorted(self.executable_allowlist)}"
+            )
+
+        exit_code, out, err, duration, timed_out = _run_with_timeout(
+            argv, cwd=root, env=_scrub_env(env, home=root), timeout=timeout
+        )""",
         breaks="the subprocess backend runs any executable it is handed",
     ),
     Mutation(
@@ -138,6 +157,18 @@ MUTATIONS: tuple[Mutation, ...] = (
             "        self.trigger_repeats = max(self.trigger_repeats, 999)"
         ),
         breaks="distillation waits so long it never runs, so nothing is ever learned",
+    ),
+    Mutation(
+        name="seatbelt-deny-rule-dropped",
+        path="src/agentevo/sandbox.py",
+        old="""                rules.append(
+                    f"(deny file-read* file-write* (subpath {_seatbelt_quote(resolved)}))"
+                )""",
+        new="                pass",
+        breaks=(
+            "the DEFAULT backend stops hiding the repository, so the escape that "
+            "prompted it comes back"
+        ),
     ),
 )
 
