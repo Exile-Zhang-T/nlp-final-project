@@ -101,18 +101,26 @@ class Metrics:
 
     def __init__(self, path: str | Path | None = None, *, reset: bool = False) -> None:
         self.path = Path(path) if path is not None else None
+        self._pending_reset = False
         if self.path is not None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             if reset:
-                # The raw log is evidence for exactly one run. Appending across
-                # runs made a later analysis read stale records alongside fresh
-                # ones, which is worse than losing the history -- the generated
-                # report is the durable artefact.
-                self.path.write_text("", encoding="utf-8")
+                # Truncate lazily, on the first record, rather than here.
+                #
+                # The raw log is evidence for exactly one run, so it should not
+                # accumulate across runs. But truncating at construction means an
+                # interrupted run destroys the *previous* run's evidence without
+                # producing its own -- which is strictly worse than either
+                # keeping or replacing it. Deferring the truncation makes an
+                # aborted run a no-op for the log.
+                self._pending_reset = True
         self._records: list[RunRecord] = []
 
     # -- recording ---------------------------------------------------------
     def record(self, record: RunRecord) -> RunRecord:
+        if self._pending_reset and self.path is not None:
+            self.path.write_text("", encoding="utf-8")
+            self._pending_reset = False
         self._records.append(record)
         if self.path is not None:
             with self.path.open("a", encoding="utf-8") as handle:

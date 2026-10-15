@@ -301,10 +301,15 @@ class Agent:
             return
         for item in recalled:
             try:
+                store = getattr(item, "store", "own")
                 if item.kind == "lesson":
-                    self.memory.record_feedback(item.ref_id, success=success)
+                    self.memory.record_feedback(  # type: ignore[call-arg]
+                        item.ref_id, success=success, store=store
+                    )
                 else:
-                    self.memory.record_skill_outcome(item.ref_id, success=success)
+                    self.memory.record_skill_outcome(  # type: ignore[call-arg]
+                        item.ref_id, success=success, store=store
+                    )
             except Exception:
                 # Feedback is bookkeeping; it must never fail a task.
                 continue

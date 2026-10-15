@@ -191,6 +191,18 @@ class Evolver:
         if skill is not None:
             outcome.created_skills.append(skill)
 
+        # Hand what was learned to the rest of the team. Without this a teammate
+        # that never saw the original task cannot benefit from it, which makes
+        # "collective" learning a figure of speech.
+        contribute = getattr(self.memory, "contribute_lesson", None)
+        if contribute is not None:
+            for lesson in outcome.created_lessons:
+                contribute(lesson)
+            contribute_skill = getattr(self.memory, "contribute_skill", None)
+            if contribute_skill is not None:
+                for created in outcome.created_skills:
+                    contribute_skill(created)
+
         self._distilled_families[task_family] = len(episodes)
         return outcome
 

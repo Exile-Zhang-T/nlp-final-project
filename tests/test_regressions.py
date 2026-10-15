@@ -14,7 +14,7 @@ import pytest
 from agentevo import TASKS, build_scenario
 from agentevo.errors import TaskAlreadyDone
 from agentevo.memory import MIN_USES_FOR_PRUNE, AgentMemory
-from agentevo.metrics import Metrics
+from agentevo.metrics import Metrics, RunRecord
 from agentevo.orchestrator import Orchestrator
 from agentevo.team import Team
 from agentevo.workspace import MAX_WRITE_BYTES, Workspace
@@ -171,3 +171,37 @@ def test_deprecate_is_a_no_op_on_an_already_deprecated_lesson(tmp_path: Path) ->
     used_before = lesson.used_count
     memory.deprecate(lesson.lesson_id)
     assert lesson.used_count == used_before
+
+
+# ---------------------------------------------------------------------------
+# Defect 7: reset=True destroyed the previous run's evidence at construction,
+# so an interrupted run left the log empty rather than intact.
+# ---------------------------------------------------------------------------
+def test_metrics_reset_is_deferred_until_the_first_record(tmp_path: Path) -> None:
+    path = tmp_path / "runs.jsonl"
+    path.write_text("previous run\n", encoding="utf-8")
+
+    Metrics(path, reset=True)  # constructed but nothing recorded
+    assert path.read_text() == "previous run\n", (
+        "an aborted run must leave the earlier evidence alone"
+    )
+
+    metrics = Metrics(path, reset=True)
+    metrics.record(
+        RunRecord(
+            task_id="t",
+            task_family="f",
+            agent_id="a",
+            outcome="success",
+            score=1.0,
+            duration_sec=0.1,
+            num_tool_calls=1,
+            num_retries=0,
+            attempt_index=1,
+            memory_enabled=True,
+            run_label="r",
+        )
+    )
+    body = path.read_text()
+    assert "previous run" not in body
+    assert "success" in body

@@ -45,6 +45,8 @@ class PlanStep:
     family: str
     description: str
     required_skill: str = ""
+    #: Route to this teammate by name, overriding capability matching.
+    assignee: str = ""
     depends_on: list[str] = field(default_factory=list)
     task_id: str = ""
     owner: str = ""
@@ -55,6 +57,7 @@ class PlanStep:
             "family": self.family,
             "description": self.description,
             "required_skill": self.required_skill,
+            "assignee": self.assignee,
             "depends_on": list(self.depends_on),
             "task_id": self.task_id,
             "owner": self.owner,
@@ -192,6 +195,8 @@ class Orchestrator:
     # -- delegation --------------------------------------------------------
     def _pick_owner(self, step: PlanStep) -> str:
         """Choose a teammate by capability, falling back to round-robin."""
+        if step.assignee and step.assignee in self.agents:
+            return step.assignee
         if step.required_skill:
             matches = [
                 member
@@ -241,6 +246,9 @@ class Orchestrator:
                 title=spec.task_id,
                 family=spec.family,
                 description=spec.description,
+                assignee=spec.assignee,
+                # The family doubles as the capability tag when no explicit
+                # assignee is named.
                 required_skill=spec.family,
             )
             deps = (

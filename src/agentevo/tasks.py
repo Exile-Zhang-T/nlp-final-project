@@ -59,6 +59,12 @@ class TaskSpec:
     min_lines: int = 1
     min_bytes: int = 1
     seed_files: tuple[tuple[str, str], ...] = ()
+    #: Route this task to a specific teammate by name. Empty means "route by
+    #: capability" (the family doubles as the capability tag), which is the
+    #: usual case. Naming an assignee lets one task family be handled by
+    #: *different* agents -- which is how the cross-agent learning family
+    #: arranges for one teammate to teach another.
+    assignee: str = ""
     notes: str = ""
 
     def seed_map(self) -> dict[str, str]:
@@ -127,6 +133,7 @@ class TaskSpec:
             "min_lines": self.min_lines,
             "min_bytes": self.min_bytes,
             "seed_files": [path for path, _ in self.seed_files],
+            "assignee": self.assignee,
             "notes": self.notes,
         }
 
@@ -501,6 +508,52 @@ def _build_dev_set() -> list[TaskSpec]:
                 min_lines=len(style_keys),
                 seed_files=seeds,
                 notes="Convention must be learned from a previous attempt",
+            )
+        )
+
+    # --- family 10: team_convention (cross-agent learning) ---------------
+    # The isolation problem this family exists to solve: an agent's workspace
+    # persists, so it can read its own earlier output instead of remembering
+    # anything. Here the first task is done by one teammate and the later ones
+    # by *different* teammates, whose workspaces are empty and who never saw the
+    # example. The only route for the format to travel is the shared team store.
+    team_keys = ("service", "endpoint", "contract")
+    contract_example = (
+        "service: the component this interface belongs to\n"
+        "endpoint: the path callers use\n"
+        "contract: what the caller may assume\n"
+    )
+    team_tasks = [
+        ("researcher", True),
+        ("researcher", True),
+        ("researcher", True),
+        ("engineer", False),
+        ("writer", False),
+    ]
+    for index, (owner, seeded) in enumerate(team_tasks, start=1):
+        seeds: tuple[tuple[str, str], ...] = (
+            (("example.md", contract_example),) if seeded else ()
+        )
+        guidance = (
+            "The required format is shown in `example.md`; match it exactly."
+            if seeded
+            else "The team uses one fixed format for these interfaces; match it."
+        )
+        specs.append(
+            TaskSpec(
+                task_id=f"dev-team-{index:02d}",
+                family="team_convention",
+                description=(
+                    f"Write `interface.md` describing interface #{index}. {guidance}"
+                ),
+                artifacts=("interface.md",),
+                must_contain_in=(
+                    ("interface.md", tuple(f"{key}:" for key in team_keys)),
+                ),
+                min_lines=len(team_keys),
+                seed_files=seeds,
+                assignee=owner,
+                notes=f"Handled by {owner}; the format can only arrive via shared memory",
             )
         )
 

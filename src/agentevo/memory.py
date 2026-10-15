@@ -216,6 +216,9 @@ class Recalled:
     similarity: float
     weight: float
     score: float
+    #: Which store this came from. With a shared team store, an id alone is not
+    #: enough to route the feedback that follows.
+    store: str = "own"
 
 
 class AgentMemory:
@@ -343,7 +346,15 @@ class AgentMemory:
                 f"no lesson {lesson_id!r} for agent {self.agent_id!r}"
             ) from exc
 
-    def record_feedback(self, lesson_id: str, *, success: bool) -> Lesson:
+    def record_feedback(
+        self, lesson_id: str, *, success: bool, store: str = "own"
+    ) -> Lesson:
+        """Credit or blame a lesson.
+
+        ``store`` is accepted so a caller does not need to know whether it holds
+        a single store or a :class:`MemoryFederation`; a lone store has nowhere
+        else to route to and ignores it.
+        """
         lesson = self.get_lesson(lesson_id)
         lesson.used_count += 1
         if success:
@@ -394,7 +405,10 @@ class AgentMemory:
             return items
         return [skill for skill in items if skill.status == "active"]
 
-    def record_skill_outcome(self, skill_id: str, *, success: bool) -> Skill:
+    def record_skill_outcome(
+        self, skill_id: str, *, success: bool, store: str = "own"
+    ) -> Skill:
+        """As :meth:`record_feedback`, for skills."""
         skill = self._skills.get(skill_id)
         if skill is None:
             raise UnknownLesson(f"no skill {skill_id!r} for agent {self.agent_id!r}")
@@ -527,6 +541,171 @@ class AgentMemory:
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
+class MemoryFederation:
+    """One agent's private memory plus a shared store for the whole team.
+
+    The split is deliberate:
+
+    * **Episodes stay private.** What you personally did is your record; a
+      teammate's raw history is not evidence about your own competence.
+    * **Lessons and skills are shared.** A convention one teammate discovered is
+      useful to everyone, and a team whose members cannot learn from each other
+      is barely a team.
+
+    Retrieval merges both stores and de-duplicates by text, preferring the
+    private copy so that feedback lands on the lesson that originated there.
+    """
+
+    def __init__(
+        self,
+        own: AgentMemory,
+        shared: AgentMemory | None = None,
+        *,
+        contribute: bool = True,
+    ) -> None:
+        self.own = own
+        self.shared = shared
+        self.contribute = contribute and shared is not None
+
+    # -- identity ----------------------------------------------------------
+    @property
+    def agent_id(self) -> str:
+        return self.own.agent_id
+
+    @property
+    def root(self) -> Path:
+        return self.own.root
+
+    # -- reads -------------------------------------------------------------
+    def retrieve(
+        self,
+        task_description: str,
+        *,
+        k: int = DEFAULT_TOP_K,
+        min_weight: float = MIN_RETRIEVAL_WEIGHT,
+        task_family: str | None = None,
+    ) -> list[Recalled]:
+        own = self.own.retrieve(
+            task_description, k=k, min_weight=min_weight, task_family=task_family
+        )
+        if self.shared is None:
+            return own
+        from_shared = self.shared.retrieve(
+            task_description, k=k, min_weight=min_weight, task_family=task_family
+        )
+
+        merged: dict[tuple[str, str], Recalled] = {}
+        for item in own:
+            merged[(item.kind, item.text)] = item
+        for item in from_shared:
+            key = (item.kind, item.text)
+            if key in merged:
+                continue  # the private copy wins: feedback belongs to it
+            merged[key] = Recalled(
+                kind=item.kind,
+                ref_id=item.ref_id,
+                text=item.text,
+                similarity=item.similarity,
+                weight=item.weight,
+                score=item.score,
+                store="shared",
+            )
+        ranked = sorted(merged.values(), key=lambda r: (-r.score, r.ref_id))
+        return ranked[:k]
+
+    def render_for_prompt(self, recalled: list[Recalled]) -> str:
+        return self.own.render_for_prompt(recalled)
+
+    def episodes(self) -> list[Episode]:
+        return self.own.episodes()
+
+    def episodes_for_family(self, task_family: str) -> list[Episode]:
+        return self.own.episodes_for_family(task_family)
+
+    def families(self) -> list[str]:
+        return self.own.families()
+
+    def lessons(self, *, include_deprecated: bool = True) -> list[Lesson]:
+        return self.own.lessons(include_deprecated=include_deprecated)
+
+    def skills(self, *, include_deprecated: bool = True) -> list[Skill]:
+        return self.own.skills(include_deprecated=include_deprecated)
+
+    def get_lesson(self, lesson_id: str) -> Lesson:
+        return self.own.get_lesson(lesson_id)
+
+    # -- writes ------------------------------------------------------------
+    def record_episode(self, episode: Episode) -> Episode:
+        return self.own.record_episode(episode)
+
+    def add_lesson(self, statement: str, **kwargs) -> Lesson:
+        return self.own.add_lesson(statement, **kwargs)
+
+    def add_skill(self, name: str, **kwargs) -> Skill:
+        return self.own.add_skill(name, **kwargs)
+
+    def record_feedback(
+        self, lesson_id: str, *, success: bool, store: str = "own"
+    ) -> Lesson:
+        if store == "shared" and self.shared is not None:
+            return self.shared.record_feedback(lesson_id, success=success)
+        return self.own.record_feedback(lesson_id, success=success)
+
+    def record_skill_outcome(
+        self, skill_id: str, *, success: bool, store: str = "own"
+    ) -> Skill:
+        if store == "shared" and self.shared is not None:
+            return self.shared.record_skill_outcome(skill_id, success=success)
+        return self.own.record_skill_outcome(skill_id, success=success)
+
+    def prune(self) -> list[Lesson]:
+        return self.own.prune()
+
+    def record_merge(self, lesson_id: str, episode_ids) -> Lesson:
+        """Attach extra supporting episodes to a lesson in the private store."""
+        return self.own.record_merge(lesson_id, episode_ids)
+
+    # -- contribution ------------------------------------------------------
+    def contribute_lesson(self, lesson: Lesson) -> Lesson | None:
+        """Copy a proven lesson into the shared store.
+
+        Text-identical entries are skipped, so repeated distillation of the same
+        convention does not grow the shared store without bound.
+        """
+        if not self.contribute or self.shared is None:
+            return None
+        for existing in self.shared.lessons():
+            if existing.statement == lesson.statement:
+                return None
+        return self.shared.add_lesson(
+            lesson.statement,
+            task_family=lesson.task_family,
+            kind=lesson.kind,
+            derived_from=lesson.derived_from,
+        )
+
+    def contribute_skill(self, skill: Skill) -> Skill | None:
+        if not self.contribute or self.shared is None:
+            return None
+        for existing in self.shared.skills():
+            if existing.name == skill.name:
+                return None
+        return self.shared.add_skill(
+            skill.name,
+            task_family=skill.task_family,
+            body=skill.body,
+            agent_roles=skill.agent_roles,
+        )
+
+    def stats(self) -> dict:
+        stats = self.own.stats()
+        if self.shared is not None:
+            stats["shared_lessons"] = len(self.shared.lessons())
+            stats["shared_skills"] = len(self.shared.skills())
+            stats["contributes"] = self.contribute
+        return stats
+
+
 _MAX_PRUNE_PASSES = 4
 """Outer iterations for :meth:`AgentMemory.deprecate`; each pass is analytic."""
 

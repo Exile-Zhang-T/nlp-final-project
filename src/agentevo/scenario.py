@@ -17,7 +17,7 @@ from .agent import Agent
 from .evolution import Evolver
 from .hitl import HumanChannel, RecordingChannel, UnavailableChannel
 from .llm import LLM, RuleLLM
-from .memory import AgentMemory
+from .memory import AgentMemory, MemoryFederation
 from .metrics import Metrics
 from .mock import make_responder
 from .orchestrator import LEAD_NAME, Orchestrator
@@ -101,6 +101,7 @@ class Scenario:
     registry: WorkspaceRegistry
     agents: dict[str, Agent]
     memories: dict[str, AgentMemory]
+    shared_memory: AgentMemory
     metrics: Metrics
     orchestrator: Orchestrator
     evolver: Evolver
@@ -153,6 +154,7 @@ def build_scenario(
     with_execution_tools: bool = True,
     with_web_tools: bool = False,
     record_human_log: bool = False,
+    share_learning: bool = True,
 ) -> Scenario:
     """Create a ready-to-run system.
 
@@ -183,6 +185,13 @@ def build_scenario(
     registry = WorkspaceRegistry(base / "workspaces")
     agents: dict[str, Agent] = {}
     memories: dict[str, AgentMemory] = {}
+    federations: dict[str, MemoryFederation] = {}
+
+    # One store the whole team writes proven lessons into and reads from.
+    # Episodes deliberately stay private: a teammate's raw history is not
+    # evidence about your own competence, but a convention they discovered is
+    # useful to everyone.
+    shared = AgentMemory("team", base / "memory" / "_shared")
 
     # A shared room so several agents and the human see one conversation, which
     # requirement 2.1 asks for alongside the addressed mailbox in Team.
@@ -211,12 +220,17 @@ def build_scenario(
         workspace = registry.for_agent(name)
         memory = AgentMemory(name, base / "memory" / name)
         memories[name] = memory
+        # The agent and its evolver share one federation, so a lesson created by
+        # distillation is the same object the agent will later retrieve -- and,
+        # with sharing on, is contributed to the team store at the same time.
+        federation = MemoryFederation(memory, shared, contribute=share_learning)
+        federations[name] = federation
         factory = llm_factory or (lambda _name: RuleLLM(make_responder(), name="mock"))
         agents[name] = Agent(
             name,
             factory(name),
             workspace,
-            memory=memory,
+            memory=federation,
             tools=tools,
             sandbox=resolved_sandbox,
             human=channel,
@@ -232,7 +246,8 @@ def build_scenario(
     # Distillation is per-agent: each teammate's episodes become that
     # teammate's own lessons, which is what requirement 2.2 asks for.
     evolvers = {
-        name: Evolver(memory, llm=evolver_llm) for name, memory in memories.items()
+        name: Evolver(federation, llm=evolver_llm)
+        for name, federation in federations.items()
     }
     evolver = EvolverFanout(evolvers)
 
@@ -251,6 +266,7 @@ def build_scenario(
         registry=registry,
         agents=agents,
         memories=memories,
+        shared_memory=shared,
         metrics=metrics,
         orchestrator=orchestrator,
         evolver=evolver,

@@ -217,7 +217,7 @@ def _plan(family: str, quality: int, messages: list[Message]) -> list[PlanEntry]
             lambda msgs: _write("result.txt", _computed_result(quality, msgs)),
         ]
 
-    if family == "house_style":
+    if family in ("house_style", "team_convention"):
         # Three steps, and the third one depends on what the first two found:
         # look around, try to read a worked example, then write using either
         # that example or a remembered convention. With neither, the entry is
@@ -225,7 +225,10 @@ def _plan(family: str, quality: int, messages: list[Message]) -> list[PlanEntry]
         return [
             _tool("list_files", {"path": "."}),
             _tool("read_file", {"path": "example.md"}),
-            lambda msgs: _write("entries.md", _house_style_entry(msgs)),
+            lambda msgs: _write(
+                "interface.md" if family == "team_convention" else "entries.md",
+                _house_style_entry(msgs),
+            ),
         ]
 
     return [_write("output.md", _notes(quality))]

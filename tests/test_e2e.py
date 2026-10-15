@@ -20,7 +20,7 @@ from agentevo.tasks import REPEATED_FAMILIES, REPETITIONS, TaskSpec
 # ---------------------------------------------------------------------------
 def test_dev_set_shape() -> None:
     specs = load_dev_set()
-    assert len(specs) == 35
+    assert len(specs) == 40
     families = {spec.family for spec in specs}
     assert {
         "note_taking",
@@ -32,6 +32,7 @@ def test_dev_set_shape() -> None:
         "ambiguous_brief",
         "exact_computation",
         "house_style",
+        "team_convention",
     } <= families
     for family in REPEATED_FAMILIES:
         assert len([s for s in specs if s.family == family]) == REPETITIONS
@@ -88,6 +89,65 @@ def test_exact_computation_tasks_resist_guessing() -> None:
         assert len(value) >= 32, f"{spec.task_id} expects a value worth computing"
         # Nothing in the description may leak the answer.
         assert value not in spec.description
+
+
+def test_team_convention_isolates_distilled_memory(tmp_path: Path) -> None:
+    """The experiment the earlier rounds could not run.
+
+    Every previous family let an agent read its own earlier output from its
+    persistent workspace, so the ablation measured "distilled memory plus
+    filesystem memory" rather than the first alone. Here the teacher and the
+    students are *different agents*: they have separate, empty workspaces and
+    never see the worked example, so the only route for the format to travel is
+    the shared team store.
+    """
+    specs = [s for s in load_dev_set() if s.family == "team_convention"]
+    assert len(specs) >= 3
+
+    def run(share: bool) -> tuple[float, dict[str, str]]:
+        scenario = build_scenario(tmp_path / f"share-{share}", share_learning=share)
+        scenario.run_specs(specs, run_label=str(share), distill_every=1)
+        outcomes = {r.task_id: r.outcome for r in scenario.metrics.records()}
+        return scenario.metrics.overall().completion_rate, outcomes
+
+    without, without_outcomes = run(False)
+    with_shared, with_outcomes = run(True)
+
+    # The teacher's own tasks pass either way; the students' only pass when the
+    # convention is shared.
+    student_tasks = [s.task_id for s in specs if not s.seed_files]
+    assert student_tasks, "the family needs tasks with no worked example"
+    for task_id in student_tasks:
+        assert without_outcomes[task_id] != "success", (
+            f"{task_id} should fail without shared memory"
+        )
+        assert with_outcomes[task_id] == "success", (
+            f"{task_id} should pass once the convention is shared"
+        )
+    assert with_shared > without
+
+
+def test_team_convention_students_never_see_the_example(tmp_path: Path) -> None:
+    """Guard the isolation itself, not just the score."""
+    specs = [s for s in load_dev_set() if s.family == "team_convention"]
+    unseeded = [s for s in specs if not s.seed_files]
+    assert unseeded, "at least one student task must have no worked example"
+
+    scenario = build_scenario(tmp_path / "run", share_learning=True)
+    scenario.run_specs(specs, run_label="r", distill_every=1)
+
+    # Each unseeded task targets a different agent from the seeded ones.
+    teachers = {s.assignee for s in specs if s.seed_files}
+    students = {s.assignee for s in unseeded}
+    assert not (teachers & students), (
+        "a student that also seeded the format would not be a test of sharing"
+    )
+
+    for name in students:
+        workspace = scenario.registry.for_agent(name)
+        assert not workspace.exists("example.md"), (
+            f"{name} must never have had the worked example"
+        )
 
 
 def test_every_task_is_self_consistent() -> None:
