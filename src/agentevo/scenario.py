@@ -24,6 +24,52 @@ from .tasks import TaskSpec
 from .team import Team
 from .workspace import WorkspaceRegistry
 
+SCENARIO_MARKER = ".agentevo-scenario"
+"""Sentinel written into every scenario directory.
+
+``build_scenario(..., clean=True)`` wipes its target before building. Without a
+marker that is a destructive default: pointing it at an unrelated directory
+would delete the contents. The marker makes "this directory is ours" an
+explicit, checkable fact, and a non-marker directory is refused instead of
+erased.
+"""
+
+_OWNED_ENTRIES = frozenset({"team", "memory", "workspaces", "metrics", SCENARIO_MARKER})
+"""Directory names this module creates.
+
+A directory is recognised as ours when it carries the marker, or when every
+entry it contains is one of these names. That second rule lets scenarios
+created before the marker existed be rebuilt, without ever treating an
+unrelated directory as disposable.
+"""
+
+
+def _reset_directory(base: Path) -> None:
+    """Prepare ``base`` for a fresh scenario, refusing to destroy foreign data."""
+    if base.exists():
+        if not base.is_dir():
+            raise ValueError(f"scenario path exists and is not a directory: {base}")
+        entries = list(base.iterdir())
+        names = {entry.name for entry in entries}
+        looks_like_ours = (base / SCENARIO_MARKER).exists() or names <= _OWNED_ENTRIES
+        if entries and not looks_like_ours:
+            raise ValueError(
+                f"refusing to clean {base}: it is not empty and carries no "
+                f"{SCENARIO_MARKER} marker, so it does not look like an agentevo "
+                f"scenario directory. Pass clean=False or choose another path."
+            )
+        if entries:
+            import shutil
+
+            shutil.rmtree(base)
+    base.mkdir(parents=True, exist_ok=True)
+    (base / SCENARIO_MARKER).write_text(
+        "This directory is owned by agentevo's build_scenario() and may be "
+        "deleted when a scenario is rebuilt.\n",
+        encoding="utf-8",
+    )
+
+
 # Capability tags decide delegation. The Lead matches a task's family against
 # these, so adding a teammate with a new tag is enough to take over that family.
 DEFAULT_TEAMMATES: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -94,11 +140,16 @@ def build_scenario(
     episodes (so nothing else changes) but never retrieve from them.
     """
     base = Path(base_dir).expanduser().resolve()
-    if clean and base.exists():
-        import shutil
-
-        shutil.rmtree(base)
-    base.mkdir(parents=True, exist_ok=True)
+    if clean:
+        _reset_directory(base)
+    else:
+        base.mkdir(parents=True, exist_ok=True)
+        marker = base / SCENARIO_MARKER
+        if not marker.exists():
+            marker.write_text(
+                "This directory is owned by agentevo's build_scenario().\n",
+                encoding="utf-8",
+            )
 
     team = Team(base / "team" / "team_log.jsonl")
     team.add_member(LEAD_NAME, role="lead", skills=("planning", "delegation"))

@@ -209,6 +209,12 @@ class Orchestrator:
         started = self._clock()
         goal = goal or (specs[0].description if specs else "")
 
+        if specs and not self.agents:
+            raise ValueError(
+                "orchestrator has no agents to delegate to; build the scenario "
+                "with at least one teammate"
+            )
+
         steps: list[PlanStep] = []
         previous_task_id: str | None = None
         for spec in specs:
@@ -240,7 +246,12 @@ class Orchestrator:
 
         for step, spec in zip(steps, specs):
             attempts[spec.family] = attempts.get(spec.family, 0) + 1
-            agent = self.agents.get(step.owner) or next(iter(self.agents.values()))
+            agent = self.agents.get(step.owner)
+            if agent is None:
+                # The planned owner does not exist (for example the Lead was
+                # chosen but has no Agent instance). Fall back deterministically
+                # rather than crashing on an empty mapping.
+                agent = next(iter(self.agents.values()))
             self.team.set_status(agent.name, "running")
 
             # Seed any source material the task needs before the agent starts.

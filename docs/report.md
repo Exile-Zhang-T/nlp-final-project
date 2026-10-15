@@ -2,7 +2,7 @@
 
 Backend: `mock` · distilled every 1 sub-task(s)
 
-Generated: 2026-10-15T11:21:23.066561+00:00
+Generated: 2026-10-15T11:36:52.987402+00:00
 
 Every figure below is computed from the recorded run log; nothing is
 transcribed by hand.
@@ -22,7 +22,7 @@ Per run label:
 
 | Run label | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| memory-off | 20 | 70.0% | 0.0003 | 1.60 | 0.00 |
+| memory-off | 20 | 70.0% | 0.0004 | 1.60 | 0.00 |
 | memory-on | 20 | 80.0% | 0.0004 | 1.60 | 0.00 |
 
 > **Timing caveat.** Mean execution time is below one millisecond,
@@ -40,8 +40,8 @@ attempted. If memory helps, later attempts should complete more often.
 
 | Attempt | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| attempt 1 | 6 | 66.7% | 0.0004 | 1.67 | 0.00 |
-| attempt 2 | 6 | 66.7% | 0.0003 | 1.67 | 0.00 |
+| attempt 1 | 6 | 66.7% | 0.0005 | 1.67 | 0.00 |
+| attempt 2 | 6 | 66.7% | 0.0004 | 1.67 | 0.00 |
 | attempt 3 | 6 | 100.0% | 0.0003 | 1.67 | 0.00 |
 | attempt 4 | 2 | 0.0% | 0.0002 | 1.00 | 0.00 |
 
@@ -62,7 +62,7 @@ Completion rate went from 66.7% on the first attempts to 100.0% on the last: **i
 
 | Family | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| code_writing | 6 | 100.0% | 0.0005 | 2.00 | 0.00 |
+| code_writing | 6 | 100.0% | 0.0006 | 2.00 | 0.00 |
 | data_extraction | 8 | 37.5% | 0.0003 | 1.00 | 0.00 |
 | file_editing | 6 | 100.0% | 0.0003 | 2.00 | 0.00 |
 | multi_step | 6 | 100.0% | 0.0005 | 2.00 | 0.00 |
@@ -75,7 +75,7 @@ Completion rate went from 66.7% on the first attempts to 100.0% on the last: **i
 |---|---|---|---|
 | Runs | 20 | 20 | — |
 | Completion rate | 70.0% | 80.0% | +0.1000 |
-| Mean duration (s) | 0.0003 | 0.0004 | +0.0000 |
+| Mean duration (s) | 0.0004 | 0.0004 | +0.0000 |
 | Mean tool calls | 1.60 | 1.60 | +0.00 |
 | Mean retries | 0.00 | 0.00 | +0.00 |
 

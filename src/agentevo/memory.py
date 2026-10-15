@@ -471,12 +471,28 @@ class AgentMemory:
         return [lesson for lesson in self.lessons() if lesson.status == "deprecated"]
 
     def deprecate(self, lesson_id: str) -> Lesson:
-        """Force-retire a lesson by recording enough failures to cross the bar."""
+        """Force-retire a lesson by recording enough failures to cross the bar.
+
+        How many failures are needed is *computed* from the smoothing formula
+        rather than discovered by trial and error. A lesson with a strong
+        history needs many, so a fixed iteration cap would silently fail to
+        retire it; this loop instead steps straight to the required count and
+        raises if it somehow still cannot converge.
+        """
         lesson = self.get_lesson(lesson_id)
-        attempts = 0
-        while lesson.status != "deprecated" and attempts < _MAX_PRUNE_ATTEMPTS:
-            self.record_feedback(lesson_id, success=False)
-            attempts += 1
+        for _ in range(_MAX_PRUNE_PASSES):
+            if lesson.status == "deprecated":
+                return lesson
+            needed = _failures_needed_to_deprecate(lesson)
+            if needed <= 0:
+                break
+            for _ in range(needed):
+                self.record_feedback(lesson_id, success=False)
+        if lesson.status != "deprecated":  # pragma: no cover - defensive
+            raise UnknownLesson(
+                f"could not deprecate {lesson_id!r}: weight stayed at "
+                f"{lesson.weight:.4f} after {lesson.used_count} uses"
+            )
         return lesson
 
     def stats(self) -> dict:
@@ -495,8 +511,22 @@ class AgentMemory:
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
-_MAX_PRUNE_ATTEMPTS = 100
-"""Safety bound for :meth:`AgentMemory.deprecate` so it can never spin forever."""
+_MAX_PRUNE_PASSES = 4
+"""Outer iterations for :meth:`AgentMemory.deprecate`; each pass is analytic."""
+
+
+def _failures_needed_to_deprecate(lesson: Lesson) -> int:
+    """Extra failures required before ``lesson`` crosses the weight threshold.
+
+    Solving ``(success+1)/(used+2) < threshold`` for ``used`` gives the target
+    use count; the result is also floored at ``MIN_USES_FOR_PRUNE`` so a lesson
+    is never retired on too little evidence.
+    """
+    import math
+
+    target = math.floor((lesson.success_count + 1) / PRUNE_WEIGHT_THRESHOLD - 2 + 1e-9) + 1
+    target = max(target, MIN_USES_FOR_PRUNE, lesson.used_count)
+    return max(0, target - lesson.used_count)
 
 
 def _read_jsonl(path: Path) -> list[dict]:

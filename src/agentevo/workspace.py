@@ -98,13 +98,19 @@ class Workspace:
             return []
         out: list[str] = []
         for path in sorted(base.rglob("*")):
-            if path.is_file():
+            # Skip anything that resolves outside the workspace: a symlink
+            # planted inside the root must not even appear in a listing.
+            if path.is_file() and self._is_within(path.resolve()):
                 out.append(str(path.relative_to(self.root)))
         return sorted(out)
 
     def walk(self) -> Iterator[Path]:
         """Absolute paths of every file in this workspace."""
-        yield from sorted(p for p in self.root.rglob("*") if p.is_file())
+        yield from sorted(
+            p
+            for p in self.root.rglob("*")
+            if p.is_file() and self._is_within(p.resolve())
+        )
 
     # -- writes ------------------------------------------------------------
     def write(self, relpath: str, content: str, *, encoding: str = "utf-8") -> Path:
@@ -127,8 +133,21 @@ class Workspace:
         return target
 
     def append(self, relpath: str, content: str, *, encoding: str = "utf-8") -> Path:
+        # Mirrors write(): same size ceiling and the same post-mkdir re-check,
+        # so a symlink swap between resolve and open cannot redirect it.
+        payload_size = len(content.encode(encoding))
+        if payload_size > MAX_WRITE_BYTES:
+            raise ValueError(
+                f"agent {self.agent_id!r}: refusing to append "
+                f"{payload_size} bytes (limit {MAX_WRITE_BYTES})"
+            )
         target = self._resolve(relpath)
         target.parent.mkdir(parents=True, exist_ok=True)
+        if not self._is_within(target.resolve()):
+            self.escape_count += 1
+            raise WorkspaceEscape(
+                f"agent {self.agent_id!r}: {relpath!r} escapes after parent creation"
+            )
         with target.open("a", encoding=encoding) as handle:
             handle.write(content)
         return target

@@ -1,0 +1,173 @@
+"""Regression tests for defects found during an adversarial self-review.
+
+Each test names the defect it locks down, so a future change that reintroduces
+it fails here with a readable reason rather than silently.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+from agentevo import TASKS, build_scenario
+from agentevo.errors import TaskAlreadyDone
+from agentevo.memory import MIN_USES_FOR_PRUNE, AgentMemory
+from agentevo.metrics import Metrics
+from agentevo.orchestrator import Orchestrator
+from agentevo.team import Team
+from agentevo.workspace import MAX_WRITE_BYTES, Workspace
+from agentevo.scenario import SCENARIO_MARKER
+
+
+# ---------------------------------------------------------------------------
+# Defect 1: build_scenario wiped whatever directory it was pointed at.
+# ---------------------------------------------------------------------------
+def test_scenario_refuses_to_clean_a_foreign_directory(tmp_path: Path) -> None:
+    victim = tmp_path / "important-user-data"
+    victim.mkdir()
+    precious = victim / "irreplaceable.txt"
+    precious.write_text("do not delete me")
+
+    with pytest.raises(ValueError, match="refusing to clean"):
+        build_scenario(victim)
+
+    assert precious.exists(), "a directory without our marker must be untouched"
+    assert precious.read_text() == "do not delete me"
+
+
+def test_scenario_cleans_its_own_directory(tmp_path: Path) -> None:
+    base = tmp_path / "run"
+    build_scenario(base)
+    assert (base / SCENARIO_MARKER).exists()
+
+    stale = base / "leftover.txt"
+    stale.write_text("from a previous run")
+    build_scenario(base)  # marker present -> safe to rebuild
+    assert not stale.exists()
+    assert (base / SCENARIO_MARKER).exists()
+
+
+def test_scenario_refuses_a_file_as_the_target(tmp_path: Path) -> None:
+    target = tmp_path / "a-file"
+    target.write_text("x")
+    with pytest.raises(ValueError, match="not a directory"):
+        build_scenario(target)
+
+
+def test_scenario_clean_false_keeps_existing_content(tmp_path: Path) -> None:
+    base = tmp_path / "run"
+    base.mkdir()
+    keep = base / "notes.md"
+    keep.write_text("mine")
+    build_scenario(base, clean=False)
+    assert keep.read_text() == "mine"
+
+
+# ---------------------------------------------------------------------------
+# Defect 2: orchestrator raised StopIteration when it had no agents.
+# ---------------------------------------------------------------------------
+def test_orchestrator_without_agents_raises_a_clear_error(tmp_path: Path) -> None:
+    team = Team(tmp_path / "team.jsonl")
+    team.add_member("lead", role="lead")
+    orchestrator = Orchestrator(team, {}, metrics=Metrics())
+
+    with pytest.raises(ValueError, match="no agents"):
+        orchestrator.run_specs(TASKS[:1], run_label="x")
+
+
+def test_orchestrator_with_no_specs_is_a_no_op(tmp_path: Path) -> None:
+    team = Team(tmp_path / "team.jsonl")
+    team.add_member("lead", role="lead")
+    orchestrator = Orchestrator(team, {}, metrics=Metrics())
+    goal = orchestrator.run_specs([], run_label="x")
+    assert goal.steps == []
+    assert goal.completion_rate == 0.0
+
+
+# ---------------------------------------------------------------------------
+# Defect 3: a cancelled task could still be claimed.
+# ---------------------------------------------------------------------------
+def test_cancelled_task_cannot_be_claimed(tmp_path: Path) -> None:
+    team = Team(tmp_path / "team.jsonl")
+    team.add_member("a")
+    task = team.add_task("cancelled work")
+    team.cancel(task.task_id, expected_revision=0)
+
+    with pytest.raises(TaskAlreadyDone, match="cancelled"):
+        team.claim(task.task_id, "a", expected_revision=1)
+    assert team.get_task(task.task_id).status == "cancelled"
+
+
+# ---------------------------------------------------------------------------
+# Defect 4: append() skipped the size limit and the post-mkdir re-check.
+# ---------------------------------------------------------------------------
+def test_append_enforces_the_size_limit(tmp_path: Path) -> None:
+    ws = Workspace("a", tmp_path / "a")
+    with pytest.raises(ValueError):
+        ws.append("big.txt", "x" * (MAX_WRITE_BYTES + 1))
+    assert ws.list() == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlink semantics differ on Windows")
+def test_append_refuses_a_symlinked_parent(tmp_path: Path) -> None:
+    ws = Workspace("a", tmp_path / "a")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (ws.root / "link").symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(Exception):
+        ws.append("link/escaped.txt", "nope")
+    assert not (outside / "escaped.txt").exists()
+
+
+# ---------------------------------------------------------------------------
+# Defect 5: listing exposed files reachable only through an escaping symlink.
+# ---------------------------------------------------------------------------
+@pytest.mark.skipif(os.name == "nt", reason="symlink semantics differ on Windows")
+def test_listing_hides_escaping_symlinks(tmp_path: Path) -> None:
+    ws = Workspace("a", tmp_path / "a")
+    ws.write("real.txt", "mine")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("not yours")
+    (ws.root / "peek.txt").symlink_to(secret)
+
+    listing = ws.list()
+    assert "real.txt" in listing
+    assert "peek.txt" not in listing, "a link pointing outside must not be listed"
+    assert all(p.name != "peek.txt" for p in ws.walk())
+
+
+# ---------------------------------------------------------------------------
+# Defect 6: deprecate() silently gave up on a lesson with a strong history.
+# ---------------------------------------------------------------------------
+def test_deprecate_works_on_a_heavily_used_lesson(tmp_path: Path) -> None:
+    memory = AgentMemory("a", tmp_path / "a")
+    lesson = memory.add_lesson("looks great but fails in practice", task_family="f")
+    for _ in range(100):
+        memory.record_feedback(lesson.lesson_id, success=True)
+    assert lesson.status == "active"
+
+    memory.deprecate(lesson.lesson_id)
+    assert lesson.status == "deprecated", (
+        "a long successful history must still be retirable when the operator says so"
+    )
+    assert lesson.weight < 0.4
+
+
+def test_deprecate_respects_the_minimum_evidence_bar(tmp_path: Path) -> None:
+    memory = AgentMemory("a", tmp_path / "a")
+    lesson = memory.add_lesson("brand new", task_family="f")
+    memory.deprecate(lesson.lesson_id)
+    assert lesson.used_count >= MIN_USES_FOR_PRUNE
+    assert lesson.status == "deprecated"
+
+
+def test_deprecate_is_a_no_op_on_an_already_deprecated_lesson(tmp_path: Path) -> None:
+    memory = AgentMemory("a", tmp_path / "a")
+    lesson = memory.add_lesson("already retired", task_family="f")
+    memory.deprecate(lesson.lesson_id)
+    used_before = lesson.used_count
+    memory.deprecate(lesson.lesson_id)
+    assert lesson.used_count == used_before

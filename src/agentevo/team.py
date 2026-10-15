@@ -416,6 +416,10 @@ class Team:
         self._check_revision(task, expected_revision)
         if task.status == "done":
             raise TaskAlreadyDone(f"{task_id!r} is already done")
+        if task.status == "cancelled":
+            raise TaskAlreadyDone(
+                f"{task_id!r} was cancelled and cannot be claimed"
+            )
         if task.owner is not None and task.owner != member:
             raise TaskAlreadyClaimed(
                 f"{task_id!r} is owned by {task.owner!r}, not {member!r}"

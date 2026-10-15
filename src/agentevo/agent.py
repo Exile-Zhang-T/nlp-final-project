@@ -147,7 +147,7 @@ class Agent:
 
         try:
             for _ in range(self.max_steps):
-                action = self._ask(messages, invocations)
+                action = self._ask(messages)
                 if action is None:
                     retries += 1
                     if retries > self.max_retries:
@@ -250,7 +250,7 @@ class Agent:
             Message(role="user", content=f"Task family: {task_family}\n{description}"),
         ]
 
-    def _ask(self, messages: list[Message], invocations: list[ToolInvocation]) -> Action | None:
+    def _ask(self, messages: list[Message]) -> Action | None:
         """Call the model; return ``None`` when the reply cannot be parsed."""
         raw = self.llm.complete(messages)
         try:
