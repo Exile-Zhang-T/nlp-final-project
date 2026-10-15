@@ -2,7 +2,7 @@
 
 Backend: `mock` · sandbox: `guarded` · distilled every 1 sub-task(s)
 
-Generated: 2026-10-15T17:42:22.830275+00:00
+Generated: 2026-10-15T18:02:22.419527+00:00
 
 Every figure below is computed from the recorded run log; nothing is
 transcribed by hand.
@@ -13,7 +13,7 @@ transcribed by hand.
 |---|---|
 | Runs | 80 |
 | **Task Completion Rate** | **72.5%** (58/80) |
-| **Mean Execution Time** | **0.0042 s** |
+| **Mean Execution Time** | **0.0044 s** |
 | Mean tool calls | 2.20 |
 | Mean retries | 0.00 |
 | Mean score | 0.9040 |
@@ -22,8 +22,8 @@ Per run label:
 
 | Run label | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| memory-off | 40 | 65.0% | 0.0042 | 2.20 | 0.00 |
-| memory-on | 40 | 80.0% | 0.0043 | 2.20 | 0.00 |
+| memory-off | 40 | 65.0% | 0.0044 | 2.20 | 0.00 |
+| memory-on | 40 | 80.0% | 0.0044 | 2.20 | 0.00 |
 
 ## 2. Evolution curve
 
@@ -34,10 +34,10 @@ attempted. If memory helps, later attempts should complete more often.
 
 | Attempt | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| attempt 1 | 12 | 75.0% | 0.0043 | 2.17 | 0.00 |
-| attempt 2 | 12 | 75.0% | 0.0043 | 2.17 | 0.00 |
+| attempt 1 | 12 | 75.0% | 0.0044 | 2.17 | 0.00 |
+| attempt 2 | 12 | 75.0% | 0.0045 | 2.17 | 0.00 |
 | attempt 3 | 9 | 88.9% | 0.0037 | 2.11 | 0.00 |
-| attempt 4 | 5 | 0.0% | 0.0059 | 2.20 | 0.00 |
+| attempt 4 | 5 | 0.0% | 0.0063 | 2.20 | 0.00 |
 | attempt 5 | 2 | 0.0% | 0.0016 | 3.00 | 0.00 |
 
 Completion rate went from 75.0% on the first attempts to 0.0% on the last: **declined** (-0.7500).
@@ -46,10 +46,10 @@ Completion rate went from 75.0% on the first attempts to 0.0% on the last: **dec
 
 | Attempt | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| attempt 1 | 12 | 75.0% | 0.0043 | 2.17 | 0.00 |
-| attempt 2 | 12 | 75.0% | 0.0043 | 2.17 | 0.00 |
-| attempt 3 | 9 | 88.9% | 0.0036 | 2.11 | 0.00 |
-| attempt 4 | 5 | 80.0% | 0.0062 | 2.20 | 0.00 |
+| attempt 1 | 12 | 75.0% | 0.0045 | 2.17 | 0.00 |
+| attempt 2 | 12 | 75.0% | 0.0044 | 2.17 | 0.00 |
+| attempt 3 | 9 | 88.9% | 0.0037 | 2.11 | 0.00 |
+| attempt 4 | 5 | 80.0% | 0.0064 | 2.20 | 0.00 |
 | attempt 5 | 2 | 100.0% | 0.0015 | 3.00 | 0.00 |
 
 Completion rate went from 75.0% on the first attempts to 100.0% on the last: **improved** (+0.2500).
@@ -59,12 +59,12 @@ Completion rate went from 75.0% on the first attempts to 100.0% on the last: **i
 | Family | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
 | ambiguous_brief | 4 | 100.0% | 0.0010 | 2.00 | 0.00 |
-| code_execution | 4 | 100.0% | 0.0176 | 3.00 | 0.00 |
-| code_writing | 6 | 100.0% | 0.0009 | 2.00 | 0.00 |
+| code_execution | 4 | 100.0% | 0.0182 | 3.00 | 0.00 |
+| code_writing | 6 | 100.0% | 0.0008 | 2.00 | 0.00 |
 | data_extraction | 8 | 37.5% | 0.0005 | 1.00 | 0.00 |
-| exact_computation | 8 | 37.5% | 0.0253 | 3.00 | 0.00 |
+| exact_computation | 8 | 37.5% | 0.0260 | 3.00 | 0.00 |
 | file_editing | 6 | 100.0% | 0.0006 | 2.00 | 0.00 |
-| house_style | 10 | 80.0% | 0.0019 | 3.00 | 0.00 |
+| house_style | 10 | 80.0% | 0.0021 | 3.00 | 0.00 |
 | multi_step | 6 | 100.0% | 0.0008 | 2.00 | 0.00 |
 | note_taking | 8 | 0.0% | 0.0004 | 1.00 | 0.00 |
 | retrieval | 4 | 100.0% | 0.0010 | 2.00 | 0.00 |
@@ -83,7 +83,7 @@ No run exhausted its step budget, so no family's pass rate is being pinned by th
 |---|---|---|---|
 | Runs | 40 | 40 | — |
 | Completion rate | 65.0% | 80.0% | +0.1500 |
-| Mean duration (s) | 0.0042 | 0.0043 | +0.0000 |
+| Mean duration (s) | 0.0044 | 0.0044 | +0.0000 |
 | Mean tool calls | 2.20 | 2.20 | +0.00 |
 | Mean retries | 0.00 | 0.00 | +0.00 |
 | Runs where memory fired | 0 (0.0%) | 6 (15.0%) | — |
@@ -104,8 +104,8 @@ These tasks cannot be passed from the agent's own workspace or prompt; success r
 
 | Run label | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| memory-off | 2 | 0.0% | 0.0016 | 3.00 | 0.00 |
-| memory-on | 2 | 100.0% | 0.0016 | 3.00 | 0.00 |
+| memory-off | 2 | 0.0% | 0.0017 | 3.00 | 0.00 |
+| memory-on | 2 | 100.0% | 0.0015 | 3.00 | 0.00 |
 
 Probe outcomes per arm: `memory-off` 0/2, `memory-on` 2/2.
 

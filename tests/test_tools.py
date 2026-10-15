@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from agentevo.hitl import ScriptedChannel
 from agentevo.sandbox import SubprocessSandbox
 from agentevo.tools import (
     AskUserTool,
+    DuckDuckGoBackend,
     FixtureSearchBackend,
     GitTool,
     ListFilesTool,
@@ -417,3 +419,65 @@ def test_inventory_flags_match_policies() -> None:
     assert rows["web_search"]["needs_network"] is True
     assert rows["ask_user"]["needs_human"] is True
     assert rows["write_file"]["needs_network"] is False
+
+
+# ---------------------------------------------------------------------------
+# the real search backend
+#
+# Requirement 2.3 maps "internet search and retrieval" to a class that no test,
+# no harness path and no demo ever referenced: every recorded experiment used
+# the fixture backend. Parsing is now separable from the network call so the
+# real code path can be checked without one.
+# ---------------------------------------------------------------------------
+_DDG_PAGE = """
+<html><body>
+<table>
+  <tr><td><a class="result-link" href="https://example.com/rrf">Reciprocal
+      rank fusion &amp; you</a></td></tr>
+  <tr><td class="result-snippet">RRF <b>combines</b> ranked lists.</td></tr>
+  <tr><td><a class="result-link" href="https://example.org/second">Second hit</a></td></tr>
+  <tr><td class="result-snippet">Another snippet.</td></tr>
+  <tr><td><a class="result-link" href="https://example.net/third">Third</a></td></tr>
+  <tr><td class="result-snippet">Third snippet.</td></tr>
+</table>
+</body></html>
+"""
+
+
+def test_the_live_search_backend_parses_a_result_page() -> None:
+    hits = DuckDuckGoBackend().parse(_DDG_PAGE, limit=5)
+    assert [hit.url for hit in hits] == [
+        "https://example.com/rrf",
+        "https://example.org/second",
+        "https://example.net/third",
+    ]
+    assert hits[0].title == "Reciprocal\n      rank fusion & you", (
+        "titles are unescaped and stripped of tags; whitespace is left to the caller"
+    )
+    assert hits[0].snippet == "RRF combines ranked lists."
+    assert hits[1].snippet == "Another snippet."
+
+
+def test_the_live_search_backend_stops_at_the_limit() -> None:
+    assert len(DuckDuckGoBackend().parse(_DDG_PAGE, limit=2)) == 2
+
+
+def test_the_live_search_backend_survives_a_page_with_no_results() -> None:
+    assert DuckDuckGoBackend().parse("<html><body>nothing here</body></html>") == []
+
+
+def test_the_live_backend_and_the_fixture_are_interchangeable() -> None:
+    """Both must satisfy the one interface the tool depends on."""
+    for backend in (FixtureSearchBackend(), DuckDuckGoBackend()):
+        assert callable(getattr(backend, "search", None))
+
+
+@pytest.mark.skipif(
+    os.environ.get("AGENTEVO_LIVE_SEARCH") != "1",
+    reason="set AGENTEVO_LIVE_SEARCH=1 to make a real network request",
+)
+def test_the_live_search_backend_reaches_the_network() -> None:
+    """Opt-in only: the suite must stay offline and deterministic by default."""
+    hits = DuckDuckGoBackend().search("reciprocal rank fusion", limit=3)
+    assert hits, "a live search should return something"
+    assert all(hit.url.startswith("http") for hit in hits)

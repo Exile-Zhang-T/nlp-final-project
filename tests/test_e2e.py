@@ -15,7 +15,12 @@ import pytest
 from agentevo import TASKS, build_scenario, load_dev_set
 from agentevo.metrics import Metrics, RunRecord
 from agentevo.report import render_report
-from agentevo.tasks import REPEATED_FAMILIES, REPETITIONS, TaskSpec
+from agentevo.tasks import (
+    REPEATED_FAMILIES,
+    REPETITIONS,
+    TaskSpec,
+    load_task_specs,
+)
 from agentevo.workspace import Workspace
 
 
@@ -773,3 +778,56 @@ def test_the_handover_skips_unfinished_work_unless_asked(tmp_path: Path) -> None
 
     everything = scenario.collect_outputs(tmp_path / "everything", include_failed=True)
     assert everything.count >= 0  # nothing to copy, but nothing may crash either
+
+
+# ---------------------------------------------------------------------------
+# evaluating a task set that does not live in this repository
+#
+# The graded set is released late and is not ours to edit. Before this, running
+# it meant editing tasks.py -- which is also where the expected answers live.
+# ---------------------------------------------------------------------------
+def test_a_task_spec_round_trips_through_json(tmp_path: Path) -> None:
+    """Seeds must survive, or a task that reads a file becomes unpassable."""
+    spec = next(s for s in load_dev_set() if s.seed_files)
+    assert spec.seed_map(), "pick a spec that actually has seeds"
+
+    restored = TaskSpec.from_dict(spec.as_dict())
+    assert restored == spec
+    assert restored.seed_map() == spec.seed_map()
+
+
+def test_an_external_task_set_can_be_loaded_and_run(tmp_path: Path) -> None:
+    payload = [spec.as_dict() for spec in load_dev_set()[:3]]
+    path = tmp_path / "grading-set.json"
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    loaded = load_task_specs(path)
+    assert [spec.task_id for spec in loaded] == [
+        spec.task_id for spec in load_dev_set()[:3]
+    ]
+    assert loaded[0].seed_map() == load_dev_set()[0].seed_map()
+
+    # And it runs through the real harness path, not just the loader.
+    scenario = build_scenario(tmp_path / "run")
+    goal = scenario.run_specs(loaded, run_label="external", distill_every=0)
+    assert len(goal.steps) == 3
+    assert len(scenario.metrics.records()) == 3
+
+
+def test_a_jsonl_task_set_is_also_accepted(tmp_path: Path) -> None:
+    payload = [spec.as_dict() for spec in load_dev_set()[:2]]
+    path = tmp_path / "grading-set.jsonl"
+    path.write_text(
+        "\n".join(json.dumps(item, ensure_ascii=False) for item in payload) + "\n",
+        encoding="utf-8",
+    )
+    assert len(load_task_specs(path)) == 2
+
+
+def test_a_duplicate_task_id_in_an_external_set_is_refused(tmp_path: Path) -> None:
+    """Silently running one of two same-named tasks would corrupt the report."""
+    spec = load_dev_set()[0].as_dict()
+    path = tmp_path / "dupes.json"
+    path.write_text(json.dumps([spec, spec]), encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate task_id"):
+        load_task_specs(path)

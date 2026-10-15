@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from agentevo import Metrics, RuleLLM, build_scenario, load_dev_set  # noqa: E402
 from agentevo.mock import make_responder, make_search_backend  # noqa: E402
 from agentevo.report import write_report  # noqa: E402
+from agentevo.tasks import load_task_specs  # noqa: E402
 
 
 def _recover_memory_stats(work_dir: Path, *, run_label: str) -> dict:
@@ -99,6 +100,7 @@ def _run_once(
     room_in_prompt: bool = True,
     inbox_in_prompt: bool = True,
     dev_set: str = "core",
+    task_file: Path | None = None,
 ):
     scenario = build_scenario(
         work_dir,
@@ -120,7 +122,7 @@ def _run_once(
         # an agent from reaching out on its own, so it stays explicit here.
         allow_network=True,
     )
-    specs = load_dev_set(dev_set)
+    specs = load_task_specs(task_file) if task_file is not None else load_dev_set(dev_set)
     if families:
         wanted = set(families)
         specs = [spec for spec in specs if spec.family in wanted]
@@ -223,6 +225,17 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--tasks",
+        type=Path,
+        default=None,
+        help=(
+            "evaluate a task set from a JSON/JSONL file instead of the built-in "
+            "one. The graded set is released late and edited by somebody else, so "
+            "ingesting it as data beats editing tasks.py -- which is also where "
+            "the answers live."
+        ),
+    )
+    parser.add_argument(
         "--rerender",
         action="store_true",
         help=(
@@ -307,6 +320,7 @@ def main(argv: list[str] | None = None) -> int:
                 inbox_in_prompt=not args.no_inbox,
                 families=families,
                 dev_set=args.dev_set,
+                task_file=args.tasks,
             )
             on_scenario, on_goal = _run_once(
                 args.work_dir / f"memory-on{suffix}",
@@ -322,6 +336,7 @@ def main(argv: list[str] | None = None) -> int:
                 inbox_in_prompt=not args.no_inbox,
                 families=families,
                 dev_set=args.dev_set,
+                task_file=args.tasks,
             )
             report_metrics.extend(off_scenario.metrics.records())
             report_metrics.extend(on_scenario.metrics.records())
@@ -383,6 +398,7 @@ def main(argv: list[str] | None = None) -> int:
                 room_in_prompt=not args.no_room,
                 inbox_in_prompt=not args.no_inbox,
                 dev_set=args.dev_set,
+                task_file=args.tasks,
             )
             report_metrics.extend(scenario.metrics.records())
             memory_stats = scenario.memory_stats()

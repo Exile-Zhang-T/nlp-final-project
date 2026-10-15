@@ -62,8 +62,18 @@ def main() -> int:
     print(f"  shared room '{scenario.room.room_id}': "
           f"{', '.join(p.name for p in scenario.room.participants())}")
 
-    # Two tasks from one family, so the second can benefit from the first.
-    specs = [spec for spec in load_dev_set() if spec.family == "note_taking"][:3]
+    # One family, three attempts to learn from and one to benefit. The family
+    # matters: `data_extraction` has a single capable teammate, while
+    # `note_taking` is shared by two. Routing rotates shared families between
+    # their capable agents, and because each agent's exploration cycle is its
+    # own, a family split across two agents never accumulates three attempts in
+    # either one -- so the demo stopped demonstrating learning.
+    #
+    # That interaction is real and worth knowing about (rotation trades
+    # learning speed for balance), but a demo is supposed to show the mechanism
+    # working, not a second-order effect of it.
+    DEMO_FAMILY = "data_extraction"
+    specs = [spec for spec in load_dev_set() if spec.family == DEMO_FAMILY][:3]
 
     rule("2. Delegating and running the first goal")
     goal = scenario.run_specs(specs, run_label="demo", distill_every=1, goal="Write the notes")
@@ -128,7 +138,7 @@ def main() -> int:
             print(f"      [{lesson.status}] {lesson.lesson_id}: {lesson.statement}")
 
     rule("8. Same family again — the memory should now be used")
-    later = [spec for spec in load_dev_set() if spec.family == "note_taking"][3:]
+    later = [spec for spec in load_dev_set() if spec.family == DEMO_FAMILY][3:]
     goal2 = scenario.run_specs(later, run_label="demo", distill_every=1, goal="More notes")
     for step in goal2.steps:
         result = step.result

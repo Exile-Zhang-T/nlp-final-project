@@ -381,7 +381,18 @@ class DuckDuckGoBackend:
             follow_redirects=True,
         )
         response.raise_for_status()
-        page = response.text
+        return self.parse(response.text, limit=limit)
+
+    def parse(self, page: str, *, limit: int = 5) -> list[SearchHit]:
+        """Turn a result page into hits.
+
+        Split out from ``search`` so the parsing is testable without a network
+        call. Before this existed, the only real search backend in the project
+        was referenced by no test, no harness path and no demo -- requirement
+        2.3's "internet search" was mapped to a class nothing ever ran, and the
+        fixture backend used by every recorded experiment never touched this
+        code at all.
+        """
 
         snippets = [
             _clean_html(match.group("text")) for match in self._SNIPPET.finditer(page)

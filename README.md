@@ -50,7 +50,7 @@ python harness/diagnostics.py
 # 2. 跑一遍演示，看完整故事（离线、确定性）
 python demo/run_demo.py
 
-# 3. 跑测试套件（405 个用例）
+# 3. 跑测试套件（413 个用例）
 python -m pytest tests/ -p no:cacheprovider
 
 # 4. 跑完整开发集评测并生成报告
@@ -117,12 +117,13 @@ python harness/run_eval.py --backend deepseek --sandbox docker --ablation \
 ```
 src/agentevo/       核心库
   workspace.py        每 agent 独立工作区 + 路径守卫
-  sandbox.py          执行沙箱（子进程 / Docker 容器）
+  sandbox.py          执行沙箱（子进程 / seatbelt / Docker 容器）
   tools.py            工具注册表 + 11 个工具
   team.py             名册 / 持久邮箱 / 任务板
   room.py             群聊拓扑（共享转录）
   memory.py           三层记忆 + 检索 + 淘汰规则
   evolution.py        蒸馏与经验合并
+  handover.py         把各工作区的产出汇总成一个交付目录 + 清单
   agent.py            单 agent 执行循环
   orchestrator.py     Lead：拆解、委派、汇总
   hitl.py             人类通道 + 审批策略
@@ -131,10 +132,11 @@ src/agentevo/       核心库
   report.py           Markdown 报告生成
   mock.py             确定性的模型替身
   llm.py              LLM 接口（Scripted / Rule / DeepSeek）
-harness/            评测入口 + 能力诊断
+  tasks.py            任务集、判定标准、外部任务集读取
+harness/            评测入口 + 能力诊断 + 变异测试 + 校准 + scaling
 demo/               端到端演示
-tests/              测试套件（405 个用例）
-tasks/dev-set/      开发任务集（26 个任务 / 9 个族）
+tests/              测试套件（413 个用例）
+tasks/dev-set/      开发任务集（40 个核心任务 / 12 个族，另有 9 个"难度仪器"）
 docs/               技术报告、方案书、架构文档、审查说明书、评测报告
 ```
 

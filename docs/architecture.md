@@ -27,7 +27,7 @@ constraint 2.4.
 |---|---|---|
 | 2.1 Direct messaging | `team.py` durable mailbox, reachable from the loop via `post_message(target=<member>)`, drained at the start of each sub-task | ✅ (wired in this round; it was library-only before, and `target` was merely a label) |
 | 2.1 **Multi-agent + human group chat** | `room.py` — one ordered transcript every participant reads | ✅ |
-| 2.1 Autonomous delegation | `orchestrator.py` — Lead plans, matches capability tags, assigns owners, broadcasts to the room | ✅ |
+| 2.1 Autonomous delegation | `orchestrator.py` — the Lead plans, matches capability tags, prefers the teammate with the better record on that family, and broadcasts the assignment | ✅ **Lead-driven.** The task board is reachable only from the orchestrator: no tool exposes `claim`/`release`, so a teammate cannot pick up or hand off work itself. Agents can still talk to each other (room + mailbox); they cannot move tasks between themselves |
 | 2.1 Human-in-the-loop | `hitl.py` (channels + approval policy) + the `ask_user` tool; the `ambiguous_brief` task family cannot be passed without asking | ✅ |
 | 2.2 Per-agent memory | `memory.py` — three layers, per-agent directory | ✅ |
 | 2.2 Learning from success/failure | `evolution.py` + the feedback loop in `agent.py` | ✅ (mechanism proven; see the mock caveat below) |

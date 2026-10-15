@@ -192,10 +192,62 @@ class TaskSpec:
             "min_lines": self.min_lines,
             "min_bytes": self.min_bytes,
             "seed_files": [path for path, _ in self.seed_files],
+            # The paths alone are not enough to re-create a task: an external
+            # task set has to ship the seed *contents* too, or a spec that
+            # depends on reading a file becomes unpassable the moment it leaves
+            # this module.
+            "seed_contents": {path: content for path, content in self.seed_files},
             "assignee": self.assignee,
             "probe": self.probe,
             "notes": self.notes,
         }
+
+    @classmethod
+    def from_dict(cls, payload: dict) -> "TaskSpec":
+        """Rebuild a task from a serialised spec.
+
+        Exists so the harness can evaluate a task set that does not live in this
+        module. The assignment's real test set is released late and is not
+        supposed to be editable by the team being graded; before this, running
+        it meant editing `tasks.py` -- the same file that contains the answers.
+        """
+        contents = payload.get("seed_contents") or {}
+        listed = payload.get("seed_files") or ()
+        if contents:
+            seeds = tuple((path, contents.get(path, "")) for path in contents)
+        else:
+            # A spec with named seeds but no contents is usable only if the
+            # seeds are irrelevant to passing; keep the paths so verification
+            # still describes the task.
+            seeds = tuple((path, "") for path in listed)
+        return cls(
+            task_id=str(payload["task_id"]),
+            family=str(payload["family"]),
+            description=str(payload["description"]),
+            artifacts=tuple(payload.get("artifacts") or ()),
+            must_contain=tuple(payload.get("must_contain") or ()),
+            must_contain_in=tuple(
+                (path, tuple(needles))
+                for path, needles in (payload.get("must_contain_in") or {}).items()
+            ),
+            must_not_contain=tuple(payload.get("must_not_contain") or ()),
+            must_not_contain_in=tuple(
+                (path, tuple(needles))
+                for path, needles in (
+                    payload.get("must_not_contain_in") or {}
+                ).items()
+            ),
+            exact_lines_in=tuple(
+                (path, int(count))
+                for path, count in (payload.get("exact_lines_in") or {}).items()
+            ),
+            min_lines=int(payload.get("min_lines", 1)),
+            min_bytes=int(payload.get("min_bytes", 1)),
+            seed_files=seeds,
+            assignee=str(payload.get("assignee", "")),
+            probe=bool(payload.get("probe", False)),
+            notes=str(payload.get("notes", "")),
+        )
 
 
 def _task(
@@ -1112,6 +1164,43 @@ def load_dev_set(which: str = "core") -> list[TaskSpec]:
     if which == "all":
         return [*TASKS, *CALIBRATION_TASKS]
     raise ValueError(f"unknown dev set {which!r}; expected core, hard or all")
+
+
+def load_task_specs(path: str | Path) -> list[TaskSpec]:
+    """Read a task set from a file, so grading does not mean editing source.
+
+    Accepts JSON (a list of specs, or ``{"tasks": [...]}``) or JSONL. This is
+    what makes the closed evaluation set usable: it arrives as data, gets run
+    with ``--tasks``, and the team never has to touch ``tasks.py`` to evaluate
+    against it.
+    """
+    import json
+
+    source = Path(path)
+    text = source.read_text(encoding="utf-8")
+    payloads: list[dict]
+    # Try a single JSON document first, then fall back to one object per line.
+    # Sniffing on the first character is not enough: a JSONL file also starts
+    # with "{" and would be rejected as trailing data.
+    try:
+        loaded = json.loads(text)
+    except json.JSONDecodeError:
+        payloads = [json.loads(line) for line in text.splitlines() if line.strip()]
+    else:
+        if isinstance(loaded, dict) and "tasks" in loaded:
+            payloads = list(loaded["tasks"])
+        elif isinstance(loaded, dict):
+            payloads = [loaded]
+        else:
+            payloads = list(loaded)
+
+    specs = [TaskSpec.from_dict(payload) for payload in payloads]
+    seen: set[str] = set()
+    for spec in specs:
+        if spec.task_id in seen:
+            raise ValueError(f"duplicate task_id in {source}: {spec.task_id!r}")
+        seen.add(spec.task_id)
+    return specs
 
 
 def tasks_for_family(family: str) -> list[TaskSpec]:
