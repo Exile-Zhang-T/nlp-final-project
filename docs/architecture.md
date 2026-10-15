@@ -296,6 +296,6 @@ are exactly the class the suite is meant to catch:
 | Routing does not learn | Memory improves *how*, not *who* | Let `lessons` inform owner selection |
 | The prune threshold never fires on rare families | A family attempted fewer than five times can never retire bad advice | Make the minimum sample size adaptive per family |
 | Dev-set criteria are structural, not semantic | A well-formatted but wrong answer passes | Add an optional semantic check layer |
-| No mutation testing | The suite's own effectiveness is unmeasured | Add a mutation script over the highest-value behaviours |
+| Mutation testing is hand-written (12 mutations, all killed) | It covers behaviours I thought to attack, not the ones I did not | Attach an automatic generator (mutmut / cosmic-ray) and triage the equivalent mutants |
 | Independent review did not happen | Self-review has systematic blind spots | Re-run the reviewer agents when task delivery works; see `docs/审查说明书.md` §9 |
 | No dsh plugin integration yet | The system is standalone | Wrap `Evolver` / `AgentMemory` behind dsh tools |

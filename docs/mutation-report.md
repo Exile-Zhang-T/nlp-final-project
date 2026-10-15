@@ -1,0 +1,31 @@
+# Mutation report
+
+Each row is a deliberate defect injected into a private copy of the
+source tree. A row that is *killed* is a behaviour the suite defends;
+a row that *survives* is a behaviour nothing checks.
+
+- Mutations: 12
+- Killed: 12
+- Survived: 0
+- Unusable anchors: 0
+
+Mutation score: **100.0%**.
+
+| Mutation | Target | Result | What a survivor would mean |
+|---|---|---|---|
+| `workspace-escape-guard` | `src/agentevo/workspace.py` | ✅ killed | `..` and symlink escapes stop being rejected (requirement 2.2) |
+| `task-board-cas` | `src/agentevo/team.py` | ✅ killed | a stale revision silently overwrites a peer's update |
+| `lesson-weight-formula` | `src/agentevo/memory.py` | ✅ killed | the smoothing that keeps pruning sane is no longer the documented one |
+| `private-message-becomes-a-broadcast` | `src/agentevo/tools.py` | ✅ killed | POST_MESSAGE WITH A MEMBER NAME LEAKS TO EVERYONE (requirement 2.1) |
+| `mailbox-cap` | `src/agentevo/team.py` | ✅ killed | a runaway sender can fill a peer's mailbox without limit |
+| `sandbox-executable-allowlist` | `src/agentevo/sandbox.py` | ✅ killed | the subprocess backend runs any executable it is handed |
+| `approval-gate` | `src/agentevo/hitl.py` | ✅ killed | irreversible actions run without asking the human |
+| `step-budget-bound` | `src/agentevo/agent.py` | ✅ killed | the step budget stops bounding a run |
+| `tuning-top-k` | `src/agentevo/memory.py` | ✅ killed | retrieval offers fewer items than the documented default |
+| `tuning-prune-min-uses` | `src/agentevo/memory.py` | ✅ killed | bad advice is effectively never retired |
+| `tuning-retrieval-weight-floor` | `src/agentevo/memory.py` | ✅ killed | deprecated-by-weight lessons are still offered to the model |
+| `tuning-distillation-trigger` | `src/agentevo/evolution.py` | ✅ killed | distillation waits so long it never runs, so nothing is ever learned |
+
+## Survivors
+
+None. Every deliberate defect was caught by at least one test.

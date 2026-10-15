@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""Mutation testing: do the tests actually catch anything?
+
+A green suite proves the tests pass, not that they would fail if the code were
+wrong. Mutation testing answers that directly: introduce a small, deliberate
+defect, run the suite, and check that something goes red. A mutation that
+*survives* is a hole in the suite, and the hole is named.
+
+Usage::
+
+    python harness/mutate.py                 # every mutation
+    python harness/mutate.py -k weight       # only mutations matching a name
+    python harness/mutate.py --out docs/mutation-report.md
+
+The working tree is never touched. Each mutation is applied inside a throwaway
+copy of ``src/`` and ``tests/``, so the suite under test is the mutated one and
+the repository stays exactly as it was.
+"""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@dataclass(frozen=True)
+class Mutation:
+    """One deliberate defect, expressed as a text substitution."""
+
+    name: str
+    path: str
+    old: str
+    new: str
+    breaks: str
+
+
+# Each entry targets a piece of behaviour a reader would be surprised to find
+# untested. The `breaks` line is what a surviving mutation would mean.
+MUTATIONS: tuple[Mutation, ...] = (
+    Mutation(
+        name="workspace-escape-guard",
+        path="src/agentevo/workspace.py",
+        old="""        except ValueError:
+            return False
+        return True""",
+        new="""        except ValueError:
+            return True
+        return True""",
+        breaks="`..` and symlink escapes stop being rejected (requirement 2.2)",
+    ),
+    Mutation(
+        name="task-board-cas",
+        path="src/agentevo/team.py",
+        old="        if task.revision != expected_revision:",
+        new="        if False:",
+        breaks="a stale revision silently overwrites a peer's update",
+    ),
+    Mutation(
+        name="lesson-weight-formula",
+        path="src/agentevo/memory.py",
+        old="    return (success_count + 1) / (used_count + 2)",
+        new="    return (success_count + 1) / (used_count + 1)",
+        breaks="the smoothing that keeps pruning sane is no longer the documented one",
+    ),
+    Mutation(
+        name="private-message-becomes-a-broadcast",
+        path="src/agentevo/tools.py",
+        old='        if target in {"team", "room", "*"}:',
+        new="        if True:",
+        breaks="POST_MESSAGE WITH A MEMBER NAME LEAKS TO EVERYONE (requirement 2.1)",
+    ),
+    Mutation(
+        name="mailbox-cap",
+        path="src/agentevo/team.py",
+        old="        if len(unread) >= self.max_pending_per_member:",
+        new="        if False:",
+        breaks="a runaway sender can fill a peer's mailbox without limit",
+    ),
+    Mutation(
+        name="sandbox-executable-allowlist",
+        path="src/agentevo/sandbox.py",
+        old="        if self.executable_allowlist and program not in self.executable_allowlist:",
+        new="        if False:",
+        breaks="the subprocess backend runs any executable it is handed",
+    ),
+    Mutation(
+        name="approval-gate",
+        path="src/agentevo/hitl.py",
+        old="""        if action and action in self.critical_actions:
+            return True, f"{tool_name} {action} is irreversible or outward-facing\"""",
+        new="""        if False:
+            return True, f"{tool_name} {action} is irreversible or outward-facing\"""",
+        breaks="irreversible actions run without asking the human",
+    ),
+    Mutation(
+        name="step-budget-bound",
+        path="src/agentevo/agent.py",
+        old="            for _ in range(self.max_steps):",
+        new="            for _ in range(self.max_steps * 100):",
+        breaks="the step budget stops bounding a run",
+    ),
+    # The harder class: tuning constants that the documentation quotes. A
+    # survivor here means the report cites a number that nothing pins down.
+    Mutation(
+        name="tuning-top-k",
+        path="src/agentevo/memory.py",
+        old="DEFAULT_TOP_K = 3",
+        new="DEFAULT_TOP_K = 2",
+        breaks="retrieval offers fewer items than the documented default",
+    ),
+    Mutation(
+        name="tuning-prune-min-uses",
+        path="src/agentevo/memory.py",
+        old="MIN_USES_FOR_PRUNE = 5",
+        new="MIN_USES_FOR_PRUNE = 500",
+        breaks="bad advice is effectively never retired",
+    ),
+    Mutation(
+        name="tuning-retrieval-weight-floor",
+        path="src/agentevo/memory.py",
+        old="MIN_RETRIEVAL_WEIGHT = 0.4",
+        new="MIN_RETRIEVAL_WEIGHT = 0.0",
+        breaks="deprecated-by-weight lessons are still offered to the model",
+    ),
+    Mutation(
+        name="tuning-distillation-trigger",
+        path="src/agentevo/evolution.py",
+        old="def distill(self, task_family: str) -> DistillOutcome:",
+        new=(
+            "def distill(self, task_family: str) -> DistillOutcome:\n"
+            "        self.trigger_repeats = max(self.trigger_repeats, 999)"
+        ),
+        breaks="distillation waits so long it never runs, so nothing is ever learned",
+    ),
+)
+
+
+@dataclass
+class Outcome:
+    mutation: Mutation
+    status: str  # killed | survived | noop | error
+    detail: str = ""
+
+
+def _prepare(workdir: Path) -> None:
+    shutil.copytree(ROOT / "src", workdir / "src")
+    shutil.copytree(ROOT / "tests", workdir / "tests")
+    shutil.copy(ROOT / "pyproject.toml", workdir / "pyproject.toml")
+
+
+def run_mutation(mutation: Mutation, *, timeout: float, follow: bool) -> Outcome:
+    with tempfile.TemporaryDirectory(prefix="agentevo-mut-") as raw:
+        workdir = Path(raw)
+        _prepare(workdir)
+        target = workdir / mutation.path
+        text = target.read_text(encoding="utf-8")
+        if text.count(mutation.old) != 1:
+            return Outcome(
+                mutation,
+                "noop",
+                f"anchor appears {text.count(mutation.old)} times, expected exactly 1",
+            )
+        target.write_text(text.replace(mutation.old, mutation.new), encoding="utf-8")
+
+        command = [sys.executable, "-m", "pytest", "tests/", "-p", "no:cacheprovider"]
+        command += ["-x"] if follow else []
+        try:
+            proc = subprocess.run(
+                command,
+                cwd=workdir,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            return Outcome(mutation, "killed", f"timed out after {timeout:.0f}s")
+
+        if proc.returncode == 0:
+            return Outcome(mutation, "survived", "the whole suite still passed")
+        first = ""
+        for line in reversed(proc.stdout.splitlines()):
+            if line.startswith("FAILED") or line.startswith("ERROR"):
+                first = line.strip()
+                break
+        if not first:
+            for line in proc.stdout.splitlines():
+                if " failed" in line or "error" in line.lower():
+                    first = line.strip()
+        return Outcome(mutation, "killed", first or "suite failed")
+
+
+def render(outcomes: list[Outcome]) -> str:
+    killed = [o for o in outcomes if o.status == "killed"]
+    survived = [o for o in outcomes if o.status == "survived"]
+    broken = [o for o in outcomes if o.status in {"noop", "error"}]
+
+    lines = [
+        "# Mutation report",
+        "",
+        "Each row is a deliberate defect injected into a private copy of the",
+        "source tree. A row that is *killed* is a behaviour the suite defends;",
+        "a row that *survives* is a behaviour nothing checks.",
+        "",
+        f"- Mutations: {len(outcomes)}",
+        f"- Killed: {len(killed)}",
+        f"- Survived: {len(survived)}",
+        f"- Unusable anchors: {len(broken)}",
+        "",
+    ]
+    if len(outcomes):
+        score = len(killed) / len(outcomes)
+        lines += [f"Mutation score: **{score:.1%}**.", ""]
+
+    lines += [
+        "| Mutation | Target | Result | What a survivor would mean |",
+        "|---|---|---|---|",
+    ]
+    for outcome in outcomes:
+        verdict = {
+            "killed": "✅ killed",
+            "survived": "❌ **survived**",
+            "noop": "⚠️ anchor not found",
+            "error": "⚠️ error",
+        }[outcome.status]
+        lines.append(
+            f"| `{outcome.mutation.name}` | `{outcome.mutation.path}` | {verdict} | "
+            f"{outcome.mutation.breaks} |"
+        )
+    lines.append("")
+
+    if survived:
+        lines += [
+            "## Survivors — these are the holes",
+            "",
+        ]
+        for outcome in survived:
+            lines += [
+                f"**`{outcome.mutation.name}`** survived. {outcome.mutation.breaks}.",
+                "",
+                "```diff",
+                f"--- {outcome.mutation.path}",
+                *[f"- {line}" for line in outcome.mutation.old.splitlines()],
+                *[f"+ {line}" for line in outcome.mutation.new.splitlines()],
+                "```",
+                "",
+                "No test failed, so nothing in the suite depends on this"
+                " behaviour. Either add a test or record why it does not matter.",
+                "",
+            ]
+    else:
+        lines += [
+            "## Survivors",
+            "",
+            "None. Every deliberate defect was caught by at least one test.",
+            "",
+        ]
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("-k", "--filter", default="", help="substring filter on the name")
+    parser.add_argument("--timeout", type=float, default=600.0, help="seconds per mutation")
+    parser.add_argument(
+        "--no-fail-fast",
+        action="store_true",
+        help="run every test even after the first failure (slower, better detail)",
+    )
+    parser.add_argument("--out", type=Path, default=None, help="write a Markdown report")
+    args = parser.parse_args(argv)
+
+    selected = [m for m in MUTATIONS if args.filter in m.name]
+    if not selected:
+        print(f"no mutations match {args.filter!r}", file=sys.stderr)
+        return 2
+
+    outcomes: list[Outcome] = []
+    for mutation in selected:
+        print(f"mutating {mutation.name} ... ", end="", flush=True)
+        outcome = run_mutation(
+            mutation, timeout=args.timeout, follow=not args.no_fail_fast
+        )
+        outcomes.append(outcome)
+        print(outcome.status, flush=True)
+        if outcome.status == "survived":
+            print(f"    SURVIVED: {mutation.breaks}")
+
+    killed = sum(1 for o in outcomes if o.status == "killed")
+    print()
+    print(f"killed {killed}/{len(outcomes)} mutations")
+    survived = [o.mutation.name for o in outcomes if o.status == "survived"]
+    if survived:
+        print(f"survivors: {', '.join(survived)}")
+
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(render(outcomes), encoding="utf-8")
+        print(f"report written to {args.out}")
+    return 0 if killed == len(outcomes) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

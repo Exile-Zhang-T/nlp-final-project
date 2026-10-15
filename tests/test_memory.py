@@ -236,6 +236,51 @@ def test_retrieval_respects_k(tmp_path: Path) -> None:
     assert memory.retrieve("outline step", k=0) == []
 
 
+# ---------------------------------------------------------------------------
+# the documented tuning constants, pinned by behaviour rather than by name
+#
+# These three tests exist because mutation testing found the constants were
+# never actually checked. The tests above use the imported symbols, so they
+# verify the *mechanism* and keep passing when the number changes -- which
+# means the report could cite a default that nothing enforces. The literals
+# below are deliberate: if someone retunes a constant, this is where they are
+# told the documentation has to move with it.
+# ---------------------------------------------------------------------------
+def test_the_documented_retrieval_default_is_three(tmp_path: Path) -> None:
+    memory = AgentMemory("a", tmp_path / "a")
+    for index in range(5):
+        memory.add_lesson(f"outline step {index}", task_family="multi_step")
+    recalled = memory.retrieve("outline step", task_family="multi_step")
+    assert len(recalled) == 3, "the default top-k is documented as 3"
+
+
+def test_the_documented_prune_threshold_is_five_uses(tmp_path: Path) -> None:
+    memory = AgentMemory("a", tmp_path / "a")
+    lesson = memory.add_lesson("bad advice", task_family="writing")
+    for _ in range(4):
+        memory.record_feedback(lesson.lesson_id, success=False)
+    assert lesson.status == "active", "four attempts is not enough evidence"
+
+    memory.record_feedback(lesson.lesson_id, success=False)
+    assert lesson.status == "deprecated", (
+        "the fifth failed attempt is the documented retirement point"
+    )
+
+
+def test_lessons_under_the_retrieval_floor_are_not_offered(tmp_path: Path) -> None:
+    memory = AgentMemory("a", tmp_path / "a")
+    lesson = memory.add_lesson("outline step two", task_family="multi_step")
+    for _ in range(3):
+        memory.record_feedback(lesson.lesson_id, success=False)
+
+    assert lesson.weight < 0.4, "three straight failures should be under the floor"
+    assert lesson.status == "active", "still too few uses to retire outright"
+    assert memory.retrieve("outline step two", task_family="multi_step") == [], (
+        "a lesson under the retrieval floor must not be offered to the model, "
+        "even while it is still nominally active"
+    )
+
+
 def test_prompt_rendering_is_stable(tmp_path: Path) -> None:
     memory = AgentMemory("a", tmp_path / "a")
     memory.add_lesson("write the outline first", task_family="multi_step")
