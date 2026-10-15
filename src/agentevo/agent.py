@@ -103,6 +103,7 @@ class AgentResult:
     escape_attempts: int = 0
     human_questions: int = 0
     sandbox_backend: str = ""
+    backend: str = ""
     step_budget: int = 0
     unread_messages: int = 0
     artifact_samples: dict[str, str] = field(default_factory=dict)
@@ -303,6 +304,7 @@ class Agent:
             escape_attempts=self.workspace.escape_count,
             human_questions=questions_asked,
             sandbox_backend=getattr(self.sandbox, "name", "unknown"),
+            backend=getattr(self.llm, "name", "unknown"),
             step_budget=self.max_steps,
             unread_messages=len(inbox),
         )

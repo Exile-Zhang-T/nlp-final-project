@@ -51,6 +51,19 @@ class RunRecord:
     #: budget instead of whatever was being toggled -- which is exactly how the
     #: round-4 ablation produced a spurious -22.5 point result.
     max_steps: int = 0
+    #: True when this run's outcome is the experiment's signal rather than
+    #: baseline. Reported separately so a diluted family average cannot stand
+    #: in for the effect being measured.
+    probe: bool = False
+    #: Which model produced this run, as the LLM object names itself (for
+    #: example ``mock:engineer`` or ``deepseek:deepseek-flash``).
+    #:
+    #: Without it a log is not self-describing: pooling the mock ablation with
+    #: the real-model ones produces a per-task pass rate that is an artefact of
+    #: two different policies, and nothing in the record says so. That is how a
+    #: first version of harness/calibrate.py reported 19 tasks as having
+    #: "headroom" when most of them had never failed a real model.
+    backend: str = ""
     #: Private messages this run read from its inbox. Evidence that the direct
     #: channel of requirement 2.1 is actually carrying traffic.
     unread_messages: int = 0
@@ -87,6 +100,8 @@ class RunRecord:
             "retrieved_lessons": self.retrieved_lessons,
             "retrieved_skills": self.retrieved_skills,
             "max_steps": self.max_steps,
+            "probe": self.probe,
+            "backend": self.backend,
             "unread_messages": self.unread_messages,
             "run_label": self.run_label,
             "episode_id": self.episode_id,
@@ -265,6 +280,22 @@ class Metrics:
 
     def failures(self) -> list[RunRecord]:
         return [record for record in self._records if not record.succeeded]
+
+    def probes(self) -> list[RunRecord]:
+        """Runs on probe tasks: the subset the experiment is actually about."""
+        return [record for record in self._records if record.probe]
+
+    def by_probe(self) -> dict[str, Aggregate]:
+        """Probe-only completion, per run label.
+
+        Reported next to the overall figure rather than instead of it. The
+        overall rate answers "does the system work"; this answers "did the
+        thing under test move".
+        """
+        groups: dict[str, list[RunRecord]] = {}
+        for record in self.probes():
+            groups.setdefault(record.run_label, []).append(record)
+        return {name: self._aggregate(name, rows) for name, rows in sorted(groups.items())}
 
     def to_dicts(self) -> list[dict]:
         return [record.as_dict() for record in self._records]

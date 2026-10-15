@@ -7,6 +7,7 @@ the direction of the effect rather than exact numbers.
 from __future__ import annotations
 
 import json
+import tempfile
 from pathlib import Path
 
 from agentevo import TASKS, build_scenario, load_dev_set
@@ -490,3 +491,98 @@ def test_report_clears_the_budget_when_no_family_is_saturated() -> None:
     text = render_report(metrics=metrics)
     assert "No run exhausted its step budget" in text
     assert "Budget warning" not in text
+
+
+# ---------------------------------------------------------------------------
+# probe tasks: the subset the hypothesis is about
+# ---------------------------------------------------------------------------
+def test_the_probes_are_the_tasks_that_need_cross_task_experience() -> None:
+    """A probe must be unreachable from the agent's own workspace.
+
+    ``team_convention``'s student tasks qualify: a different agent, an empty
+    workspace and no worked example, so the format can only arrive from shared
+    experience. The teacher tasks are fixtures and are not probes.
+    """
+    probes = [spec for spec in load_dev_set() if spec.probe]
+    assert probes, "the dev set needs at least one task with a signal to measure"
+    for spec in probes:
+        assert spec.family == "team_convention"
+        assert not spec.seed_files, "a probe must not ship its own answer"
+    students = {
+        spec.task_id
+        for spec in load_dev_set()
+        if spec.family == "team_convention" and not spec.seed_files
+    }
+    assert {spec.task_id for spec in probes} == students
+
+    # Every probe targets an agent that never saw the worked example.
+    teachers = {
+        spec.assignee
+        for spec in load_dev_set()
+        if spec.family == "team_convention" and spec.seed_files
+    }
+    assert teachers, "the family needs a teacher"
+    for spec in probes:
+        assert spec.assignee not in teachers
+
+
+def test_a_full_run_records_probe_flags() -> None:
+    scenario = build_scenario(tmp_path := Path(tempfile.mkdtemp()) / "run")
+    scenario.run_specs(load_dev_set(), run_label="memory-on", distill_every=1)
+    flagged = [r.task_id for r in scenario.metrics.records() if r.probe]
+    assert flagged, "the probe flag has to survive from the spec into the record"
+    assert set(flagged) == {
+        spec.task_id for spec in load_dev_set() if spec.probe
+    }
+
+
+def test_report_separates_probe_results_from_the_baseline() -> None:
+    metrics = Metrics()
+    for index in range(4):
+        is_probe = index < 2
+        for label, outcome in (("memory-off", "failure"), ("memory-on", "success")):
+            metrics.record(
+                RunRecord(
+                    task_id=f"t{index}",
+                    task_family="team_convention",
+                    agent_id="a",
+                    outcome=outcome,
+                    score=0.0 if outcome == "failure" else 1.0,
+                    duration_sec=1.0,
+                    num_tool_calls=3,
+                    num_retries=0,
+                    attempt_index=1,
+                    memory_enabled=label == "memory-on",
+                    run_label=label,
+                    probe=is_probe,
+                )
+            )
+    text = render_report(metrics=metrics)
+    assert "Probe tasks" in text
+    assert "`memory-off` 0/2" in text
+    assert "`memory-on` 2/2" in text
+    # The overall rate is still reported: the probe view supplements it.
+    assert "Task Completion Rate" in text
+
+
+def test_report_says_so_when_the_probes_did_not_move() -> None:
+    metrics = Metrics()
+    for label in ("memory-off", "memory-on"):
+        metrics.record(
+            RunRecord(
+                task_id="t0",
+                task_family="team_convention",
+                agent_id="a",
+                outcome="success",
+                score=1.0,
+                duration_sec=1.0,
+                num_tool_calls=3,
+                num_retries=0,
+                attempt_index=1,
+                memory_enabled=label == "memory-on",
+                run_label=label,
+                probe=True,
+            )
+        )
+    text = render_report(metrics=metrics)
+    assert "made no difference on the tasks it was supposed to affect" in text

@@ -2,7 +2,7 @@
 
 Backend: `deepseek` · sandbox: `guarded` · distilled every 1 sub-task(s)
 
-Generated: 2026-10-15T16:28:38.604518+00:00
+Generated: 2026-10-15T16:31:10.744154+00:00
 
 Every figure below is computed from the recorded run log; nothing is
 transcribed by hand.
@@ -86,6 +86,17 @@ not useful on this task set.
 
 > **Recall coverage warning.** Memory handed the agent something on only 4 of 10 memory-on runs (40.0%). On every other run the two arms were the *same condition*, so a gap in completion rate or in cost between them cannot be attributed to memory. Read the per-task rows in the raw JSONL before drawing a conclusion.
 
+## 4b. Probe tasks — the subset that carries the signal
+
+These tasks cannot be passed from the agent's own workspace or prompt; success requires cross-task experience. Everything else in the set is the baseline.
+
+| Run label | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
+|---|---|---|---|---|---|
+| memory-off | 4 | 0.0% | 19.0084 | 7.50 | 0.50 |
+| memory-on | 4 | 100.0% | 12.2455 | 6.25 | 0.25 |
+
+Probe outcomes per arm: `memory-off` 0/4, `memory-on` 4/4.
+
 ## 5. Failure modes
 
 4 of 20 runs did not succeed, grouped by cause:
@@ -98,9 +109,9 @@ not useful on this task set.
 
 | Agent | Episodes | Lessons (active) | Lessons (deprecated) | Skills | Families |
 |---|---|---|---|---|---|
-| engineer | 1 | 0 | 0 | 0 | team_convention |
-| researcher | 3 | 2 | 0 | 1 | team_convention |
-| writer | 1 | 0 | 0 | 0 | team_convention |
+| engineer | 2 | 0 | 0 | 0 | team_convention |
+| researcher | 6 | 4 | 0 | 2 | team_convention |
+| writer | 2 | 0 | 0 | 0 | team_convention |
 
 `deprecated` counts lessons that were tried at least the configured
 minimum number of times and still underperformed. They are kept on disk

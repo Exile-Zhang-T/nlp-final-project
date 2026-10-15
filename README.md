@@ -48,7 +48,7 @@ python harness/diagnostics.py
 # 2. 跑一遍演示，看完整故事（离线、确定性）
 python demo/run_demo.py
 
-# 3. 跑测试套件（352 个用例）
+# 3. 跑测试套件（361 个用例）
 python -m pytest tests/ -p no:cacheprovider
 
 # 4. 跑完整开发集评测并生成报告
@@ -62,6 +62,9 @@ python harness/run_eval.py --ablation --sandbox docker --out docs/report-docker.
 
 # 6b. 验证测试套件自身有没有用（约 40 秒）
 python harness/mutate.py --out docs/mutation-report.md
+
+# 6c. 看看哪些任务真的有区分度（只读日志，不花钱、不联网）
+python harness/calibrate.py --out docs/calibration.md
 
 # 7. 用真实 DeepSeek 模型跑一遍（需要 API key，约 15 分钟）
 export DEEPSEEK_API_KEY=...     # 从不写入仓库
@@ -81,6 +84,9 @@ python harness/run_eval.py --backend deepseek --sandbox docker --ablation \
 | **4** | 12 步，40 任务 | **100.0%** | **77.5%** | 记忆"变差 22.5 分"？→ 9 次失败里 8 次**记忆一条都没注入**；真正起作用的是**步数预算** |
 | **5** | **20 步**，40 任务 | **100.0%** | **100.0%** | 预算一提，"变差"消失。这套任务对强模型没有区分度 |
 | **6** | 20 步 + 容器沙箱 + 群聊不注入 | 60.0% | **90.0%** | 两个"学生"任务 **0/4 → 4/4**，这才是干净的可归因结果 |
+| **7** | 20 步 + **默认沙箱** + 群聊不注入 | 60.0% | **100.0%** | 换成新默认后端重跑，结论一致；探针上 **0/4 → 4/4** |
+
+**还有一个必须一起看的数字**：把 290 次真实模型运行按任务统计（`python harness/calibrate.py`），**40 个任务里 36 个每次都通过，只有 4 个有区分度**。整份开发集对"有工具的强模型"只有 3 个任务真正在测东西。完整表在 `docs/calibration.md`——这既是下一步最该做的事，也说明该改哪几个。
 
 每一轮都在报告里留了原始日志（`docs/report-real*.md` / `.runs.jsonl`），包括那次看起来"记忆有害"的第四轮（`docs/report-real-budget12.*`）——**没有删，也没有改**。
 
@@ -112,7 +118,7 @@ src/agentevo/       核心库
   llm.py              LLM 接口（Scripted / Rule / DeepSeek）
 harness/            评测入口 + 能力诊断
 demo/               端到端演示
-tests/              测试套件（352 个用例）
+tests/              测试套件（361 个用例）
 tasks/dev-set/      开发任务集（26 个任务 / 9 个族）
 docs/               技术报告、方案书、架构文档、审查说明书、评测报告
 ```

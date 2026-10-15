@@ -228,6 +228,18 @@ def main(argv: list[str] | None = None) -> int:
         report_metrics = Metrics.from_jsonl(raw)
         if not len(report_metrics):
             raise SystemExit(f"nothing to render: {raw} is missing or empty")
+        # Logs written before `probe` existed carry no such field. The flag is a
+        # property of the task definition, not of the run, so it can be lifted
+        # from the current dev set without touching any recorded outcome.
+        probes = {spec.task_id: spec.probe for spec in load_dev_set()}
+        for record in report_metrics.records():
+            if record.task_id in probes:
+                record.probe = probes[record.task_id]
+            # Same reasoning for the model: logs written before the field
+            # existed are annotated from the flag this command was given, which
+            # is why --backend has to be passed truthfully to --rerender.
+            if not record.backend:
+                record.backend = args.backend
         labels = sorted({record.run_label for record in report_metrics.records()})
         ablation = (
             report_metrics.compare_labels("memory-off", "memory-on")

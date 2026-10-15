@@ -65,6 +65,16 @@ class TaskSpec:
     #: *different* agents -- which is how the cross-agent learning family
     #: arranges for one teammate to teach another.
     assignee: str = ""
+    #: True when this task's outcome is the experiment's actual signal.
+    #:
+    #: A probe is a task whose success requires information the agent cannot get
+    #: from its own workspace or its prompt -- only from cross-task experience.
+    #: Everything else in the set exists to be the baseline, and on a capable
+    #: model it passes every time. Pooling the two makes the signal invisible:
+    #: the team_convention family reads as "60% vs 100%" only because three of
+    #: its five tasks are fixtures. Over the probe subset it reads as 0/4 vs
+    #: 4/4. Reporting both is what keeps the aggregate honest.
+    probe: bool = False
     notes: str = ""
 
     def seed_map(self) -> dict[str, str]:
@@ -134,6 +144,7 @@ class TaskSpec:
             "min_bytes": self.min_bytes,
             "seed_files": [path for path, _ in self.seed_files],
             "assignee": self.assignee,
+            "probe": self.probe,
             "notes": self.notes,
         }
 
@@ -553,6 +564,11 @@ def _build_dev_set() -> list[TaskSpec]:
                 min_lines=len(team_keys),
                 seed_files=seeds,
                 assignee=owner,
+                # The student tasks are the probes: empty workspace, no worked
+                # example, a different agent from the one that saw the format.
+                # The teacher tasks are fixtures that a capable model passes
+                # regardless, so counting them dilutes the signal.
+                probe=not seeded,
                 notes=f"Handled by {owner}; the format can only arrive via shared memory",
             )
         )

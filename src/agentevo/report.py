@@ -44,6 +44,7 @@ def render_report(
     lines += _section_families(metrics)
     if ablation:
         lines += _section_ablation(ablation)
+    lines += _section_probes(metrics)
     lines += _section_failures(metrics)
     if memory_stats:
         lines += _section_memory(memory_stats)
@@ -279,6 +280,55 @@ def _section_ablation(ablation: dict) -> list[str]:
             f"in the raw JSONL before drawing a conclusion.",
             "",
         ]
+    return lines
+
+
+def _section_probes(metrics: Metrics) -> list[str]:
+    """Completion on the subset the hypothesis is actually about.
+
+    A dev set is mostly fixtures: tasks a capable model passes every time,
+    whatever is being toggled. Averaging the signal in with them hides it --
+    ``team_convention`` looks like 60% vs 100% only because three of its five
+    tasks are worked examples. The probe subset is the honest denominator, and
+    it is printed alongside the overall figure rather than replacing it.
+    """
+    probes = metrics.probes()
+    if not probes:
+        return []
+
+    lines = [
+        "## 4b. Probe tasks — the subset that carries the signal",
+        "",
+        "These tasks cannot be passed from the agent's own workspace or prompt;"
+        " success requires cross-task experience. Everything else in the set is"
+        " the baseline.",
+        "",
+        _aggregate_table(metrics.by_probe().values(), first_column="Run label"),
+        "",
+    ]
+
+    labels = sorted({record.run_label for record in probes})
+    if len(labels) > 1:
+        per_label: dict[str, tuple[int, int]] = {}
+        for label in labels:
+            rows = [r for r in probes if r.run_label == label]
+            per_label[label] = (
+                sum(1 for r in rows if r.succeeded),
+                len(rows),
+            )
+        cells = ", ".join(
+            f"`{label}` {passed}/{total}" for label, (passed, total) in per_label.items()
+        )
+        spread = {passed for passed, _ in per_label.values()}
+        if len(spread) == 1:
+            lines += [
+                f"Probe outcomes are identical across arms ({cells}), so the"
+                " toggled variable made no difference on the tasks it was"
+                " supposed to affect.",
+                "",
+            ]
+        else:
+            lines += [f"Probe outcomes per arm: {cells}.", ""]
     return lines
 
 

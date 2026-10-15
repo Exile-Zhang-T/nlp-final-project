@@ -2,7 +2,7 @@
 
 Backend: `deepseek` · sandbox: `subprocess` · distilled every 1 sub-task(s)
 
-Generated: 2026-10-15T16:07:10.332033+00:00
+Generated: 2026-10-15T16:31:10.996120+00:00
 
 Every figure below is computed from the recorded run log; nothing is
 transcribed by hand.
@@ -89,6 +89,17 @@ reporting rather than hiding: it would mean the retrieved experience was
 not useful on this task set.
 
 > **Recall coverage warning.** Memory handed the agent something on only 6 of 15 memory-on runs (40.0%). On every other run the two arms were the *same condition*, so a gap in completion rate or in cost between them cannot be attributed to memory. Read the per-task rows in the raw JSONL before drawing a conclusion.
+
+## 4b. Probe tasks — the subset that carries the signal
+
+These tasks cannot be passed from the agent's own workspace or prompt; success requires cross-task experience. Everything else in the set is the baseline.
+
+| Run label | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
+|---|---|---|---|---|---|
+| memory-off | 6 | 16.7% | 20.6961 | 7.50 | 0.50 |
+| memory-on | 6 | 100.0% | 11.1801 | 5.33 | 0.00 |
+
+Probe outcomes per arm: `memory-off` 1/6, `memory-on` 6/6.
 
 ## 5. Failure modes
 

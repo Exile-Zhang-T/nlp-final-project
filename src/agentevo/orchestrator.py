@@ -388,6 +388,8 @@ class Orchestrator:
                             1 for item in result.recalled if item.kind == "skill"
                         ),
                         max_steps=result.step_budget,
+                        probe=spec.probe,
+                        backend=result.backend,
                         unread_messages=result.unread_messages,
                     )
                 )
