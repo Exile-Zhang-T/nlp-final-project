@@ -76,6 +76,7 @@ class Episode:
     retrieved_skills: list[str] = field(default_factory=list)
     num_tool_calls: int = 0
     num_retries: int = 0
+    human_questions: int = 0
     tool_calls: list[dict] = field(default_factory=list)
     artifacts: list[str] = field(default_factory=list)
     error: str | None = None
@@ -99,6 +100,7 @@ class Episode:
             "retrieved_skills": list(self.retrieved_skills),
             "num_tool_calls": self.num_tool_calls,
             "num_retries": self.num_retries,
+            "human_questions": self.human_questions,
             "tool_calls": list(self.tool_calls),
             "artifacts": list(self.artifacts),
             "error": self.error,

@@ -15,13 +15,17 @@ from typing import Callable, Iterable
 
 from .agent import Agent
 from .evolution import Evolver
+from .hitl import HumanChannel, RecordingChannel, UnavailableChannel
 from .llm import LLM, RuleLLM
 from .memory import AgentMemory
 from .metrics import Metrics
 from .mock import make_responder
 from .orchestrator import LEAD_NAME, Orchestrator
+from .room import Room
+from .sandbox import Sandbox, choose_sandbox
 from .tasks import TaskSpec
 from .team import Team
+from .tools import SearchBackend, ToolRegistry, default_tools
 from .workspace import WorkspaceRegistry
 
 SCENARIO_MARKER = ".agentevo-scenario"
@@ -100,6 +104,10 @@ class Scenario:
     metrics: Metrics
     orchestrator: Orchestrator
     evolver: Evolver
+    tools: ToolRegistry
+    sandbox: Sandbox
+    room: Room
+    human: HumanChannel
     use_memory: bool = True
     teammates: tuple[tuple[str, tuple[str, ...]], ...] = DEFAULT_TEAMMATES
     _created_at: float = field(default=0.0, repr=False)
@@ -123,6 +131,9 @@ class Scenario:
     def memory_stats(self) -> dict:
         return {name: memory.stats() for name, memory in self.memories.items()}
 
+    def room_stats(self) -> dict:
+        return self.room.stats()
+
 
 def build_scenario(
     base_dir: str | os.PathLike[str],
@@ -133,11 +144,25 @@ def build_scenario(
     evolver_llm: LLM | None = None,
     max_steps: int = 12,
     clean: bool = True,
+    sandbox: str | Sandbox = "subprocess",
+    human: HumanChannel | None = None,
+    search: SearchBackend | None = None,
+    allow_network: bool = False,
+    allow_git_push: bool = False,
+    repo_root: Path | None = None,
+    with_execution_tools: bool = True,
+    with_web_tools: bool = False,
+    record_human_log: bool = False,
 ) -> Scenario:
     """Create a ready-to-run system.
 
     ``use_memory=False`` is the ablation configuration: agents still record
     episodes (so nothing else changes) but never retrieve from them.
+
+    The sandbox defaults to ``"subprocess"`` because it starts instantly and is
+    what the evaluation harness needs for many runs. Pass ``"docker"`` for a
+    real isolation boundary, or ``"auto"`` to take the container when one is
+    available.
     """
     base = Path(base_dir).expanduser().resolve()
     if clean:
@@ -159,8 +184,30 @@ def build_scenario(
     agents: dict[str, Agent] = {}
     memories: dict[str, AgentMemory] = {}
 
+    # A shared room so several agents and the human see one conversation, which
+    # requirement 2.1 asks for alongside the addressed mailbox in Team.
+    room = Room("main", log_path=base / "room" / "room_log.jsonl")
+    room.join("human", kind="human", role="operator")
+    room.join(LEAD_NAME, role="lead")
+
+    resolved_sandbox = (
+        sandbox if not isinstance(sandbox, str) else choose_sandbox(sandbox)
+    )
+    tools = default_tools(
+        with_execution=with_execution_tools, with_web=with_web_tools
+    )
+
+    channel: HumanChannel
+    if human is not None:
+        channel = human
+    else:
+        channel = UnavailableChannel()
+    if record_human_log:
+        channel = RecordingChannel(channel, log_path=base / "human" / "exchanges.jsonl")
+
     for name, skills in teammate_specs:
         team.add_member(name, role="teammate", skills=skills)
+        room.join(name, role="teammate")
         workspace = registry.for_agent(name)
         memory = AgentMemory(name, base / "memory" / name)
         memories[name] = memory
@@ -170,6 +217,14 @@ def build_scenario(
             factory(name),
             workspace,
             memory=memory,
+            tools=tools,
+            sandbox=resolved_sandbox,
+            human=channel,
+            room=room,
+            allow_network=allow_network,
+            allow_git_push=allow_git_push,
+            repo_root=repo_root,
+            search=search,
             max_steps=max_steps,
         )
 
@@ -187,6 +242,7 @@ def build_scenario(
         lead_llm=None,
         evolver=evolver,
         metrics=metrics,
+        room=room,
     )
 
     return Scenario(
@@ -198,6 +254,10 @@ def build_scenario(
         metrics=metrics,
         orchestrator=orchestrator,
         evolver=evolver,
+        tools=tools,
+        sandbox=resolved_sandbox,
+        room=room,
+        human=channel,
         use_memory=use_memory,
         teammates=teammate_specs,
     )

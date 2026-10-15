@@ -30,6 +30,7 @@ from .evolution import Evolver
 from .llm import LLM, Message
 from .memory import AgentMemory
 from .metrics import Metrics, RunRecord
+from .room import Room
 from .tasks import TaskSpec
 from .team import Team
 
@@ -121,6 +122,7 @@ class Orchestrator:
         lead_llm: LLM | None = None,
         evolver: Evolver | None = None,
         metrics: Metrics | None = None,
+        room: Room | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.team = team
@@ -128,7 +130,23 @@ class Orchestrator:
         self.lead_llm = lead_llm
         self.evolver = evolver
         self.metrics = metrics
+        self.room = room
         self._clock = clock
+
+    def _say(self, sender: str, content: str, *, kind: str = "chat") -> None:
+        """Post to the shared room, if one is attached.
+
+        The group chat is where the human can see what the team is doing while
+        it happens. Delegation and completion are exactly the moments that
+        matter, so they are broadcast rather than left implicit in the log.
+        """
+        if self.room is None:
+            return
+        try:
+            self.room.post(sender, content, kind=kind)  # type: ignore[arg-type]
+        except Exception:
+            # A room failure must never abort the work it is describing.
+            pass
 
     # -- planning ----------------------------------------------------------
     def plan(self, goal: str, *, max_steps: int = 5) -> list[PlanStep]:
@@ -217,6 +235,7 @@ class Orchestrator:
 
         steps: list[PlanStep] = []
         previous_task_id: str | None = None
+        self._say(LEAD_NAME, f"goal received: {goal}", kind="system")
         for spec in specs:
             step = PlanStep(
                 title=spec.task_id,
@@ -240,6 +259,11 @@ class Orchestrator:
             step.owner = self._pick_owner(step)
             previous_task_id = board_task.task_id
             steps.append(step)
+            self._say(
+                LEAD_NAME,
+                f"delegating {spec.task_id} ({spec.family}) to {step.owner}",
+                kind="task",
+            )
 
         results: list[StepResult] = []
         attempts: dict[str, int] = {}
@@ -306,9 +330,20 @@ class Orchestrator:
                 self.team.complete(
                     step.task_id, agent.name, expected_revision=board_task.revision
                 )
+                self._say(
+                    agent.name,
+                    f"{spec.task_id} done in {result.duration_sec:.2f}s, "
+                    f"{result.num_tool_calls} tool call(s)",
+                    kind="task",
+                )
             else:
                 self.team.release(
                     step.task_id, agent.name, expected_revision=board_task.revision
+                )
+                self._say(
+                    agent.name,
+                    f"{spec.task_id} not completed: {result.error or 'unknown reason'}",
+                    kind="task",
                 )
             self.team.set_status(agent.name, "idle")
 
@@ -321,9 +356,10 @@ class Orchestrator:
                         outcome=result.outcome,
                         score=result.score,
                         duration_sec=result.duration_sec,
-                        num_tool_calls=result.num_tool_calls,
-                        num_retries=result.num_retries,
-                        attempt_index=attempts[spec.family],
+                            num_tool_calls=result.num_tool_calls,
+                            num_retries=result.num_retries,
+                            human_questions=result.human_questions,
+                            attempt_index=attempts[spec.family],
                         memory_enabled=use_memory,
                         run_label=run_label,
                         error=result.error,

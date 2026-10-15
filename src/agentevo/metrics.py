@@ -37,6 +37,7 @@ class RunRecord:
     attempt_index: int
     memory_enabled: bool
     run_label: str
+    human_questions: int = 0
     episode_id: str = ""
     error: str | None = None
     recorded_at: str = field(
@@ -57,6 +58,7 @@ class RunRecord:
             "duration_sec": round(self.duration_sec, 6),
             "num_tool_calls": self.num_tool_calls,
             "num_retries": self.num_retries,
+            "human_questions": self.human_questions,
             "attempt_index": self.attempt_index,
             "memory_enabled": self.memory_enabled,
             "run_label": self.run_label,
@@ -78,6 +80,7 @@ class Aggregate:
     mean_tool_calls: float
     mean_retries: float
     mean_score: float
+    human_questions: int = 0
 
     def as_dict(self) -> dict:
         return {
@@ -89,6 +92,7 @@ class Aggregate:
             "mean_tool_calls": round(self.mean_tool_calls, 4),
             "mean_retries": round(self.mean_retries, 4),
             "mean_score": round(self.mean_score, 4),
+            "human_questions": self.human_questions,
         }
 
 
@@ -121,7 +125,7 @@ class Metrics:
     @staticmethod
     def _aggregate(label: str, records: list[RunRecord]) -> Aggregate:
         if not records:
-            return Aggregate(label, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            return Aggregate(label, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0)
         successes = sum(1 for r in records if r.succeeded)
         return Aggregate(
             label=label,
@@ -132,6 +136,7 @@ class Metrics:
             mean_tool_calls=statistics.fmean(r.num_tool_calls for r in records),
             mean_retries=statistics.fmean(r.num_retries for r in records),
             mean_score=statistics.fmean(r.score for r in records),
+            human_questions=sum(r.human_questions for r in records),
         )
 
     def overall(self, *, label: str = "all") -> Aggregate:

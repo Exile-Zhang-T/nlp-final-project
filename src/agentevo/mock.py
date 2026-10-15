@@ -28,6 +28,7 @@ import json
 from typing import Callable
 
 from .llm import Message
+from .tools import FixtureSearchBackend, SearchHit
 
 EXPLORATION_CYCLE: tuple[int, ...] = (1, 2, 3)
 """Quality levels the agent tries, in order, for an under-practised family."""
@@ -70,16 +71,78 @@ def make_responder() -> Callable[[list[Message]], str]:
         step = _completed_steps(messages)
         plan = _plan(family, quality, messages)
         if step < len(plan):
-            return plan[step]
+            entry = plan[step]
+            # A step may be a ready-made reply or a thunk. Thunks matter for the
+            # families where a later action has to quote an earlier tool's real
+            # output -- for example writing a program's stdout to a file.
+            return entry(messages) if callable(entry) else entry
         return _final(f"Produced output for {family} at quality {quality}.")
 
     return responder
 
 
+def make_search_backend() -> FixtureSearchBackend:
+    """Canned search results covering the retrieval tasks in the dev set.
+
+    A fixture backend keeps the evaluation hermetic and reproducible: the
+    retrieval family then exercises the real code path (query -> backend ->
+    cited summary) without depending on a third-party site staying up. Swap in
+    :class:`~agentevo.tools.DuckDuckGoBackend` for live retrieval.
+    """
+    return FixtureSearchBackend(
+        results={
+            "reciprocal rank fusion": [
+                SearchHit(
+                    "Reciprocal Rank Fusion outperforms Condorcet",
+                    "https://plg.uwaterloo.ca/~gvcormac/cormacksigir09-rrf.pdf",
+                    "RRF combines rankings by summing 1/(k + rank) across systems.",
+                ),
+                SearchHit(
+                    "Hybrid search with RRF",
+                    "https://opensearch.org/docs/latest/search-plugins/hybrid-search/",
+                    "RRF needs no score calibration, only the ranks.",
+                ),
+                SearchHit(
+                    "Rank fusion in practice",
+                    "https://weaviate.io/blog/hybrid-search-fusion-algorithms",
+                    "A default k of 60 is common and rarely worth tuning.",
+                ),
+            ],
+            "cross-encoder": [
+                SearchHit(
+                    "Cross-encoders for reranking",
+                    "https://www.sbert.net/examples/applications/cross-encoder/README.html",
+                    "A cross-encoder scores a query and document jointly.",
+                ),
+                SearchHit(
+                    "Reranking trade-offs",
+                    "https://www.pinecone.io/learn/series/rag/rerankers/",
+                    "More accurate than bi-encoders, and far slower per pair.",
+                ),
+                SearchHit(
+                    "Two-stage retrieval",
+                    "https://arxiv.org/abs/1908.10594",
+                    "Retrieve cheaply, then rerank the top few hundred.",
+                ),
+            ],
+        },
+        default=[
+            SearchHit(
+                "No fixture for this query",
+                "https://example.org/placeholder",
+                "Add an entry to the fixture backend to cover this query.",
+            )
+        ],
+    )
+
+
 # ---------------------------------------------------------------------------
 # planning
 # ---------------------------------------------------------------------------
-def _plan(family: str, quality: int, messages: list[Message]) -> list[str]:
+PlanEntry = str | Callable[[list[Message]], str]
+
+
+def _plan(family: str, quality: int, messages: list[Message]) -> list[PlanEntry]:
     if family == "note_taking":
         return [_write("notes.md", _notes(quality))]
 
@@ -108,6 +171,36 @@ def _plan(family: str, quality: int, messages: list[Message]) -> list[str]:
         return [
             _write("outline.md", _outline(quality)),
             _write("report.md", _expanded_report(quality)),
+        ]
+
+    if family == "code_execution":
+        # Three ordered steps, and the third depends on the second having
+        # actually run: that is what makes this family evidence for 2.3.
+        return [
+            _write("solution.py", _solution(quality, messages)),
+            _tool("run_python", {"path": "solution.py"}),
+            lambda msgs: _write("output.txt", _program_output(quality, msgs)),
+        ]
+
+    if family == "retrieval":
+        return [
+            lambda msgs: _tool("web_search", {"query": _search_query(msgs)}),
+            lambda msgs: _write("findings.md", _retrieval_findings(quality, msgs)),
+        ]
+
+    if family == "ambiguous_brief":
+        # Ask first, then write the brief around whatever the human said. The
+        # audience line is the thing the acceptance criteria check, so the
+        # document cannot be produced correctly without the answer.
+        return [
+            _tool(
+                "ask_user",
+                {
+                    "question": "Who is the intended audience for this brief?",
+                    "options": ["an engineer", "a product manager"],
+                },
+            ),
+            lambda msgs: _write("brief.md", _brief(quality, msgs)),
         ]
 
     return [_write("output.md", _notes(quality))]
@@ -227,6 +320,145 @@ def _expanded_report(quality: int) -> str:
     if quality < MIN_PASSING_QUALITY:
         return "\n".join(sections[: max(quality, 1)]) + "\n"
     return "\n".join(sections) + "\n"
+
+
+def _solution(quality: int, messages: list[Message]) -> str:
+    """A program matched to the sub-task named in the description.
+
+    Below :data:`MIN_PASSING_QUALITY` the program is written but its `main`
+    prints the wrong thing, so the output file fails its per-artifact check --
+    which is the point: the criteria inspect the *result of execution*, not the
+    mere presence of a file.
+    """
+    description = _latest_task(messages) or ""
+    broken = quality < MIN_PASSING_QUALITY
+
+    if "wordcount" in description:
+        body = [
+            '"""Word counting demo."""',
+            "",
+            "def wordcount(text):",
+            '    """Return the number of whitespace-separated words."""',
+            "    return len(text.split())",
+            "",
+            "def main():",
+            "    print(-1 if BROKEN else wordcount('the cat sat on the mat'))",
+        ]
+    else:
+        body = [
+            '"""Fibonacci demo."""',
+            "",
+            "def fib(n):",
+            '    """Return the n-th Fibonacci number, counting from zero."""',
+            "    a, b = 0, 1",
+            "    for _ in range(n):",
+            "        a, b = b, a + b",
+            "    return a",
+            "",
+            "def main():",
+            "    print(-1 if BROKEN else fib(10))",
+        ]
+
+    body += ["", "", 'if __name__ == "__main__":', "    main()"]
+    source = "\n".join(body) + "\n"
+    return source.replace("BROKEN", "True" if broken else "False")
+
+
+def _program_output(quality: int, messages: list[Message]) -> str:
+    """Write what the program actually printed, or the failure it hit."""
+    raw = _last_tool_output(messages).strip()
+    lines = [line for line in raw.splitlines() if line.strip()]
+    # The run tools emit a status header first ("exit=0 in 0.01s"). A task that
+    # asks for the program's output means its *stdout*, so the header is dropped
+    # rather than copied into the artefact.
+    if lines and lines[0].startswith(("exit=", "[subprocess]", "[docker]")):
+        lines = lines[1:]
+    if not lines:
+        lines = ["(the command produced no output)"]
+    return "\n".join(lines) + "\n"
+
+
+def _brief(quality: int, messages: list[Message]) -> str:
+    """Write the brief around the human's answer, not around a guess."""
+    answer = _last_tool_output(messages).strip()
+    marker = "human answered:"
+    if marker in answer:
+        answer = answer.split(marker, 1)[1].strip()
+    answer = answer.splitlines()[0].strip() if answer else "unspecified"
+
+    body = [
+        "# Brief",
+        "",
+        f"audience: {answer}",
+        "",
+        "## Summary",
+        "The system retrieves passages, then reranks the top candidates.",
+        "",
+        "## Why it matters",
+        "A two-stage design keeps latency low while preserving relevance.",
+    ]
+    # Lower quality truncates the document below the four-line bar.
+    if quality < MIN_PASSING_QUALITY:
+        body = body[: max(quality, 1)]
+    return "\n".join(body) + "\n"
+
+
+def _search_query(messages: list[Message]) -> str:
+    description = _latest_task(messages) or ""
+    marker = "Search for '"
+    start = description.find(marker)
+    if start == -1:
+        return description.strip()[:80] or "nlp"
+    rest = description[start + len(marker) :]
+    end = rest.find("'")
+    return rest[:end] if end != -1 else rest.strip()[:80]
+
+
+def _retrieval_findings(quality: int, messages: list[Message]) -> str:
+    """Turn the web_search tool's numbered output into a citable summary.
+
+    The tool renders one block per hit: a numbered title line, an indented URL,
+    then an indented snippet. Parsing by that shape keeps each title paired with
+    its own URL -- a naive "collect all lines, then zip titles with URLs" gets
+    the pairing wrong as soon as a snippet is present.
+    """
+    raw = _last_tool_output(messages)
+    hits = _parse_search_blocks(raw)
+    bullets = [
+        f"- {title} -- source: {url}" if url else f"- {title}"
+        for title, url in hits
+    ]
+    if not bullets:
+        bullets = ["- (search returned nothing usable)"]
+
+    header = "# Findings\n"
+    body = bullets[: max(quality, 1)]
+    while len(body) < quality:
+        body.append("- (no further detail available)")
+    return header + "\n" + "\n".join(body) + "\n"
+
+
+def _parse_search_blocks(raw: str) -> list[tuple[str, str]]:
+    """Split the web_search rendering into ``(title, url)`` pairs."""
+    hits: list[tuple[str, str]] = []
+    title: str | None = None
+    url: str | None = None
+
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped[0].isdigit() and ". " in stripped[:5]:
+            if title is not None:
+                hits.append((title, url or ""))
+            title = stripped.split(". ", 1)[1]
+            url = None
+        elif title is not None and url is None and stripped.startswith("http"):
+            url = stripped
+
+    if title is not None:
+        hits.append((title, url or ""))
+    return hits
 
 
 # ---------------------------------------------------------------------------

@@ -20,11 +20,52 @@ from agentevo.tasks import REPEATED_FAMILIES, REPETITIONS, TaskSpec
 # ---------------------------------------------------------------------------
 def test_dev_set_shape() -> None:
     specs = load_dev_set()
-    assert len(specs) == 20
+    assert len(specs) == 26
     families = {spec.family for spec in specs}
-    assert {"note_taking", "data_extraction", "code_writing", "multi_step"} <= families
+    assert {
+        "note_taking",
+        "data_extraction",
+        "code_writing",
+        "multi_step",
+        "code_execution",
+        "retrieval",
+        "ambiguous_brief",
+    } <= families
     for family in REPEATED_FAMILIES:
         assert len([s for s in specs if s.family == family]) == REPETITIONS
+
+
+def test_execution_tasks_assert_on_real_output() -> None:
+    """The code-execution family must check a value only a run can produce."""
+    exec_tasks = [s for s in load_dev_set() if s.family == "code_execution"]
+    assert exec_tasks, "requirement 2.3 needs tasks that actually execute code"
+    for spec in exec_tasks:
+        per_file = spec.per_artifact_requirements()
+        assert per_file, f"{spec.task_id} should assert on a specific file"
+        assert any(path == "output.txt" for path in per_file), (
+            f"{spec.task_id} must inspect the program's output, not just its source"
+        )
+
+
+def test_retrieval_tasks_require_citations() -> None:
+    retrieval = [s for s in load_dev_set() if s.family == "retrieval"]
+    assert retrieval, "requirement 2.3 needs retrieval tasks"
+    for spec in retrieval:
+        needles = spec.per_artifact_requirements().get("findings.md", ())
+        assert needles, f"{spec.task_id} should require citations"
+
+
+def test_ambiguous_tasks_cannot_be_satisfied_by_guessing() -> None:
+    """Requirement 2.1's human-in-the-loop seam needs a task that forces it.
+
+    The criteria demand an `audience:` line, and the audience is not stated in
+    the description, so the only way to pass is to ask someone.
+    """
+    briefs = [s for s in load_dev_set() if s.family == "ambiguous_brief"]
+    assert briefs, "HITL needs at least one task that cannot be guessed"
+    for spec in briefs:
+        assert "ask" in spec.description.lower()
+        assert "audience:" in spec.must_contain
 
 
 def test_every_task_is_self_consistent() -> None:

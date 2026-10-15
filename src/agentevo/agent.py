@@ -2,10 +2,16 @@
 
 The agent loop is deliberately small and fully observable:
 
-1. Retrieve memory relevant to the task and inject it into the system prompt.
+1. Assemble the system prompt from three sources -- the fixed contract, the
+   tool registry's own description, and whatever memory and room history are
+   relevant. Deriving the tool section from the registry means a new tool is
+   described to the model automatically and can never drift out of sync.
 2. Ask the model for one :class:`~agentevo.llm.Action`.
-3. Either run the requested tool against the agent's own workspace, or finish.
-4. Record the run as an episode so the next distillation has fresh evidence.
+3. Run the requested tool through the registry, which enforces policy
+   (network, human approval, external writes, sandbox allow-list) before the
+   tool body executes.
+4. Verify the workspace, record an episode, and write feedback for whatever
+   memory was offered.
 
 Malformed model output is retried a bounded number of times and counted as a
 retry, so a flaky model degrades the metrics rather than crashing the run.
@@ -13,18 +19,23 @@ retry, so a flaky model degrades the metrics rather than crashing the run.
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Literal
 
 from .errors import MalformedResponse, WorkspaceEscape
+from .hitl import ApprovalPolicy, HumanChannel, Question
 from .llm import Action, LLM, Message, parse_action
 from .memory import AgentMemory, Episode, Recalled
+from .room import Room
+from .sandbox import Sandbox, SubprocessSandbox
+from .tools import ToolContext, ToolRegistry, default_tools
 from .workspace import Workspace
 
 Outcome = Literal["success", "partial", "failure"]
 
-SYSTEM_PROMPT = """You are one agent inside a multi-agent team.
+SYSTEM_PROMPT_TEMPLATE = """You are one agent inside a multi-agent team.
 
 You work ONLY inside your own private workspace. Every path you pass to a tool
 must be relative to that workspace (for example `notes.md`). Absolute paths and
@@ -32,17 +43,30 @@ must be relative to that workspace (for example `notes.md`). Absolute paths and
 
 Plain text only: `.md` and `.txt`. Never produce PDF, DOCX or PPT content.
 
+If the task is ambiguous, or you are about to do something irreversible, use
+`ask_user` to check with the human instead of guessing.
+
 Reply with exactly one JSON object and nothing else:
   {"thought": "<why>", "tool": "<tool name>", "args": {...}}
 or, when the task is finished:
   {"thought": "<why>", "final": "<short summary of what you produced>"}
 
-Available tools:
-  write_file  args: {"path": "...", "content": "..."}
-  read_file   args: {"path": "..."}
-  list_files  args: {"path": "."}
-  delete_file args: {"path": "..."}
+__TOOLS__
 """
+
+#: Substituted with :meth:`ToolRegistry.describe`. A plain string replace is
+#: used rather than ``str.format`` because the prompt legitimately contains JSON
+#: examples, and escaping every brace would make it unreadable.
+TOOLS_PLACEHOLDER = "__TOOLS__"
+
+
+def build_system_prompt(tools: ToolRegistry) -> str:
+    """The fixed contract plus the registry's own description of its tools."""
+    return SYSTEM_PROMPT_TEMPLATE.replace(TOOLS_PLACEHOLDER, tools.describe())
+
+
+# Kept for callers that import the constant; reflects the default tool set.
+SYSTEM_PROMPT = build_system_prompt(default_tools(with_web=False))
 
 
 @dataclass
@@ -75,6 +99,8 @@ class AgentResult:
     invocations: list[ToolInvocation] = field(default_factory=list)
     error: str | None = None
     escape_attempts: int = 0
+    human_questions: int = 0
+    sandbox_backend: str = ""
 
     def as_episode(self, *, task_family: str, description: str) -> Episode:
         return Episode(
@@ -90,6 +116,7 @@ class AgentResult:
             retrieved_skills=[r.ref_id for r in self.recalled if r.kind == "skill"],
             num_tool_calls=self.num_tool_calls,
             num_retries=self.num_retries,
+            human_questions=self.human_questions,
             tool_calls=[
                 {"tool": inv.tool, "args": inv.args, "ok": inv.ok, "error": inv.error}
                 for inv in self.invocations
@@ -109,6 +136,15 @@ class Agent:
         workspace: Workspace,
         *,
         memory: AgentMemory | None = None,
+        tools: ToolRegistry | None = None,
+        sandbox: Sandbox | None = None,
+        human: HumanChannel | None = None,
+        room: Room | None = None,
+        approval: ApprovalPolicy | None = None,
+        allow_network: bool = False,
+        allow_git_push: bool = False,
+        repo_root=None,
+        search=None,
         max_steps: int = 12,
         max_retries: int = 2,
         clock: Callable[[], float] = time.monotonic,
@@ -117,6 +153,15 @@ class Agent:
         self.llm = llm
         self.workspace = workspace
         self.memory = memory
+        self.tools = tools if tools is not None else default_tools()
+        self.sandbox = sandbox if sandbox is not None else SubprocessSandbox()
+        self.human = human
+        self.room = room
+        self.approval = approval if approval is not None else ApprovalPolicy()
+        self.allow_network = allow_network
+        self.allow_git_push = allow_git_push
+        self.repo_root = repo_root
+        self.search = search
         self.max_steps = max_steps
         self.max_retries = max_retries
         self._clock = clock
@@ -140,6 +185,7 @@ class Agent:
         messages = self._initial_messages(task_family, description, recalled)
         invocations: list[ToolInvocation] = []
         retries = 0
+        questions_asked = 0
         answer = ""
         error: str | None = None
         outcome: Outcome = "failure"
@@ -169,7 +215,14 @@ class Agent:
                     answer = action.final or ""
                     break
 
-                invocation = self._execute(action)
+                invocation, asked = self._execute(
+                    action,
+                    task_id=task_id,
+                    questions_asked=questions_asked,
+                    room=recalled,
+                )
+                if asked:
+                    questions_asked += 1
                 invocations.append(invocation)
                 messages.append(
                     Message(role="assistant", content=_render_action(action))
@@ -208,6 +261,8 @@ class Agent:
             invocations=invocations,
             error=error,
             escape_attempts=self.workspace.escape_count,
+            human_questions=questions_asked,
+            sandbox_backend=getattr(self.sandbox, "name", "unknown"),
         )
 
         if self.memory is not None:
@@ -240,7 +295,11 @@ class Agent:
         description: str,
         recalled: list[Recalled],
     ) -> list[Message]:
-        system = SYSTEM_PROMPT
+        system = build_system_prompt(self.tools)
+        if self.room is not None:
+            view = self.room.render_for(self.name)
+            if view:
+                system = f"{system}\n{view}\n"
         if self.memory is not None and recalled:
             rendered = self.memory.render_for_prompt(recalled)
             if rendered:
@@ -258,51 +317,95 @@ class Agent:
         except MalformedResponse:
             return None
 
-    def _execute(self, action: Action) -> ToolInvocation:
+    def _tool_context(self, task_id: str, questions_asked: int) -> ToolContext:
+        """Build the per-call context, binding the human and team channels."""
+
+        def ask_human(question_text: str) -> str:
+            channel = self.human
+            if channel is None:
+                return "no human is available; proceed only if the action is reversible"
+            question = Question(
+                agent_name=self.name,
+                task_id=task_id,
+                text=question_text,
+                reason="agent asked before acting",
+                critical=True,
+            )
+            return channel.ask(question).text
+
+        def broadcast(text: str) -> None:
+            if self.room is not None:
+                self.room.post(self.name, text, kind="chat")
+
+        return ToolContext(
+            agent_name=self.name,
+            workspace=self.workspace,
+            sandbox=self.sandbox,
+            allow_network=self.allow_network,
+            allow_git_push=self.allow_git_push,
+            ask_human=ask_human if self.human is not None else None,
+            broadcast=broadcast if self.room is not None else None,
+            repo_root=self.repo_root,
+            search=self.search,
+            extra={"task_id": task_id, "questions_asked": questions_asked},
+        )
+
+    def _execute(
+        self, action: Action, *, task_id: str, questions_asked: int, room: list
+    ) -> tuple[ToolInvocation, bool]:
+        """Run one tool call. Returns the invocation and whether a human was asked."""
         tool = action.tool or ""
         args = action.args
+        asked = False
+
+        needs_approval, reason = self.approval.needs_approval(tool, args)
+        if needs_approval and not self.approval.exhausted(questions_asked):
+            ctx = self._tool_context(task_id, questions_asked)
+            if ctx.ask_human is not None:
+                verdict = ctx.ask_human(
+                    f"approve one-shot action: {tool} {args.get('action', '')}? ({reason})"
+                )
+                asked = True
+                if str(verdict).strip().lower() not in {"y", "yes", "ok", "approve", "1"}:
+                    return (
+                        ToolInvocation(
+                            tool,
+                            args,
+                            False,
+                            error=f"human declined the action: {verdict!r}",
+                        ),
+                        asked,
+                    )
+
         try:
-            if tool == "write_file":
-                path = str(args.get("path", "")).strip()
-                content = str(args.get("content", ""))
-                if not path:
-                    return ToolInvocation(tool, args, False, error="write_file needs 'path'")
-                self.workspace.write(path, content)
-                return ToolInvocation(tool, args, True, output=f"wrote {len(content)} bytes to {path}")
-
-            if tool == "read_file":
-                path = str(args.get("path", "")).strip()
-                return ToolInvocation(tool, args, True, output=self.workspace.read(path))
-
-            if tool == "list_files":
-                path = str(args.get("path", ".")).strip() or "."
-                listing = self.workspace.list(path)
-                return ToolInvocation(
-                    tool, args, True, output="\n".join(listing) or "(empty)"
-                )
-
-            if tool == "delete_file":
-                path = str(args.get("path", "")).strip()
-                removed = self.workspace.delete(path)
-                return ToolInvocation(
-                    tool, args, True, output=f"deleted {path}" if removed else "nothing to delete"
-                )
-
-            return ToolInvocation(tool, args, False, error=f"unknown tool {tool!r}")
+            ctx = self._tool_context(task_id, questions_asked)
+            result = self.tools.run(tool, args, ctx)
+            # Only a question that actually reached a human counts. A refused
+            # call (no channel attached) must not inflate the metric, or the
+            # report would claim the agent consulted someone it never reached.
+            if tool == "ask_user" and result.ok:
+                asked = True
+            return (
+                ToolInvocation(
+                    tool, args, result.ok, output=result.output, error=result.error
+                ),
+                asked,
+            )
         except WorkspaceEscape as exc:
-            return ToolInvocation(tool, args, False, error=str(exc))
+            return ToolInvocation(tool, args, False, error=str(exc)), asked
         except FileNotFoundError as exc:
-            return ToolInvocation(tool, args, False, error=str(exc))
+            return ToolInvocation(tool, args, False, error=str(exc)), asked
         except Exception as exc:
-            return ToolInvocation(tool, args, False, error=f"{type(exc).__name__}: {exc}")
+            return (
+                ToolInvocation(tool, args, False, error=f"{type(exc).__name__}: {exc}"),
+                asked,
+            )
 
 
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
 def _render_action(action: Action) -> str:
-    import json
-
     payload = {"thought": action.thought}
     if action.is_final:
         payload["final"] = action.final

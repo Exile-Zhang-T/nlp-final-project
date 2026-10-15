@@ -2,7 +2,7 @@
 
 Backend: `mock` · distilled every 1 sub-task(s)
 
-Generated: 2026-10-15T11:36:52.987402+00:00
+Generated: 2026-10-15T11:58:26.774329+00:00
 
 Every figure below is computed from the recorded run log; nothing is
 transcribed by hand.
@@ -11,25 +11,19 @@ transcribed by hand.
 
 | Metric | Value |
 |---|---|
-| Runs | 40 |
-| **Task Completion Rate** | **75.0%** (30/40) |
-| **Mean Execution Time** | **0.0004 s** |
-| Mean tool calls | 1.60 |
+| Runs | 52 |
+| **Task Completion Rate** | **80.8%** (42/52) |
+| **Mean Execution Time** | **0.0013 s** |
+| Mean tool calls | 1.77 |
 | Mean retries | 0.00 |
-| Mean score | 0.9208 |
+| Mean score | 0.9391 |
 
 Per run label:
 
 | Run label | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| memory-off | 20 | 70.0% | 0.0004 | 1.60 | 0.00 |
-| memory-on | 20 | 80.0% | 0.0004 | 1.60 | 0.00 |
-
-> **Timing caveat.** Mean execution time is below one millisecond,
-> which means the runs were served by the in-process mock model.
-> Those timings exercise the plumbing but say nothing about real
-> latency; only a run against the real backend produces meaningful
-> execution times.
+| memory-off | 26 | 76.9% | 0.0012 | 1.77 | 0.00 |
+| memory-on | 26 | 84.6% | 0.0013 | 1.77 | 0.00 |
 
 ## 2. Evolution curve
 
@@ -40,43 +34,46 @@ attempted. If memory helps, later attempts should complete more often.
 
 | Attempt | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| attempt 1 | 6 | 66.7% | 0.0005 | 1.67 | 0.00 |
-| attempt 2 | 6 | 66.7% | 0.0004 | 1.67 | 0.00 |
-| attempt 3 | 6 | 100.0% | 0.0003 | 1.67 | 0.00 |
-| attempt 4 | 2 | 0.0% | 0.0002 | 1.00 | 0.00 |
+| attempt 1 | 9 | 77.8% | 0.0017 | 1.89 | 0.00 |
+| attempt 2 | 9 | 77.8% | 0.0016 | 1.89 | 0.00 |
+| attempt 3 | 6 | 100.0% | 0.0004 | 1.67 | 0.00 |
+| attempt 4 | 2 | 0.0% | 0.0003 | 1.00 | 0.00 |
 
-Completion rate went from 66.7% on the first attempts to 0.0% on the last: **declined** (-0.6667).
+Completion rate went from 77.8% on the first attempts to 0.0% on the last: **declined** (-0.7778).
 
 **memory-on**
 
 | Attempt | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| attempt 1 | 6 | 66.7% | 0.0004 | 1.67 | 0.00 |
-| attempt 2 | 6 | 66.7% | 0.0004 | 1.67 | 0.00 |
-| attempt 3 | 6 | 100.0% | 0.0004 | 1.67 | 0.00 |
-| attempt 4 | 2 | 100.0% | 0.0003 | 1.00 | 0.00 |
+| attempt 1 | 9 | 77.8% | 0.0018 | 1.89 | 0.00 |
+| attempt 2 | 9 | 77.8% | 0.0016 | 1.89 | 0.00 |
+| attempt 3 | 6 | 100.0% | 0.0005 | 1.67 | 0.00 |
+| attempt 4 | 2 | 100.0% | 0.0004 | 1.00 | 0.00 |
 
-Completion rate went from 66.7% on the first attempts to 100.0% on the last: **improved** (+0.3333).
+Completion rate went from 77.8% on the first attempts to 100.0% on the last: **improved** (+0.2222).
 
 ## 3. Results by task family
 
 | Family | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| code_writing | 6 | 100.0% | 0.0006 | 2.00 | 0.00 |
+| ambiguous_brief | 4 | 100.0% | 0.0005 | 2.00 | 0.00 |
+| code_execution | 4 | 100.0% | 0.0113 | 3.00 | 0.00 |
+| code_writing | 6 | 100.0% | 0.0005 | 2.00 | 0.00 |
 | data_extraction | 8 | 37.5% | 0.0003 | 1.00 | 0.00 |
-| file_editing | 6 | 100.0% | 0.0003 | 2.00 | 0.00 |
+| file_editing | 6 | 100.0% | 0.0005 | 2.00 | 0.00 |
 | multi_step | 6 | 100.0% | 0.0005 | 2.00 | 0.00 |
 | note_taking | 8 | 37.5% | 0.0003 | 1.00 | 0.00 |
-| source_harvesting | 6 | 100.0% | 0.0003 | 2.00 | 0.00 |
+| retrieval | 4 | 100.0% | 0.0005 | 2.00 | 0.00 |
+| source_harvesting | 6 | 100.0% | 0.0004 | 2.00 | 0.00 |
 
 ## 4. Ablation: memory off vs memory on
 
 | Metric | memory OFF | memory ON | Difference |
 |---|---|---|---|
-| Runs | 20 | 20 | — |
-| Completion rate | 70.0% | 80.0% | +0.1000 |
-| Mean duration (s) | 0.0004 | 0.0004 | +0.0000 |
-| Mean tool calls | 1.60 | 1.60 | +0.00 |
+| Runs | 26 | 26 | — |
+| Completion rate | 76.9% | 84.6% | +0.0769 |
+| Mean duration (s) | 0.0012 | 0.0013 | +0.0001 |
+| Mean tool calls | 1.77 | 1.77 | +0.00 |
 | Mean retries | 0.00 | 0.00 | +0.00 |
 
 A positive completion-rate difference means the memory-enabled run did
@@ -87,7 +84,7 @@ not useful on this task set.
 
 ## 5. Failure modes
 
-10 of 40 runs did not succeed, grouped by cause:
+10 of 52 runs did not succeed, grouped by cause:
 
 | Cause | Count | Example task | Recorded detail |
 |---|---|---|---|
@@ -97,7 +94,7 @@ not useful on this task set.
 
 | Agent | Episodes | Lessons (active) | Lessons (deprecated) | Skills | Families |
 |---|---|---|---|---|---|
-| engineer | 6 | 2 | 0 | 2 | code_writing, file_editing |
+| engineer | 12 | 2 | 0 | 2 | ambiguous_brief, code_execution, code_writing, file_editing, retrieval |
 | researcher | 11 | 3 | 0 | 3 | data_extraction, note_taking, source_harvesting |
 | writer | 3 | 1 | 0 | 1 | multi_step |
 

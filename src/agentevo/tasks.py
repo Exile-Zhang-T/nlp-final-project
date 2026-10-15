@@ -55,6 +55,7 @@ class TaskSpec:
     description: str
     artifacts: tuple[str, ...] = ()
     must_contain: tuple[str, ...] = ()
+    must_contain_in: tuple[tuple[str, tuple[str, ...]], ...] = ()
     min_lines: int = 1
     min_bytes: int = 1
     seed_files: tuple[tuple[str, str], ...] = ()
@@ -62,6 +63,9 @@ class TaskSpec:
 
     def seed_map(self) -> dict[str, str]:
         return dict(self.seed_files)
+
+    def per_artifact_requirements(self) -> dict[str, tuple[str, ...]]:
+        return {path: tuple(needles) for path, needles in self.must_contain_in}
 
     def verify(self, workspace: Workspace) -> tuple[bool, float, str]:
         """Return ``(passed, score in [0, 1], detail)``.
@@ -92,6 +96,17 @@ class TaskSpec:
         for needle in self.must_contain:
             checks.append((f"contains {needle!r}", needle in joined))
 
+        # Per-artifact assertions are what let a task require that a *specific*
+        # file holds a *specific* value -- e.g. that a program's real output
+        # landed in output.txt rather than merely that some file exists.
+        for path, needles in self.per_artifact_requirements().items():
+            if not workspace.exists(path):
+                checks.append((f"{path} exists for per-file check", False))
+                continue
+            text = workspace.read(path)
+            for needle in needles:
+                checks.append((f"{path} contains {needle!r}", needle in text))
+
         if not checks:
             return False, 0.0, "task has no criteria"
 
@@ -108,6 +123,7 @@ class TaskSpec:
             "description": self.description,
             "artifacts": list(self.artifacts),
             "must_contain": list(self.must_contain),
+            "must_contain_in": {path: list(v) for path, v in self.must_contain_in},
             "min_lines": self.min_lines,
             "min_bytes": self.min_bytes,
             "seed_files": [path for path, _ in self.seed_files],
@@ -283,6 +299,82 @@ def _build_dev_set() -> list[TaskSpec]:
                 must_contain=("#", "-", "## Risks"),
                 min_lines=4,
                 notes="Breadth family, requires two ordered steps",
+            )
+        )
+
+    # --- family 5: code_execution (requirement 2.3) ----------------------
+    # These demand that the program actually ran: the acceptance criteria look
+    # inside output.txt for a value only a correct execution produces.
+    code_runs = [
+        ("fib", "def fib(n)", "fib(10)", "55"),
+        ("wordcount", "def wordcount(text)", "wordcount('the cat sat on the mat')", "6"),
+    ]
+    for index, (name, signature, call, expected) in enumerate(code_runs, start=1):
+        specs.append(
+            TaskSpec(
+                task_id=f"dev-exec-{index:02d}",
+                family="code_execution",
+                description=(
+                    f"Write `solution.py` defining `{name}` with the signature "
+                    f"`{signature}`. Then run it and save the program's real output "
+                    f"to `output.txt`. The printed result for `{call}` must appear "
+                    f"in that file."
+                ),
+                artifacts=("solution.py", "output.txt"),
+                must_contain=("def ",),
+                must_contain_in=(("output.txt", (expected,)),),
+                # One line of stdout is exactly right here; the per-artifact
+                # value check below is the assertion that actually matters.
+                min_lines=1,
+                notes="Requires run_python: the output file must hold real stdout",
+            )
+        )
+
+    # --- family 6: retrieval (requirement 2.3) ---------------------------
+    queries = [
+        "what is reciprocal rank fusion",
+        "how does a cross-encoder reranker work",
+    ]
+    for index, query in enumerate(queries, start=1):
+        specs.append(
+            TaskSpec(
+                task_id=f"dev-retrieve-{index:02d}",
+                family="retrieval",
+                description=(
+                    f"Search for {query!r} and write `findings.md` summarising what "
+                    f"you found. Cite at least two sources by their URL."
+                ),
+                artifacts=("findings.md",),
+                must_contain=("-", "http"),
+                must_contain_in=(("findings.md", ("http",)),),
+                min_lines=4,
+                notes="Requires web_search and a configured search backend",
+            )
+        )
+
+    # --- family 7: ambiguous brief (requirement 2.1, HITL) ---------------
+    # The criteria cannot be satisfied by guessing: the brief has to name the
+    # audience, and the audience is only knowable by asking. That makes the
+    # human-in-the-loop seam observable in the metrics rather than decorative.
+    briefs = [
+        "a short brief about our retrieval setup",
+        "a short brief about how we evaluate quality",
+    ]
+    for index, request in enumerate(briefs, start=1):
+        specs.append(
+            TaskSpec(
+                task_id=f"dev-brief-{index:02d}",
+                family="ambiguous_brief",
+                description=(
+                    f"A stakeholder asked for {request!r}, but did not say who will "
+                    f"read it. That detail changes the whole document, so ask the "
+                    f"human before writing. Then produce `brief.md` that opens by "
+                    f"naming the intended audience on an `audience:` line."
+                ),
+                artifacts=("brief.md",),
+                must_contain=("audience:", "#"),
+                min_lines=4,
+                notes="Requires ask_user; guessing cannot satisfy the criteria",
             )
         )
 

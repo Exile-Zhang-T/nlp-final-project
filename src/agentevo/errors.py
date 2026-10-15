@@ -95,3 +95,14 @@ class MalformedResponse(LLMError):
 
 class MissingAPIKey(LLMError):
     """The real model backend was requested without credentials."""
+
+
+# --------------------------------------------------------------------------
+# Execution sandbox
+# --------------------------------------------------------------------------
+class SandboxError(AgentEvoError):
+    """Base class for command-execution failures."""
+
+
+class ToolNotPermitted(SandboxError):
+    """A tool call was refused by policy rather than failing on its own."""

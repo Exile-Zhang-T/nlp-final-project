@@ -25,17 +25,38 @@ constraint 2.4.
 
 | Requirement | Where it lives | Status |
 |---|---|---|
-| 2.1 Direct and group messaging | `team.py` — durable mailbox, per-member queues | ✅ |
-| 2.1 Autonomous delegation | `orchestrator.py` — Lead plans, matches capability tags, assigns owners | ✅ |
-| 2.1 Human-in-the-loop | `agent.py` tool surface is designed for an `ask_user` tool; the pause/answer seam is not yet wired | ⚠️ partial |
+| 2.1 Direct messaging | `team.py` — durable mailbox, per-member queues, offline delivery | ✅ |
+| 2.1 **Multi-agent + human group chat** | `room.py` — one ordered transcript every participant reads | ✅ |
+| 2.1 Autonomous delegation | `orchestrator.py` — Lead plans, matches capability tags, assigns owners, broadcasts to the room | ✅ |
+| 2.1 Human-in-the-loop | `hitl.py` (channels + approval policy) + the `ask_user` tool; the `ambiguous_brief` task family cannot be passed without asking | ✅ |
 | 2.2 Per-agent memory | `memory.py` — three layers, per-agent directory | ✅ |
-| 2.2 Learning from success/failure | `evolution.py` + feedback loop in `agent.py` | ✅ |
-| 2.2 Isolated workspace and filesystem | `workspace.py` — path guard, one root per agent | ✅ (in-process, not kernel-level) |
-| 2.3 Web search / file ops / code execution / Git | file ops ✅ (`write_file`, `read_file`, `list_files`, `delete_file`); others pending | ⚠️ partial |
-| 2.4 Plain-text only | enforced by task acceptance criteria and by the dev set's artifact extensions | ✅ |
-| 2.5 Minimal UI | CLI (`demo/run_demo.py`, `harness/run_eval.py`) | ✅ |
+| 2.2 Learning from success/failure | `evolution.py` + the feedback loop in `agent.py` | ✅ (mechanism proven; see the mock caveat below) |
+| 2.2 Isolated workspace and filesystem | `workspace.py` path guard **plus** `sandbox.py` execution backends | ✅ (container backend gives a real boundary; the default is convention-level) |
+| 2.3 Internet search and retrieval | `tools.py::WebSearchTool` + pluggable backends (`FixtureSearchBackend`, `DuckDuckGoBackend`) | ✅ |
+| 2.3 File operations | `write_file`, `read_file`, `list_files`, `delete_file`, `search_files` | ✅ |
+| 2.3 Writing, testing, executing code | `run_command`, `run_python`, both routed through the sandbox | ✅ |
+| 2.3 Version control | `git` tool (`status`/`log`/`add`/`commit`/`push`, push gated on approval) | ✅ |
+| 2.4 Plain-text only | enforced by the dev set's acceptance criteria and artifact extensions | ✅ |
+| 2.5 Minimal UI | CLI (`demo/run_demo.py`, `harness/run_eval.py`, `harness/diagnostics.py`) | ✅ |
 | 2.6 DeepSeek or HKGAI only | `llm.py` — DeepSeek over plain HTTP, no OpenAI SDK | ✅ |
-| Evaluation harness (completion rate, execution time) | `metrics.py` + `harness/run_eval.py` + `report.py` | ✅ |
+| Evaluation harness (completion rate, execution time) | `metrics.py` + `harness/run_eval.py` + `report.py`, plus tool-call/retry/human-question counters | ✅ |
+| Deliverable 2 (architecture document) | this file, plus `docs/技术报告.md` | ✅ |
+| Deliverable 3 (performance report) | `docs/report.md`, generated from the run log | ✅ |
+| Deliverable 1 (commit history) | repository history | ⚠️ see the note below |
+| Deliverable 4 (week-13 presentation) | pending | ⬜ |
+
+**Two caveats a grader should read as part of the table.**
+
+First, the evolution mechanism is proven with a **deterministic mock model**. That
+demonstrates that distillation, retrieval, prompt injection and the resulting
+behaviour change all work and are measurable. It does *not* demonstrate that a
+real model improves. Running the same ablation against DeepSeek is the single
+highest-value next experiment.
+
+Second, deliverable 1 requires commit history proving that **every** team member
+contributed throughout the half-semester. This round was produced by one author
+as a bootstrap, so that requirement is not yet satisfied and must be addressed
+by genuine team contributions from here on.
 
 ## 3. Components
 
@@ -52,7 +73,26 @@ cooperative agent that misuses its tools, not against arbitrary hostile code.
 Upgrading means replacing `_resolve` with a container-backed backend; the
 public surface (`read`/`write`/`list`/`delete`) does not change.
 
-### 3.2 Coordination — `team.py`
+### 3.2 Process isolation — `sandbox.py`
+
+`workspace.py` guards paths; `sandbox.py` guards processes. The distinction
+matters because a path guard cannot see `rm -rf ~`: that command never touches
+the file API.
+
+Two backends share one interface:
+
+| Backend | Guarantee |
+|---|---|
+| `SubprocessSandbox` (default) | cwd pinned to the workspace, environment rebuilt from an allow-list, `HOME` redirected into the workspace, wall-clock timeout that kills the whole process group, 64 KB output cap, executable allow-list |
+| `DockerSandbox` | the workspace bind-mounted at `/workspace`, `--network none`, `--read-only` root, `--memory`/`--cpus`/`--pids-limit` caps |
+
+The container backend is verified by test rather than by assertion: inside it,
+`ls /Users` reports *No such file or directory*, a TCP connection to `1.1.1.1:53`
+fails, and a file written to `/workspace` appears on the host. The subprocess
+backend is confinement by convention — it stops accidents and credential
+leakage, not a determined attacker.
+
+### 3.3 Coordination — `team.py`, `room.py`
 
 State is an append-only JSONL event log; in-memory state is a projection
 replayed at construction, so a restart restores the roster, the mailbox and the
@@ -67,7 +107,7 @@ board exactly.
   revision gets `StaleRevision` instead of silently overwriting a peer.
   `add_dependency` rejects any edge that would close a cycle.
 
-### 3.3 Memory — `memory.py`
+### 3.4 Memory — `memory.py`
 
 Three layers, one directory per agent:
 
@@ -93,7 +133,7 @@ hand-written TF-IDF vectoriser, scoped to the task family. Candidates with zero
 similarity are dropped: offering an unrelated lesson costs prompt tokens and
 adds noise, so "no match" is a legitimate answer.
 
-### 3.4 Evolution — `evolution.py`
+### 3.5 Evolution — `evolution.py`
 
 Distillation groups episodes by task family, extracts the modal tool sequence
 from the successful attempts, and contrasts it with the modal failing sequence.
@@ -114,7 +154,7 @@ Pruning is delegated to the derived `status` above, so a lesson that keeps
 failing leaves the retrieval pool automatically. Deprecated lessons stay on
 disk: they are the raw material for the failure analysis in the report.
 
-### 3.5 Execution — `agent.py`, `orchestrator.py`
+### 3.6 Execution — `agent.py`, `orchestrator.py`, `tools.py`, `hitl.py`
 
 The agent loop is small and observable:
 
@@ -134,7 +174,7 @@ the teammate whose tags match, executes them in order, and records every step
 in the metrics store. A claim that is rejected (blocked, contended, stale) is
 recorded as a failed step rather than aborting the goal.
 
-### 3.6 Measurement — `metrics.py`, `report.py`
+### 3.7 Measurement — `metrics.py`, `report.py`
 
 Two headline metrics are required by the assignment — **task completion rate**
 and **execution time** — and two more are recorded because the project's claim
@@ -184,40 +224,56 @@ metrics → report.md
 
 ## 6. Testing
 
-154 automated tests, run with `python -m pytest tests/ -q`.
+283 automated tests, run with `python -m pytest tests/ -p no:cacheprovider`.
 
 Five layers, matching the plan:
 
 1. **Unit** — the weight formula, TF-IDF retrieval, DAG validation, CAS
-   conflicts, path refusal, reply parsing.
+   conflicts, path refusal, reply parsing, every tool body, every sandbox
+   backend, the human channels, and the approval policy.
 2. **Property-based (Hypothesis)** — invariants rather than examples:
    * no generated relative path may resolve outside its workspace;
    * a task never ends up with an ambiguous owner under any sequence of
      claim/complete/release/cancel;
    * mail is never lost and never duplicated (send *N*, account for exactly *N*);
-   * a lesson's weight is always inside `(0, 1)`.
-3. **Integration** — team + memory + workspace + orchestrator acting together.
-4. **End-to-end** — the full 20-task dev set, determinism across two runs, and
+   * a lesson's weight is always inside `(0, 1)`;
+   * a broadcast is never lost or reordered (post *N*, read exactly *N* in order).
+3. **Integration** — team + memory + workspace + orchestrator acting together,
+   and a second group covering HITL, the room, and the sandbox inside the agent
+   loop.
+4. **End-to-end** — the full 26-task dev set, determinism across two runs, and
    the ablation direction.
 5. **Failure injection** — unparsable model replies, unknown tools, missing
    files, sandbox escapes, step-budget exhaustion, blocked and contended
-   claims, oversized writes, mailbox and member limits.
+   claims, oversized writes, mailbox and member limits, command timeouts,
+   non-zero exits, and network egress from inside a container.
 
-Two bugs found by these tests during development are worth recording, because
-they are exactly the class of defect the suite is meant to catch:
+Defects these tests caught during development are worth recording, because they
+are exactly the class the suite is meant to catch:
 
 * a generic `TeamError` escaped from `claim` on a completed task (fixed by
   adding `TaskAlreadyDone`);
 * cross-family lesson merging silently discarded one family's experience
-  (fixed by scoping the dedup comparison to the family).
+  (fixed by scoping the dedup comparison to the family);
+* `RoomMessage.as_dict` emitted its own `kind` key, which collided with the log
+  event's `kind` discriminator and made every message rejected on replay (fixed
+  by renaming it to `message_kind`);
+* the sandbox's executable allow-list omitted `git`, so the version-control tool
+  — an explicit requirement 2.3 capability — could never run;
+* a refused `ask_user` call (no channel attached) was still counted as a
+  question asked, inflating a governance metric.
 
 ## 7. Known limitations and next steps
 
 | Limitation | Consequence | Next step |
 |---|---|---|
-| Sandbox is a path guard, not kernel isolation | A malicious tool implementation could still reach the host | Container backend behind the same interface |
-| Web search, code execution and Git tools absent | 2.3 is only partly satisfied | Add tool plugins |
-| HITL seam not wired to the model | 2.1's "proactively ask the human" is designed but not exercised | Add an `ask_user` tool that suspends the loop |
-| Mock model is deterministic by construction | The measured improvement demonstrates the *mechanism*, not that a real model learns | Run the ablation against DeepSeek |
-| Execution time near zero under the mock | Timing figures are not meaningful in mock runs | The report flags this explicitly |
-| No dsh plugin integration yet | The system is standalone | Wrap `Evolver`/`AgentMemory` behind dsh tools |
+| The default sandbox is convention-level | Unsuitable for untrusted input | Use `--sandbox docker`; the container backend already exists and is tested |
+| Mock model is deterministic by construction | The measured improvement demonstrates the *mechanism*, not that a real model learns | Run the ablation against DeepSeek — the highest-value next experiment |
+| Agents run sequentially | The task board's CAS has never fired under real contention | Add a thread/process pool and re-test the board under load |
+| No cross-workspace merge | Several agents cannot co-edit one document | Add an aggregation step that collects artefacts by task id |
+| Routing does not learn | Memory improves *how*, not *who* | Let `lessons` inform owner selection |
+| The prune threshold never fires on rare families | A family attempted fewer than five times can never retire bad advice | Make the minimum sample size adaptive per family |
+| Dev-set criteria are structural, not semantic | A well-formatted but wrong answer passes | Add an optional semantic check layer |
+| No mutation testing | The suite's own effectiveness is unmeasured | Add a mutation script over the highest-value behaviours |
+| Independent review did not happen | Self-review has systematic blind spots | Re-run the reviewer agents when task delivery works; see `docs/审查说明书.md` §9 |
+| No dsh plugin integration yet | The system is standalone | Wrap `Evolver` / `AgentMemory` behind dsh tools |

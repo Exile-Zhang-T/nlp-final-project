@@ -28,7 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from agentevo import Metrics, RuleLLM, build_scenario, load_dev_set  # noqa: E402
-from agentevo.mock import make_responder  # noqa: E402
+from agentevo.mock import make_responder, make_search_backend  # noqa: E402
 from agentevo.report import write_report  # noqa: E402
 
 
@@ -48,11 +48,21 @@ def _run_once(
     backend: str,
     distill_every: int,
     limit: int = 0,
+    sandbox: str = "subprocess",
 ):
     scenario = build_scenario(
         work_dir,
         use_memory=use_memory,
         llm_factory=_llm_factory(backend),
+        sandbox=sandbox,
+        # The dev set includes retrieval tasks; the fixture backend keeps the
+        # run hermetic while still exercising the real tool code path.
+        with_web_tools=True,
+        search=make_search_backend(),
+        # The search *tool* is gated on the run opting into external data. The
+        # fixture backend never touches the network, but the gate is what stops
+        # an agent from reaching out on its own, so it stays explicit here.
+        allow_network=True,
     )
     specs = load_dev_set()
     if limit > 0:
@@ -77,6 +87,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--backend", choices=("mock", "deepseek"), default="mock")
     parser.add_argument(
+        "--sandbox",
+        choices=("subprocess", "docker", "auto"),
+        default="subprocess",
+        help="execution isolation backend for tools that run commands",
+    )
+    parser.add_argument(
         "--distill-every",
         type=int,
         default=1,
@@ -90,7 +106,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    report_metrics = Metrics(args.out.parent / "runs.jsonl")
+    # Name the raw log after the report so two runs into the same directory do
+    # not append into one another's evidence file.
+    report_metrics = Metrics(args.out.with_suffix(".runs.jsonl"))
     memory_stats: dict = {}
     ablation: dict | None = None
 
@@ -102,6 +120,7 @@ def main(argv: list[str] | None = None) -> int:
             backend=args.backend,
             distill_every=0,  # nothing to retrieve, so do not distil either
             limit=args.limit,
+            sandbox=args.sandbox,
         )
         on_scenario, on_goal = _run_once(
             args.work_dir / "memory-on",
@@ -110,6 +129,7 @@ def main(argv: list[str] | None = None) -> int:
             backend=args.backend,
             distill_every=args.distill_every,
             limit=args.limit,
+            sandbox=args.sandbox,
         )
         report_metrics.extend(off_scenario.metrics.records())
         report_metrics.extend(on_scenario.metrics.records())
@@ -130,6 +150,7 @@ def main(argv: list[str] | None = None) -> int:
             backend=args.backend,
             distill_every=args.distill_every,
             limit=args.limit,
+            sandbox=args.sandbox,
         )
         report_metrics.extend(scenario.metrics.records())
         memory_stats = scenario.memory_stats()

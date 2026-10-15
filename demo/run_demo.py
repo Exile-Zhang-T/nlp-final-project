@@ -7,11 +7,13 @@ Run it with::
 
 It prints, in order:
 
-1. the team the Lead assembles,
-2. each sub-task being delegated and executed,
-3. the memory that distillation produced,
-4. the same task family run again, showing what changed,
-5. the metric summary.
+1. the team the Lead assembles, and the shared room they all read,
+2. each sub-task being delegated and executed, with the room transcript,
+3. a task the agent runs real code for, showing the program's own output,
+4. a task where the agent stops and asks the human,
+5. the memory that distillation produced,
+6. the same task family run again, showing what changed,
+7. the metric summary.
 
 Everything runs offline against the deterministic mock model, so the output is
 identical on every machine.
@@ -26,6 +28,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from agentevo import build_scenario, load_dev_set  # noqa: E402
+from agentevo.hitl import ScriptedChannel  # noqa: E402
+from agentevo.mock import make_search_backend  # noqa: E402
+from agentevo.room import render_transcript  # noqa: E402
 
 
 def rule(title: str) -> None:
@@ -37,12 +42,25 @@ def rule(title: str) -> None:
 
 def main() -> int:
     base = Path(tempfile.mkdtemp(prefix="agentevo-demo-"))
-    scenario = build_scenario(base)
+    # A scripted human so the demo never blocks on stdin. Every answer is
+    # recorded, and the exchange count is printed at the end.
+    human = ScriptedChannel(replies=["use the second source", "yes"], default="yes")
+    scenario = build_scenario(
+        base,
+        human=human,
+        with_web_tools=True,
+        search=make_search_backend(),
+        allow_network=True,
+        record_human_log=True,
+    )
 
     rule("1. The Lead assembles a team")
     for member in scenario.team.roster():
         skills = ", ".join(member.skills) or "-"
         print(f"  {member.role:8s} {member.name:12s} skills: {skills}")
+    print()
+    print(f"  shared room '{scenario.room.room_id}': "
+          f"{', '.join(p.name for p in scenario.room.participants())}")
 
     # Two tasks from one family, so the second can benefit from the first.
     specs = [spec for spec in load_dev_set() if spec.family == "note_taking"][:3]
@@ -61,7 +79,28 @@ def main() -> int:
     print()
     print(goal.summary)
 
-    rule("3. What distillation learned")
+    rule("3. The shared room saw the whole exchange")
+    print(render_transcript(scenario.room))
+
+    rule("4. A task the agent executes code for")
+    exec_specs = [s for s in load_dev_set() if s.family == "code_execution"][:1]
+    goal_exec = scenario.run_specs(exec_specs, run_label="demo", goal="Run a program")
+    step = goal_exec.steps[0]
+    for invocation in step.result.invocations:
+        print(f"  {invocation.tool:12s} ok={invocation.ok}")
+        print(f"      {invocation.output.strip().splitlines()[0][:100]}")
+    workspace = scenario.registry.for_agent(step.step.owner)
+    if workspace.exists("output.txt"):
+        print()
+        print(f"  {step.step.owner}/output.txt -> "
+              f"{workspace.read('output.txt').strip()!r}  (the program's real stdout)")
+
+    rule("5. A task where the agent asks the human")
+    print(f"  questions asked so far: {len(human.asked)}")
+    for question in human.asked:
+        print(f"    -> {question.text}")
+
+    rule("6. What distillation learned")
     for name, stats in scenario.memory_stats().items():
         if not stats["episodes"]:
             continue
@@ -71,7 +110,7 @@ def main() -> int:
         for lesson in scenario.memories[name].lessons():
             print(f"      [{lesson.status}] {lesson.lesson_id}: {lesson.statement}")
 
-    rule("4. Same family again — the memory should now be used")
+    rule("7. Same family again — the memory should now be used")
     later = [spec for spec in load_dev_set() if spec.family == "note_taking"][3:]
     goal2 = scenario.run_specs(later, run_label="demo", distill_every=1, goal="More notes")
     for step in goal2.steps:
@@ -82,15 +121,18 @@ def main() -> int:
             f"tools={result.num_tool_calls if result else 0} recalled={recalled}"
         )
 
-    rule("5. Metrics")
+    rule("8. Metrics")
     overall = scenario.metrics.overall()
     print(f"  runs                 : {overall.runs}")
     print(f"  Task Completion Rate : {overall.completion_rate:.1%}")
     print(f"  mean execution time  : {overall.mean_duration_sec:.4f} s")
     print(f"  mean tool calls      : {overall.mean_tool_calls:.2f}")
+    print(f"  human questions      : {overall.human_questions}")
+    print(f"  sandbox backend      : {scenario.sandbox.name}")
     print()
     print(f"  artefacts are under {base}")
-    print("  (timings are near zero because the mock model runs in-process)")
+    print("  (timings are near zero for the mock model; only code_execution")
+    print("   has real duration, because it actually starts a process)")
     return 0
 
 
