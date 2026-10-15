@@ -98,6 +98,7 @@ def _run_once(
     families: tuple[str, ...] = (),
     room_in_prompt: bool = True,
     inbox_in_prompt: bool = True,
+    dev_set: str = "core",
 ):
     scenario = build_scenario(
         work_dir,
@@ -119,7 +120,7 @@ def _run_once(
         # an agent from reaching out on its own, so it stays explicit here.
         allow_network=True,
     )
-    specs = load_dev_set()
+    specs = load_dev_set(dev_set)
     if families:
         wanted = set(families)
         specs = [spec for spec in specs if spec.family in wanted]
@@ -212,6 +213,16 @@ def main(argv: list[str] | None = None) -> int:
         help="only run the first N tasks (0 = all)",
     )
     parser.add_argument(
+        "--dev-set",
+        choices=("core", "hard", "all"),
+        default="core",
+        help=(
+            "which task set to run. 'core' is the 40-task set every recorded "
+            "experiment used; 'hard' is the stacked-constraint family added to "
+            "give the set some headroom; 'all' is both."
+        ),
+    )
+    parser.add_argument(
         "--rerender",
         action="store_true",
         help=(
@@ -285,6 +296,7 @@ def main(argv: list[str] | None = None) -> int:
                 room_in_prompt=not args.no_room,
                 inbox_in_prompt=not args.no_inbox,
                 families=families,
+                dev_set=args.dev_set,
             )
             on_scenario, on_goal = _run_once(
                 args.work_dir / f"memory-on{suffix}",
@@ -299,6 +311,7 @@ def main(argv: list[str] | None = None) -> int:
                 room_in_prompt=not args.no_room,
                 inbox_in_prompt=not args.no_inbox,
                 families=families,
+                dev_set=args.dev_set,
             )
             report_metrics.extend(off_scenario.metrics.records())
             report_metrics.extend(on_scenario.metrics.records())
@@ -332,23 +345,40 @@ def main(argv: list[str] | None = None) -> int:
             f"{ablation['delta_mean_duration_sec']:+.4f}s duration"
         )
     else:
-        scenario, goal = _run_once(
-            args.work_dir / "memory-on",
-            use_memory=True,
-            run_label="memory-on",
-            backend=args.backend,
-            distill_every=args.distill_every,
-            limit=args.limit,
-            sandbox=args.sandbox,
-            model=args.model,
-            max_steps=args.max_steps,
-            families=families,
-            room_in_prompt=not args.no_room,
-            inbox_in_prompt=not args.no_inbox,
-        )
-        report_metrics.extend(scenario.metrics.records())
-        memory_stats = scenario.memory_stats()
-        print(f"completion rate: {goal.completion_rate:.1%} ({goal.outcome})")
+        # Repeats matter here too. A single pass over six tasks says nothing
+        # about a pass *rate*, which is exactly what calibrating a task set
+        # needs, so the same flag applies to the single-arm run.
+        rates: list[float] = []
+        for repeat in range(1, args.repeats + 1):
+            suffix = "" if args.repeats == 1 else f"-r{repeat}"
+            scenario, goal = _run_once(
+                args.work_dir / f"memory-on{suffix}",
+                use_memory=True,
+                run_label="memory-on",
+                backend=args.backend,
+                distill_every=args.distill_every,
+                limit=args.limit,
+                sandbox=args.sandbox,
+                model=args.model,
+                max_steps=args.max_steps,
+                families=families,
+                room_in_prompt=not args.no_room,
+                inbox_in_prompt=not args.no_inbox,
+                dev_set=args.dev_set,
+            )
+            report_metrics.extend(scenario.metrics.records())
+            memory_stats = scenario.memory_stats()
+            rates.append(goal.completion_rate)
+            print(
+                f"repeat {repeat}/{args.repeats}: completion "
+                f"{goal.completion_rate:.1%} ({goal.outcome})"
+            )
+        if args.repeats > 1:
+            pooled = report_metrics.overall()
+            print(
+                f"pooled: {pooled.completion_rate:.1%} over {pooled.runs} runs "
+                f"(per repeat {[f'{r:.0%}' for r in rates]})"
+            )
 
     report_path = write_report(
         args.out,

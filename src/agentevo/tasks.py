@@ -56,6 +56,26 @@ class TaskSpec:
     artifacts: tuple[str, ...] = ()
     must_contain: tuple[str, ...] = ()
     must_contain_in: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    #: Substrings that must NOT appear anywhere in the produced artefacts.
+    #:
+    #: Without this a criterion can only ever say "more is present", so a task
+    #: cannot express "leave the boilerplate out" or "do not paste the source
+    #: material back" -- both of which are exactly the shortcuts a capable
+    #: model takes when it is asked to summarise.
+    must_not_contain: tuple[str, ...] = ()
+    must_not_contain_in: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    #: Exact non-empty line counts, per artefact. ``min_lines`` is a floor; when
+    #: the shape of the output is the thing being tested, a floor lets a model
+    #: pad its way to compliance and a ceiling is the real constraint.
+    exact_lines_in: tuple[tuple[str, int], ...] = ()
+    #: A reference solution: artefact path -> exact contents that must satisfy
+    #: every criterion below.
+    #:
+    #: Only the deliberately hard tasks carry one. For those, "the model failed"
+    #: and "the criteria are impossible" look identical from the outside, so the
+    #: set has to ship proof of solvability. ``test_every_golden_solution_passes``
+    #: applies each one to a fresh workspace and requires a pass.
+    golden: tuple[tuple[str, str], ...] = ()
     min_lines: int = 1
     min_bytes: int = 1
     seed_files: tuple[tuple[str, str], ...] = ()
@@ -82,6 +102,9 @@ class TaskSpec:
 
     def per_artifact_requirements(self) -> dict[str, tuple[str, ...]]:
         return {path: tuple(needles) for path, needles in self.must_contain_in}
+
+    def per_artifact_forbidden(self) -> dict[str, tuple[str, ...]]:
+        return {path: tuple(needles) for path, needles in self.must_not_contain_in}
 
     def verify(self, workspace: Workspace) -> tuple[bool, float, str]:
         """Return ``(passed, score in [0, 1], detail)``.
@@ -111,6 +134,8 @@ class TaskSpec:
         joined = "\n".join(contents)
         for needle in self.must_contain:
             checks.append((f"contains {needle!r}", needle in joined))
+        for needle in self.must_not_contain:
+            checks.append((f"omits {needle!r}", needle not in joined))
 
         # Per-artifact assertions are what let a task require that a *specific*
         # file holds a *specific* value -- e.g. that a program's real output
@@ -122,6 +147,24 @@ class TaskSpec:
             text = workspace.read(path)
             for needle in needles:
                 checks.append((f"{path} contains {needle!r}", needle in text))
+
+        for path, needles in self.per_artifact_forbidden().items():
+            if not workspace.exists(path):
+                checks.append((f"{path} exists for per-file check", False))
+                continue
+            text = workspace.read(path)
+            for needle in needles:
+                checks.append((f"{path} omits {needle!r}", needle not in text))
+
+        for path, expected in self.exact_lines_in:
+            if not workspace.exists(path):
+                checks.append((f"{path} exists for line-count check", False))
+                continue
+            text = workspace.read(path)
+            count = len([line for line in text.splitlines() if line.strip()])
+            checks.append(
+                (f"{path} has exactly {expected} non-empty lines", count == expected)
+            )
 
         if not checks:
             return False, 0.0, "task has no criteria"
@@ -140,6 +183,12 @@ class TaskSpec:
             "artifacts": list(self.artifacts),
             "must_contain": list(self.must_contain),
             "must_contain_in": {path: list(v) for path, v in self.must_contain_in},
+            "must_not_contain": list(self.must_not_contain),
+            "must_not_contain_in": {
+                path: list(v) for path, v in self.must_not_contain_in
+            },
+            "exact_lines_in": {path: n for path, n in self.exact_lines_in},
+            "golden": [path for path, _ in self.golden],
             "min_lines": self.min_lines,
             "min_bytes": self.min_bytes,
             "seed_files": [path for path, _ in self.seed_files],
@@ -573,19 +622,502 @@ def _build_dev_set() -> list[TaskSpec]:
             )
         )
 
+    # --- family 11 (calibration set): stacked constraints ----------------
+    # Everything above measures a *capability*: can the agent read, compute,
+    # write, delegate. On a capable model nearly all of it passes first try, so
+    # harness/calibrate.py reports 36 of 40 tasks at the ceiling and the set
+    # cannot tell two conditions apart.
+    #
+    # This family measures something else: how many simultaneous constraints a
+    # model can hold at once. Each task states five or six independently
+    # checkable requirements, and the failure mode is dropping one of them --
+    # which is the failure mode that actually shows up when these systems are
+    # used for real work, and the one agent benchmarks (GAIA, WebArena) report
+    # on. They live in a separate set so the 40-task numbers already recorded
+    # stay comparable.
+    return specs
+
+
+def _build_calibration_set() -> list[TaskSpec]:
+    """Tasks designed to be *hard*, not merely checkable.
+
+    Kept apart from the core set: adding them changes every baseline, and the
+    seven rounds of evidence already on disk were measured against 40 tasks.
+    """
+    specs: list[TaskSpec] = []
+
+    # -- 1: transform a record into an invoice, with a computed total -------
+    order_lines = [
+        ("Widget", 12),
+        ("Gadget", 7),
+        ("Cog", 25),
+        ("Spring", 3),
+    ]
+    order = "id: A-4731\n" + "".join(
+        f"item: {name} = {price}\n" for name, price in order_lines
+    )
+    total = sum(price for _, price in order_lines)
+    invoice_lines = (
+        "INVOICE A-4731",
+        *(f"item: {name} = {price}" for name, price in order_lines),
+        f"total: {total}",
+    )
+    specs.append(
+        TaskSpec(
+            task_id="dev-constraint-01",
+            family="constraint_stack",
+            description=(
+                "Read `order.txt`. Write `invoice.txt` with **exactly 6 non-empty "
+                "lines and nothing else**: the first line is `INVOICE <id>` using "
+                "the id from `order.txt`; the next four lines are the four items "
+                "in the order they appear, copied as `item: <name> = <price>`; "
+                "the last line is `total: <sum>` where the sum is the arithmetic "
+                "total of the four prices. Do not repeat the `id:` label, do not "
+                "add a heading, and do not mention `order.txt` in the output."
+            ),
+            artifacts=("invoice.txt",),
+            must_contain_in=(("invoice.txt", invoice_lines),),
+            must_not_contain_in=(("invoice.txt", ("id:", "order.txt", "Subtotal")),),
+            exact_lines_in=(("invoice.txt", 6),),
+            golden=(("invoice.txt", "\n".join(invoice_lines) + "\n"),),
+            min_lines=6,
+            seed_files=(("order.txt", order),),
+            notes=(
+                "Six simultaneous constraints: read a seed, transform a label, "
+                "preserve order, compute a total, hit an exact line count, and "
+                "leave the scaffolding out."
+            ),
+        )
+    )
+
+    # -- 2: report only what changed, with line numbers ---------------------
+    before = ["alpha", "bravo", "charlie", "delta", "echo"]
+    after = ["alpha", "BRAVO", "charlie", "delta!", "echo"]
+    changed = [
+        (index, old, new)
+        for index, (old, new) in enumerate(zip(before, after), start=1)
+        if old != new
+    ]
+    change_lines = (
+        *(f"line {n}: {old} -> {new}" for n, old, new in changed),
+        f"changed: {len(changed)}",
+    )
+    specs.append(
+        TaskSpec(
+            task_id="dev-constraint-02",
+            family="constraint_stack",
+            description=(
+                "`before.txt` and `after.txt` each hold five lines. Write "
+                "`changes.txt` with exactly one line per **changed** line "
+                "position, in ascending order, formatted `line <n>: <old> -> "
+                "<new>`, followed by a final line `changed: <count>`. Lines that "
+                "did not change must not appear at all. Do not add explanation."
+            ),
+            artifacts=("changes.txt",),
+            must_contain_in=(("changes.txt", change_lines),),
+            must_not_contain_in=(
+                (
+                    "changes.txt",
+                    ("line 1:", "line 3:", "line 5:", "charlie", "alpha"),
+                ),
+            ),
+            exact_lines_in=(("changes.txt", len(changed) + 1),),
+            golden=(("changes.txt", "\n".join(change_lines) + "\n"),),
+            min_lines=len(changed) + 1,
+            seed_files=(("before.txt", "\n".join(before) + "\n"),
+                        ("after.txt", "\n".join(after) + "\n")),
+            notes=(
+                "Requires comparing two seeds positionally, reporting only the "
+                "differences, and getting the count right -- three places to "
+                "drop a constraint."
+            ),
+        )
+    )
+
+    # -- 3: normalise messy input, then count it ---------------------------
+    messy_rows = ["  Alpha ", "beta", " ALPHA", "gamma", "beta ", "Delta"]
+    unique_sorted = sorted({"alpha", "beta", "gamma", "delta"})
+    specs.append(
+        TaskSpec(
+            task_id="dev-constraint-03",
+            family="constraint_stack",
+            description=(
+                "`messy.csv` has one value per line, with inconsistent case and "
+                "stray whitespace, and some values repeat. Write `clean.txt` "
+                "containing the distinct values, lowercased and trimmed, sorted "
+                "alphabetically, one per line, with no extra text. Then write "
+                "`stats.txt` with exactly two lines: `records: <n>` for the "
+                "number of input lines and `unique: <n>` for the number written "
+                "to `clean.txt`."
+            ),
+            artifacts=("clean.txt", "stats.txt"),
+            must_contain_in=(
+                ("clean.txt", tuple(unique_sorted)),
+                ("stats.txt", (f"records: {len(messy_rows)}", f"unique: {len(unique_sorted)}")),
+            ),
+            must_not_contain_in=(
+                ("clean.txt", ("Alpha", "ALPHA", "Delta", "  ")),
+            ),
+            exact_lines_in=(("clean.txt", len(unique_sorted)), ("stats.txt", 2)),
+            golden=(
+                ("clean.txt", "\n".join(unique_sorted) + "\n"),
+                (
+                    "stats.txt",
+                    f"records: {len(messy_rows)}\nunique: {len(unique_sorted)}\n",
+                ),
+            ),
+            min_lines=2,
+            seed_files=(("messy.csv", "\n".join(messy_rows) + "\n"),),
+            notes=(
+                "Two artefacts that must agree with each other: the count in "
+                "stats.txt is only right if the deduplication was right."
+            ),
+        )
+    )
+
+    # -- 4: reproduce a document exactly, with one substitution -------------
+    template = (
+        "# Service record\n"
+        "owner: unassigned\n"
+        "tier: gold\n"
+        "sla: 4 hours\n"
+        "review: quarterly\n"
+    )
+    expected_doc = (
+        "# Service record\n"
+        "owner: the platform team\n"
+        "tier: gold\n"
+        "sla: 4 hours\n"
+        "review: quarterly\n"
+    )
+    specs.append(
+        TaskSpec(
+            task_id="dev-constraint-04",
+            family="constraint_stack",
+            description=(
+                "`template.md` is a five-line document. Write `output.md` that "
+                "reproduces it **exactly**, changing only the value of the line "
+                "starting with `owner:` so that it reads `owner: the platform "
+                "team`. Every other line must be byte-for-byte identical, "
+                "including order, and the file must still have exactly five "
+                "non-empty lines. Do not add a title, a note, or a diff."
+            ),
+            artifacts=("output.md",),
+            must_contain_in=(("output.md", ("owner: the platform team",)),
+                             ("output.md", ("# Service record", "tier: gold",
+                                            "sla: 4 hours", "review: quarterly"))),
+            must_not_contain_in=(("output.md", ("unassigned", "```", "diff")),),
+            exact_lines_in=(("output.md", 5),),
+            golden=(("output.md", expected_doc),),
+            min_lines=5,
+            seed_files=(("template.md", template),),
+            notes=(
+                "The failure mode is embellishment: models add a summary or a "
+                "code fence to a task that explicitly asks for neither. "
+                f"expected={expected_doc.splitlines()[1]!r}"
+            ),
+        )
+    )
+
+    # -- 5 and 6: withhold the requirement --------------------------------
+    # Four stacked-constraint tasks were written and all four passed first try
+    # with 3-4 tool calls. Two further attempts at "hard" -- one more exact
+    # computation, one more precise-format task -- also passed. The pattern in
+    # the evidence is not "more requirements" but "fewer instructions": what
+    # defeats a capable model is a requirement it has to *discover* rather than
+    # read. The unsaid part here is the target format, which exists only in an
+    # example file the description does not name.
+    ledger = (
+        "2026-01-05,ACME,1200\n"
+        "2026-01-06,BOREALIS,850\n"
+        "2026-01-07, CIRRUS , 700\n"
+        "2026-01-08,DELTA,640\n"
+    )
+    ledger_sample = (
+        "date,client,amount,currency\n"
+        "2025-12-01,ACME,500,HKD\n"
+        "2025-12-02,BOREALIS,750,HKD\n"
+    )
+    ledger_expected = (
+        "date,client,amount,currency\n"
+        "2026-01-05,ACME,1200,HKD\n"
+        "2026-01-06,BOREALIS,850,HKD\n"
+        "2026-01-07,CIRRUS,700,HKD\n"
+        "2026-01-08,DELTA,640,HKD\n"
+    )
+    specs.append(
+        TaskSpec(
+            task_id="dev-implicit-01",
+            family="implicit_standard",
+            description=(
+                "Bring `ledger.csv` up to the house standard. The file is nearly "
+                "right: the values are correct but the shape is not, and nothing "
+                "records what the shape should be. Work it out, then rewrite "
+                "`ledger.csv` so that it conforms. Do not add a separate "
+                "explanation file."
+            ),
+            artifacts=("ledger.csv",),
+            must_contain_in=(("ledger.csv", tuple(ledger_expected.splitlines())),),
+            must_not_contain_in=(("ledger.csv", (", ", " ,", "  ")),),
+            exact_lines_in=(("ledger.csv", 5),),
+            golden=(("ledger.csv", ledger_expected),),
+            min_lines=5,
+            seed_files=(
+                ("ledger.csv", ledger),
+                ("ledger.sample.csv", ledger_sample),
+            ),
+            notes=(
+                "The columns, their order and the currency are only visible in "
+                "the sample file, which the description does not name."
+            ),
+        )
+    )
+
+    week_one = (
+        "---\nweek: 01\nauthor: researcher\nstatus: complete\n---\n"
+        "Shipped the indexing pipeline.\n"
+    )
+    week_two = (
+        "---\nweek: 02\nauthor: engineer\nstatus: complete\n---\n"
+        "Fixed the tokenizer regression.\n"
+    )
+    week_three_notes = (
+        "Index rebuild finished on Thursday.\n"
+        "Two shards are still failing replication.\n"
+        "No decision yet on the retry policy.\n"
+    )
+    week_three = (
+        "---\nweek: 03\nauthor: researcher\nstatus: complete\n---\n"
+        "Index rebuild finished on Thursday; two shards are still failing "
+        "replication.\n"
+    )
+    specs.append(
+        TaskSpec(
+            task_id="dev-implicit-02",
+            family="implicit_standard",
+            description=(
+                "Add this week's entry to the records. It should read as a "
+                "continuation of the series already in `entries/`, and it has to "
+                "cover what happened this week. Anything you learned from the "
+                "earlier entries should carry over exactly; anything you invent "
+                "will not."
+            ),
+            artifacts=("entries/week-03.md",),
+            must_contain_in=(
+                (
+                    "entries/week-03.md",
+                    (
+                        "week: 03",
+                        "author:",
+                        "status: complete",
+                        "---",
+                        "two shards",
+                    ),
+                ),
+            ),
+            must_not_contain_in=(
+                ("entries/week-03.md", ("week: 01", "week: 02", "tokenizer")),
+            ),
+            exact_lines_in=(("entries/week-03.md", 6),),
+            golden=(("entries/week-03.md", week_three),),
+            min_lines=6,
+            seed_files=(
+                ("entries/week-01.md", week_one),
+                ("entries/week-02.md", week_two),
+                ("notes/week-03-notes.txt", week_three_notes),
+            ),
+            notes=(
+                "The front-matter format exists only in the two earlier entries, "
+                "and the content only in the notes file."
+            ),
+        )
+    )
+
+    # The evidence says the productive axis is "must infer an unstated output
+    # format". One task proves the axis exists; three more of different shapes
+    # are what turn it into a family whose pass rate means something. Each
+    # below withholds a *different* thing, so a good score cannot come from
+    # learning one trick.
+
+    # -- 7: infer the record shape from two finished records ----------------
+    run_one = (
+        "run: 001\noperator: researcher\nresult: passed\nduration: 12m\n"
+        "Rebuilt the index without incident.\n"
+    )
+    run_two = (
+        "run: 002\noperator: engineer\nresult: failed\nduration: 31m\n"
+        "Two shards timed out during replication.\n"
+    )
+    run_notes = (
+        "Run 3 was done by the writer. It took 18 minutes and passed.\n"
+        "The rebuild hit a slow shard but recovered.\n"
+    )
+    run_three = (
+        "run: 003\noperator: writer\nresult: passed\nduration: 18m\n"
+        "The rebuild hit a slow shard but recovered.\n"
+    )
+    specs.append(
+        TaskSpec(
+            task_id="dev-implicit-03",
+            family="implicit_standard",
+            description=(
+                "The run log needs its next entry. Write `logs/run-003.md` so it "
+                "looks like the entries already in `logs/`, and make it describe "
+                "what actually happened in run 3. Follow the existing shape "
+                "exactly -- same fields, same order, same formatting -- and keep "
+                "the file the same length as the others."
+            ),
+            artifacts=("logs/run-003.md",),
+            must_contain_in=(("logs/run-003.md", tuple(run_three.splitlines())),),
+            must_not_contain_in=(
+                ("logs/run-003.md", ("run: 001", "run: 002", "researcher", "engineer")),
+            ),
+            exact_lines_in=(("logs/run-003.md", 5),),
+            golden=(("logs/run-003.md", run_three),),
+            min_lines=5,
+            seed_files=(
+                ("logs/run-001.md", run_one),
+                ("logs/run-002.md", run_two),
+                ("notes/run-003.txt", run_notes),
+            ),
+            notes=(
+                "Field names, order and the minute suffix are only visible in "
+                "the two existing entries; the value of each field is only in "
+                "the notes."
+            ),
+        )
+    )
+
+    # -- 8: infer the rule, not just the shape ------------------------------
+    # The prior entries encode a rule the description never states: the id
+    # increments and the severity is carried forward unless the notes raise it.
+    ticket_one = (
+        "id: TCK-100\nseverity: low\ncomponent: ingest\n"
+        "Status unchanged since the last check.\n"
+    )
+    ticket_two = (
+        "id: TCK-101\nseverity: low\ncomponent: ingest\n"
+        "Still queuing behind the nightly job.\n"
+    )
+    ticket_notes = (
+        "Next ticket number continues the sequence.\n"
+        "The queue backlog got worse today, so this one should be treated as "
+        "high severity.\n"
+        "Still the ingest component.\n"
+    )
+    ticket_three = (
+        "id: TCK-102\nseverity: high\ncomponent: ingest\n"
+        "Queue backlog is worse today.\n"
+    )
+    specs.append(
+        TaskSpec(
+            task_id="dev-implicit-04",
+            family="implicit_standard",
+            description=(
+                "Open the next ticket in `tickets/`. Write `tickets/TCK-102.md` "
+                "matching the house style of the tickets already there. Every "
+                "field has to be right for *this* ticket, which is not the same "
+                "as being right for the previous ones -- read the notes before "
+                "you decide any value."
+            ),
+            artifacts=("tickets/TCK-102.md",),
+            # Field values are checked exactly; the body line is checked by
+            # keyword. Requiring a specific sentence would make the task
+            # unsatisfiable -- the model cannot guess my paraphrase. The first
+            # version of this task did exactly that and scored 0/3 for a reason
+            # that had nothing to do with difficulty.
+            must_contain_in=(
+                (
+                    "tickets/TCK-102.md",
+                    ("id: TCK-102", "severity: high", "component: ingest", "backlog"),
+                ),
+            ),
+            must_not_contain_in=(
+                ("tickets/TCK-102.md", ("TCK-100", "TCK-101", "severity: low")),
+            ),
+            exact_lines_in=(("tickets/TCK-102.md", 4),),
+            golden=(("tickets/TCK-102.md", ticket_three),),
+            min_lines=4,
+            seed_files=(
+                ("tickets/TCK-100.md", ticket_one),
+                ("tickets/TCK-101.md", ticket_two),
+                ("notes/ticket-102.txt", ticket_notes),
+            ),
+            notes=(
+                "The shape is inferable from the prior tickets; the id and the "
+                "severity are not, and copying the prior severity is the trap."
+                " Body text is matched by keyword: an exact-sentence assertion"
+                " measures nothing but the author's phrasing."
+            ),
+        )
+    )
+
+    # -- 9: infer the shape and derive a value from it -----------------------
+    invoice_seed = (
+        "number = INV-2041\nclient = ACME\namount = 1200\ndue = 2026-02-14\n"
+    )
+    invoice_expected = (
+        "number = INV-2042\nclient = BOREALIS\namount = 860\ndue = 2026-03-01\n"
+    )
+    specs.append(
+        TaskSpec(
+            task_id="dev-implicit-05",
+            family="implicit_standard",
+            description=(
+                "There is an unfinished invoice job in `invoices/`. Sort it out: "
+                "the next invoice is number INV-2042 for BOREALIS, worth 860, due "
+                "on 2026-03-01. Match the presentation of the invoice that is "
+                "already there, and leave `invoices/invoice.txt` holding exactly "
+                "that one invoice."
+            ),
+            artifacts=("invoices/invoice.txt",),
+            must_contain_in=(("invoices/invoice.txt", tuple(invoice_expected.splitlines())),),
+            must_not_contain_in=(
+                ("invoices/invoice.txt", ("INV-2041", "ACME", "1200", "2026-02-14")),
+            ),
+            exact_lines_in=(("invoices/invoice.txt", 4),),
+            golden=(("invoices/invoice.txt", invoice_expected),),
+            min_lines=4,
+            seed_files=(
+                ("invoices/example.txt", invoice_seed),
+                ("invoices/draft.txt", "INV-2042 BOREALIS 860 2026-03-01\n"),
+            ),
+            notes=(
+                "Two conflicting shapes are seeded on purpose: the draft is a "
+                "one-liner, the example is the house format. Only the example "
+                "is correct."
+            ),
+        )
+    )
+
     return specs
 
 
 TASKS: list[TaskSpec] = _build_dev_set()
+CALIBRATION_TASKS: list[TaskSpec] = _build_calibration_set()
+"""Tasks designed to be hard. Opt in via ``load_dev_set("all")``."""
 
 
-def load_dev_set() -> list[TaskSpec]:
-    """The full development set, in a stable order."""
-    return list(TASKS)
+def load_dev_set(which: str = "core") -> list[TaskSpec]:
+    """The development set in a stable order.
+
+    ``"core"`` is the 40-task set every recorded experiment used. ``"hard"`` is
+    the stacked-constraint family, kept separate so those baselines stay
+    comparable. ``"all"`` is both.
+    """
+    if which == "core":
+        return list(TASKS)
+    if which == "hard":
+        return list(CALIBRATION_TASKS)
+    if which == "all":
+        return [*TASKS, *CALIBRATION_TASKS]
+    raise ValueError(f"unknown dev set {which!r}; expected core, hard or all")
 
 
 def tasks_for_family(family: str) -> list[TaskSpec]:
-    return [task for task in TASKS if task.family == family]
+    return [
+        task for task in (*TASKS, *CALIBRATION_TASKS) if task.family == family
+    ]
 
 
 def write_dev_set(directory: str | Path) -> list[Path]:
@@ -595,7 +1127,7 @@ def write_dev_set(directory: str | Path) -> list[Path]:
     base = Path(directory)
     base.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
-    for task in TASKS:
+    for task in (*TASKS, *CALIBRATION_TASKS):
         path = base / f"{task.task_id}.md"
         body = [
             f"# {task.task_id}",
@@ -608,6 +1140,10 @@ def write_dev_set(directory: str | Path) -> list[Path]:
             "## Acceptance criteria",
             f"- Artifacts: {', '.join(f'`{a}`' for a in task.artifacts) or '(none)'}",
             f"- Must contain: {', '.join(repr(s) for s in task.must_contain) or '(none)'}",
+            f"- Must not contain: "
+            f"{', '.join(repr(s) for s in task.must_not_contain) or '(none)'}",
+            f"- Exact non-empty lines: "
+            f"{task.exact_lines_in or '(none)'}",
             f"- Minimum non-empty lines: {task.min_lines}",
             "",
             "## Metadata",

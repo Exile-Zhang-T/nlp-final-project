@@ -1,14 +1,14 @@
 # Calibration report — which tasks can measure anything
 
-Source logs: `report-real-budget12.runs.jsonl`, `report-real-docker-noroom.runs.jsonl`, `report-real-families.runs.jsonl`, `report-real-guarded-noroom.runs.jsonl`, `report-real-noroom.runs.jsonl`, `report-real.runs.jsonl`
-Tasks seen: 40 · minimum runs per task: 4
+Source logs: `report-real-budget12.runs.jsonl`, `report-real-docker-noroom.runs.jsonl`, `report-real-families.runs.jsonl`, `report-real-guarded-noroom.runs.jsonl`, `report-real-hard-fixed.runs.jsonl`, `report-real-noroom.runs.jsonl`, `report-real.runs.jsonl`
+Tasks seen: 49 · minimum runs per task: 3
 
 Runs that ran out of steps are excluded from the pass rates below: a run cut short by the budget measures the budget, not the task. Their count is kept in the `Pinned` column.
 
 | Verdict | Tasks | Share | Meaning |
 |---|---|---|---|
-| **headroom** | 4 | 10.0% | mixed results — the only tasks that carry information |
-| ceiling | 36 | 90.0% | passed every run — no headroom |
+| **headroom** | 5 | 10.2% | mixed results — the only tasks that carry information |
+| ceiling | 44 | 89.8% | passed every run — no headroom |
 | floor | 0 | 0.0% | failed every run — broken or impossible |
 | thin | 0 | 0.0% | not enough runs to judge |
 | budget-bound | 0 | 0.0% | every run was cut short by the budget |
@@ -16,6 +16,7 @@ Runs that ran out of steps are excluded from the pass rates below: a run cut sho
 | Task | Family | Runs | Passed | Rate | Mean tools | Budget | Pinned | Verdict |
 |---|---|---|---|---|---|---|---|---|
 | `dev-code-01` | code_writing | 4/4 | 3 | 75% | 2.8 | — | 0 | headroom |
+| `dev-implicit-02` | implicit_standard | 3/3 | 2 | 67% | 11.0 | 20 | 0 | headroom |
 | `dev-team-01` | team_convention | 23/24 | 22 | 96% | 7.1 | 20 | 1 | headroom |
 | `dev-team-04` | team_convention | 23/24 | 17 | 74% | 7.6 | 20 | 1 | headroom |
 | `dev-team-05` | team_convention | 23/24 | 16 | 70% | 6.0 | 20 | 1 | headroom |
@@ -23,6 +24,10 @@ Runs that ran out of steps are excluded from the pass rates below: a run cut sho
 | `dev-brief-02` | ambiguous_brief | 4/4 | 4 | 100% | 5.0 | — | 0 | ceiling |
 | `dev-code-02` | code_writing | 4/4 | 4 | 100% | 6.2 | — | 0 | ceiling |
 | `dev-code-03` | code_writing | 4/4 | 4 | 100% | 4.0 | — | 0 | ceiling |
+| `dev-constraint-01` | constraint_stack | 3/3 | 3 | 100% | 2.7 | 20 | 0 | ceiling |
+| `dev-constraint-02` | constraint_stack | 3/3 | 3 | 100% | 5.0 | 20 | 0 | ceiling |
+| `dev-constraint-03` | constraint_stack | 3/3 | 3 | 100% | 4.7 | 20 | 0 | ceiling |
+| `dev-constraint-04` | constraint_stack | 3/3 | 3 | 100% | 3.7 | 20 | 0 | ceiling |
 | `dev-edit-01` | file_editing | 4/4 | 4 | 100% | 3.2 | — | 0 | ceiling |
 | `dev-edit-02` | file_editing | 4/4 | 4 | 100% | 4.5 | — | 0 | ceiling |
 | `dev-edit-03` | file_editing | 4/4 | 4 | 100% | 3.5 | — | 0 | ceiling |
@@ -39,6 +44,10 @@ Runs that ran out of steps are excluded from the pass rates below: a run cut sho
 | `dev-harvest-01` | source_harvesting | 4/4 | 4 | 100% | 3.5 | — | 0 | ceiling |
 | `dev-harvest-02` | source_harvesting | 4/4 | 4 | 100% | 2.5 | — | 0 | ceiling |
 | `dev-harvest-03` | source_harvesting | 4/4 | 4 | 100% | 3.2 | — | 0 | ceiling |
+| `dev-implicit-01` | implicit_standard | 3/3 | 3 | 100% | 9.0 | 20 | 0 | ceiling |
+| `dev-implicit-03` | implicit_standard | 3/3 | 3 | 100% | 6.3 | 20 | 0 | ceiling |
+| `dev-implicit-04` | implicit_standard | 3/3 | 3 | 100% | 10.3 | 20 | 0 | ceiling |
+| `dev-implicit-05` | implicit_standard | 3/3 | 3 | 100% | 6.0 | 20 | 0 | ceiling |
 | `dev-note-01` | note_taking | 4/4 | 4 | 100% | 2.2 | — | 0 | ceiling |
 | `dev-note-02` | note_taking | 4/4 | 4 | 100% | 2.0 | — | 0 | ceiling |
 | `dev-note-03` | note_taking | 4/4 | 4 | 100% | 1.8 | — | 0 | ceiling |
@@ -72,4 +81,4 @@ These hit the step ceiling at least once, so their pass rate mixes the task with
 
 ## What to do about the ceiling
 
-36 of 40 tasks passed every run. Replacing all of them is not the goal -- a dev set needs a stable baseline. The goal is to add, next to each ability being tested, a variant the model currently fails, and to keep the probe subset large enough that its result is not a coin flip.
+44 of 49 tasks passed every run. Replacing all of them is not the goal -- a dev set needs a stable baseline. The goal is to add, next to each ability being tested, a variant the model currently fails, and to keep the probe subset large enough that its result is not a coin flip.

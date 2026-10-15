@@ -66,6 +66,10 @@ python harness/mutate.py --out docs/mutation-report.md
 # 6c. 看看哪些任务真的有区分度（只读日志，不花钱、不联网）
 python harness/calibrate.py --out docs/calibration.md
 
+# 6d. 跑"难度仪器"那一组（9 个故意做难的任务，默认不参与评测）
+python harness/run_eval.py --backend deepseek --dev-set hard --max-steps 20 \
+  --repeats 3 --out docs/report-real-hard.md
+
 # 7. 用真实 DeepSeek 模型跑一遍（需要 API key，约 15 分钟）
 export DEEPSEEK_API_KEY=...     # 从不写入仓库
 python harness/run_eval.py --backend deepseek --ablation --out docs/report-real.md
@@ -86,7 +90,9 @@ python harness/run_eval.py --backend deepseek --sandbox docker --ablation \
 | **6** | 20 步 + 容器沙箱 + 群聊不注入 | 60.0% | **90.0%** | 两个"学生"任务 **0/4 → 4/4**，这才是干净的可归因结果 |
 | **7** | 20 步 + **默认沙箱** + 群聊不注入 | 60.0% | **100.0%** | 换成新默认后端重跑，结论一致；探针上 **0/4 → 4/4** |
 
-**还有一个必须一起看的数字**：把 290 次真实模型运行按任务统计（`python harness/calibrate.py`），**40 个任务里 36 个每次都通过，只有 4 个有区分度**。整份开发集对"有工具的强模型"只有 3 个任务真正在测东西。完整表在 `docs/calibration.md`——这既是下一步最该做的事，也说明该改哪几个。
+**还有一个必须一起看的数字**：把真实模型运行按任务统计（`python harness/calibrate.py`），**49 个任务里 44 个每次都通过，只有 5 个有区分度**。整份开发集对"有工具的强模型"只有 3 个核心任务真正在测东西。完整表在 `docs/calibration.md`——这既是下一步最该做的事，也说明该改哪几个。
+
+**我按这个结论试着造过三次更难的题，三次都没做成**（详见 [技术报告](docs/技术报告.md) 第 18 节）：叠加 5–6 条显式约束（12/12 通过）、把格式藏进一个没点名的样例文件（3/3 通过）、再藏规则（修掉我自己写错的一条断言之后，27 次运行通过 26 次）。结论是一条负向规律：**明写的要求强模型几乎不会漏，从样例归纳格式它也做得到**。这 9 个新任务因此保留为**仪器**（`--dev-set hard`，默认不参与评测），而不是"难题集"。
 
 每一轮都在报告里留了原始日志（`docs/report-real*.md` / `.runs.jsonl`），包括那次看起来"记忆有害"的第四轮（`docs/report-real-budget12.*`）——**没有删，也没有改**。
 

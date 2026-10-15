@@ -10,10 +10,13 @@ import json
 import tempfile
 from pathlib import Path
 
+import pytest
+
 from agentevo import TASKS, build_scenario, load_dev_set
 from agentevo.metrics import Metrics, RunRecord
 from agentevo.report import render_report
 from agentevo.tasks import REPEATED_FAMILIES, REPETITIONS, TaskSpec
+from agentevo.workspace import Workspace
 
 
 # ---------------------------------------------------------------------------
@@ -586,3 +589,112 @@ def test_report_says_so_when_the_probes_did_not_move() -> None:
         )
     text = render_report(metrics=metrics)
     assert "made no difference on the tasks it was supposed to affect" in text
+
+
+# ---------------------------------------------------------------------------
+# the calibration set: tasks that are hard on purpose
+# ---------------------------------------------------------------------------
+def test_the_calibration_set_is_opt_in(tmp_path: Path) -> None:
+    """Adding hard tasks must not silently move every recorded baseline."""
+    assert len(load_dev_set()) == 40
+    assert len(load_dev_set("core")) == 40
+    hard = load_dev_set("hard")
+    assert len(hard) == 9
+    assert {spec.family for spec in hard} == {
+        "constraint_stack",
+        "implicit_standard",
+    }
+    assert len(load_dev_set("all")) == 49
+    assert {spec.task_id for spec in hard} <= {
+        spec.task_id for spec in load_dev_set("all")
+    }
+    with pytest.raises(ValueError):
+        load_dev_set("impossible")
+
+
+def test_every_golden_solution_passes(tmp_path: Path) -> None:
+    """Proof of solvability.
+
+    For a deliberately hard task, "the model failed" and "the criteria are
+    impossible" look identical from outside. Every task in the calibration set
+    therefore ships a reference solution, and this test applies it to a fresh
+    workspace and requires a clean pass. If a criterion is unreachable, this
+    fails instead of the model.
+    """
+    hard = load_dev_set("hard")
+    assert all(spec.golden for spec in hard), "every hard task needs a golden"
+    for spec in hard:
+        workspace = Workspace("solver", tmp_path / spec.task_id)
+        for path, content in spec.seed_map().items():
+            workspace.write(path, content)
+        for path, content in spec.golden:
+            workspace.write(path, content)
+        ok, score, detail = spec.verify(workspace)
+        assert ok, f"{spec.task_id} rejects its own reference solution: {detail}"
+        assert score == 1.0
+
+
+def test_a_hard_task_rejects_padding_and_forbidden_content(tmp_path: Path) -> None:
+    """The two criteria the core set could not express before this round."""
+    spec = {s.task_id: s for s in load_dev_set("hard")}["dev-constraint-01"]
+
+    padded = Workspace("solver", tmp_path / "padded")
+    for path, content in spec.seed_map().items():
+        padded.write(path, content)
+    for path, content in spec.golden:
+        padded.write(path, content + "\nNote: this is the invoice you asked for.\n")
+    ok, score, detail = spec.verify(padded)
+    assert not ok, "an extra line must break an exact line count"
+    assert score < 1.0
+
+    scaffolded = Workspace("solver", tmp_path / "scaffolded")
+    for path, content in spec.seed_map().items():
+        scaffolded.write(path, content)
+    scaffolded.write("invoice.txt", "id: A-4731\nINVOICE A-4731\ntotal: 47\n")
+    ok, _, detail = spec.verify(scaffolded)
+    assert not ok, "copying the seed label back must be rejected"
+    assert "id:" in detail
+
+
+def test_hard_tasks_stack_several_independent_constraints() -> None:
+    """The point of the family is breadth of simultaneous requirements."""
+    for spec in load_dev_set("hard"):
+        kinds = [
+            bool(spec.artifacts),
+            bool(spec.must_contain_in),
+            bool(spec.must_not_contain_in),
+            bool(spec.exact_lines_in),
+            bool(spec.seed_files),
+        ]
+        assert sum(kinds) >= 4, (
+            f"{spec.task_id} only exercises {sum(kinds)} kinds of criterion; "
+            "the family exists to stack them"
+        )
+
+
+def test_no_task_demands_a_sentence_the_model_could_not_obtain() -> None:
+    """A criterion that asserts my own phrasing measures nothing.
+
+    ``dev-implicit-04`` originally required the body line "Queue backlog
+    worsened; treat as high severity." -- a paraphrase I wrote. No model could
+    produce that exact sentence, so the task scored 0/3 for a reason that had
+    nothing to do with difficulty. A sentence-length needle is only fair if the
+    model can copy it from something it was given.
+    """
+    for spec in load_dev_set("hard"):
+        seeds = "\n".join(
+            content for _, content in spec.seed_files
+        )
+        golden = dict(spec.golden)
+        for path, needles in spec.must_contain_in:
+            for needle in needles:
+                looks_like_a_sentence = " " in needle and needle.rstrip().endswith(".")
+                if not looks_like_a_sentence:
+                    continue
+                assert needle in seeds, (
+                    f"{spec.task_id} requires {needle!r}, which appears in no "
+                    "seed file; the model cannot guess the author's phrasing"
+                )
+                assert needle in golden.get(path, ""), (
+                    f"{spec.task_id}'s own golden solution omits {needle!r}"
+                )

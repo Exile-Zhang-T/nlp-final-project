@@ -236,7 +236,20 @@ def render(
 
 
 def discover() -> list[Path]:
-    return sorted((ROOT / "docs").glob("*.runs.jsonl"))
+    """Every run log, minus the ones recorded against a known-bad instrument.
+
+    A ``*-prefix`` log is one whose task set was later found to be broken --
+    currently the first run of the hard set, where one criterion demanded a
+    sentence no model could produce. Pooling it with the corrected run would
+    make that task look discriminating for a reason that is entirely an
+    artefact of the fix, so it is kept in the repository as evidence and left
+    out of the statistics.
+    """
+    return sorted(
+        path
+        for path in (ROOT / "docs").glob("*.runs.jsonl")
+        if "-prefix" not in path.name
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -261,7 +274,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.logs:
         paths = [p for p in args.logs if p.exists()]
     else:
-        paths = sorted((ROOT / "docs").glob("report-real*.runs.jsonl")) if not args.all else discover()
+        paths = (
+            sorted(
+                p
+                for p in (ROOT / "docs").glob("report-real*.runs.jsonl")
+                if "-prefix" not in p.name
+            )
+            if not args.all
+            else discover()
+        )
     paths = [p for p in paths if p.exists()]
     if not paths:
         print("no run logs found")
