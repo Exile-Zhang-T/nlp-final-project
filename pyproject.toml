@@ -12,6 +12,9 @@ dependencies = []
 [project.optional-dependencies]
 dev = ["pytest>=8", "hypothesis>=6"]
 real = ["httpx>=0.27"]
+# Only needed to run the conformance test against the official MCP SDK; the
+# server itself uses the standard library alone so any host can launch it.
+mcp = ["mcp>=1.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

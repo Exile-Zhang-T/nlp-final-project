@@ -14,9 +14,20 @@ NLP 期末项目（MAIE5221 / ARIN5202）：一个**与任何 agent 框架解耦
 - **进化机制**：TF-IDF 检索 → 注入 prompt → 用后回写成功/失败 → 定期蒸馏 → 低效经验按权重淘汰
 - **评测 harness**：自动统计完成率、耗时、工具调用数、重试次数、提问次数，并输出报告；支持"开/关记忆"消融对照
 
+## 与 dsh 集成
+
+记忆与进化已通过 **MCP server** 接进 DeepSeek Harness，并端到端验证：
+
+```bash
+python integrations/dsh/make_patch.py --out /tmp/agentevo-dsh.yml
+dsh headless --patch /tmp/agentevo-dsh.yml "列出 mcp__agentevo__ 下的工具"
+```
+
+dsh 会把五个工具暴露成 `mcp__agentevo__memory_retrieve` 等。选 MCP 而非 Cordis 插件的原因、以及"验到了什么程度"的证据，见 [集成说明](integrations/dsh/README.md)。
+
 ## 现在**不**能做到的（明确边界）
 
-- 尚未接入 dsh 插件
+- **只接了工具层，没替换 dsh 的 agent loop**（那需要 Cordis 插件，当前需求不要求）
 - **"学习效果"由确定性 mock 模型证明，未经真实大模型验证**——机制可测，但"真实模型也会变强"尚未证实
 - 默认沙箱是子进程级"约定隔离"；容器后端已实现但默认关闭（评测要跑上百次，容器启动会主导耗时）
 - agent 顺序执行，因此任务板的 CAS 从未在真实并发竞争中触发
