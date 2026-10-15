@@ -1,0 +1,262 @@
+"""Model backends.
+
+Two implementations share one interface:
+
+* :class:`ScriptedLLM` / :class:`RuleLLM` -- deterministic, offline, free. All
+  tests and the default demo use these, so results are reproducible without an
+  API key.
+* :class:`DeepSeekLLM` -- the real backend. Assignment constraint 2.6 forbids
+  OpenAI/Anthropic APIs, so this talks to DeepSeek over plain HTTP rather than
+  going through the OpenAI SDK.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from typing import Callable, Protocol
+
+from .errors import LLMError, MalformedResponse, MissingAPIKey
+
+DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+DEFAULT_DEEPSEEK_MODEL = "deepseek-chat"
+
+
+@dataclass(frozen=True)
+class Message:
+    """One turn handed to the model."""
+
+    role: str
+    content: str
+
+
+@dataclass
+class Usage:
+    """Token accounting, so the harness can report cost."""
+
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    calls: int = 0
+
+    @property
+    def total_tokens(self) -> int:
+        return self.prompt_tokens + self.completion_tokens
+
+
+class LLM(Protocol):
+    """The single method every backend must provide."""
+
+    def complete(self, messages: list[Message]) -> str:  # pragma: no cover
+        ...
+
+
+# ---------------------------------------------------------------------------
+# Deterministic backends
+# ---------------------------------------------------------------------------
+class ScriptedLLM:
+    """Returns pre-written replies in order.
+
+    Used by unit tests that need to pin down exact model output, including
+    malformed output.
+    """
+
+    def __init__(self, replies: list[str], *, name: str = "scripted") -> None:
+        self.name = name
+        self._replies = list(replies)
+        self.calls: list[list[Message]] = []
+
+    @property
+    def remaining(self) -> int:
+        return len(self._replies)
+
+    def complete(self, messages: list[Message]) -> str:
+        self.calls.append(list(messages))
+        if not self._replies:
+            raise LLMError(
+                f"{self.name}: script exhausted after {len(self.calls)} call(s)"
+            )
+        return self._replies.pop(0)
+
+
+class RuleLLM:
+    """Derives a reply from the conversation via a caller-supplied function.
+
+    The demo uses this to emulate a competent-but-simple teammate without any
+    network access.
+    """
+
+    def __init__(
+        self,
+        responder: Callable[[list[Message]], str],
+        *,
+        name: str = "rule",
+    ) -> None:
+        self.name = name
+        self._responder = responder
+        self.calls: list[list[Message]] = []
+
+    def complete(self, messages: list[Message]) -> str:
+        self.calls.append(list(messages))
+        return self._responder(list(messages))
+
+
+# ---------------------------------------------------------------------------
+# Real backend
+# ---------------------------------------------------------------------------
+@dataclass
+class DeepSeekLLM:
+    """Thin wrapper over DeepSeek's chat-completions endpoint."""
+
+    api_key: str = field(default="")
+    model: str = DEFAULT_DEEPSEEK_MODEL
+    base_url: str = DEFAULT_DEEPSEEK_BASE_URL
+    temperature: float = 0.0
+    timeout: float = 60.0
+    max_retries: int = 2
+    usage: Usage = field(default_factory=Usage)
+
+    def __post_init__(self) -> None:
+        if not self.api_key:
+            self.api_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+        if not self.api_key:
+            raise MissingAPIKey(
+                "DeepSeekLLM needs an API key: pass api_key= or set DEEPSEEK_API_KEY"
+            )
+
+    @property
+    def name(self) -> str:
+        return f"deepseek:{self.model}"
+
+    def complete(self, messages: list[Message]) -> str:
+        import httpx  # imported lazily so offline use needs no network stack
+
+        payload = {
+            "model": self.model,
+            "messages": [{"role": m.role, "content": m.content} for m in messages],
+            "temperature": self.temperature,
+            "stream": False,
+        }
+        url = f"{self.base_url.rstrip('/')}/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+
+        last_error: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                response = httpx.post(
+                    url, headers=headers, json=payload, timeout=self.timeout
+                )
+                response.raise_for_status()
+                body = response.json()
+                self.usage.calls += 1
+                usage = body.get("usage") or {}
+                self.usage.prompt_tokens += int(usage.get("prompt_tokens", 0))
+                self.usage.completion_tokens += int(usage.get("completion_tokens", 0))
+                try:
+                    return body["choices"][0]["message"]["content"]
+                except (KeyError, IndexError, TypeError) as exc:
+                    raise MalformedResponse(
+                        f"unexpected DeepSeek payload shape: {body!r}"
+                    ) from exc
+            except MalformedResponse:
+                raise
+            except Exception as exc:  # network / HTTP errors
+                last_error = exc
+                if attempt >= self.max_retries:
+                    break
+        raise LLMError(f"DeepSeek call failed after retries: {last_error}")
+
+
+# ---------------------------------------------------------------------------
+# Action protocol
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Action:
+    """A parsed model decision.
+
+    Exactly one of ``tool`` / ``final`` is set:
+
+    * ``tool`` -- call ``tools[tool]`` with ``args``, then continue the loop.
+    * ``final`` -- the agent is done; ``text`` is its answer.
+
+    ``thought`` is kept for the trajectory record (the report uses it to explain
+    failure modes).
+    """
+
+    thought: str = ""
+    tool: str | None = None
+    args: dict = field(default_factory=dict)
+    final: str | None = None
+
+    @property
+    def is_final(self) -> bool:
+        return self.final is not None
+
+
+_ACTION_EXAMPLE = (
+    '{"thought": "why", "tool": "write_file", "args": {"path": "out.md", "content": "..."}}'
+    " or "
+    '{"thought": "why", "final": "the answer"}'
+)
+
+
+def parse_action(text: str) -> Action:
+    """Parse one model reply into an :class:`Action`.
+
+    The model is asked to answer with a single JSON object. We tolerate fenced
+    code blocks and surrounding prose because real models add both; anything
+    else raises :class:`MalformedResponse` so the agent loop can retry.
+    """
+    if text is None:
+        raise MalformedResponse("model returned None")
+
+    payload = text.strip()
+    if not payload:
+        raise MalformedResponse("model returned an empty reply")
+
+    # Strip a ```json ... ``` fence if present.
+    if payload.startswith("```"):
+        lines = payload.splitlines()
+        if len(lines) >= 2 and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip().startswith("```"):
+            lines = lines[:-1]
+        payload = "\n".join(lines).strip()
+
+    # Fall back to the outermost {...} span when the model wraps JSON in prose.
+    if not payload.startswith("{"):
+        start = payload.find("{")
+        end = payload.rfind("}")
+        if start == -1 or end == -1 or end <= start:
+            raise MalformedResponse(
+                f"no JSON object found in reply: {text[:200]!r}"
+            )
+        payload = payload[start : end + 1]
+
+    try:
+        data = json.loads(payload)
+    except json.JSONDecodeError as exc:
+        raise MalformedResponse(f"reply is not valid JSON: {exc}") from exc
+
+    if not isinstance(data, dict):
+        raise MalformedResponse(f"reply must be a JSON object, got {type(data).__name__}")
+
+    thought = str(data.get("thought", ""))
+
+    if "final" in data and data["final"] is not None:
+        return Action(thought=thought, final=str(data["final"]))
+
+    tool = data.get("tool")
+    if not tool or not isinstance(tool, str):
+        raise MalformedResponse(
+            f"reply needs either 'tool' or 'final'. Expected something like {_ACTION_EXAMPLE}"
+        )
+
+    args = data.get("args") or {}
+    if not isinstance(args, dict):
+        raise MalformedResponse("'args' must be a JSON object")
+
+    return Action(thought=thought, tool=tool, args=args)

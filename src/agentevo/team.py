@@ -1,0 +1,548 @@
+"""Team coordination: roster, durable mailbox, and a shared task board.
+
+Covers assignment requirement 2.1 without depending on any third-party
+orchestration plugin:
+
+* **Roster** -- one Lead plus named teammates, each with capability tags so the
+  Lead can delegate by skill rather than round-robin.
+* **Durable mailbox** -- any member may message any other member. A message to
+  an offline member is queued and delivered when that member wakes. Storage is
+  an append-only JSONL log, so state survives a restart.
+* **Task board** -- tasks carry dependencies (a DAG) and every mutation is
+  compare-and-set on a revision counter, so two members cannot silently
+  overwrite each other.
+
+The log is the source of truth; in-memory state is a projection replayed at
+construction time. That mirrors how the production harness behaves and makes
+crash-recovery testable.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable, Iterator, Literal
+
+from .errors import (
+    DependencyCycle,
+    DuplicateMember,
+    MailboxFull,
+    MemberLimitReached,
+    MessageTooLarge,
+    StaleRevision,
+    TaskAlreadyClaimed,
+    TaskAlreadyDone,
+    TaskBlocked,
+    TaskLimitReached,
+    TeamError,
+    UnknownMember,
+    UnknownTask,
+)
+
+Role = Literal["lead", "teammate"]
+MemberStatus = Literal["idle", "running", "inactive", "failed"]
+TaskStatus = Literal["open", "in_progress", "done", "cancelled"]
+
+DEFAULT_MAX_MEMBERS = 8
+DEFAULT_MAX_TASKS = 256
+DEFAULT_MAX_PENDING_PER_MEMBER = 64
+DEFAULT_MAX_MESSAGE_BYTES = 65_536
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+@dataclass
+class Member:
+    name: str
+    role: Role
+    skills: tuple[str, ...] = ()
+    status: MemberStatus = "idle"
+
+    @property
+    def is_lead(self) -> bool:
+        return self.role == "lead"
+
+    def as_dict(self) -> dict:
+        return {
+            "name": self.name,
+            "role": self.role,
+            "skills": list(self.skills),
+            "status": self.status,
+        }
+
+
+@dataclass
+class Task:
+    task_id: str
+    title: str
+    details: str = ""
+    deps: tuple[str, ...] = ()
+    write_scopes: tuple[str, ...] = ()
+    status: TaskStatus = "open"
+    owner: str | None = None
+    revision: int = 0
+
+    @property
+    def is_done(self) -> bool:
+        return self.status == "done"
+
+    def as_dict(self) -> dict:
+        return {
+            "task_id": self.task_id,
+            "title": self.title,
+            "details": self.details,
+            "deps": list(self.deps),
+            "write_scopes": list(self.write_scopes),
+            "status": self.status,
+            "owner": self.owner,
+            "revision": self.revision,
+        }
+
+
+@dataclass(frozen=True)
+class Message:
+    message_id: str
+    sender: str
+    target: str
+    content: str
+    created_at: str
+    sequence: int
+
+    def as_dict(self) -> dict:
+        return {
+            "message_id": self.message_id,
+            "sender": self.sender,
+            "target": self.target,
+            "content": self.content,
+            "created_at": self.created_at,
+            "sequence": self.sequence,
+        }
+
+
+@dataclass(frozen=True)
+class Delivery:
+    """Outcome of a send: ``accepted`` means it landed in a live inbox."""
+
+    message_id: str
+    status: Literal["accepted", "queued"]
+
+    @property
+    def delivered_now(self) -> bool:
+        return self.status == "accepted"
+
+
+class Team:
+    """Roster + mailbox + task board, persisted as an append-only JSONL log."""
+
+    def __init__(
+        self,
+        log_path: str | os.PathLike[str],
+        *,
+        max_members: int = DEFAULT_MAX_MEMBERS,
+        max_tasks: int = DEFAULT_MAX_TASKS,
+        max_pending_per_member: int = DEFAULT_MAX_PENDING_PER_MEMBER,
+        max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES,
+        clock: Callable[[], datetime] = _utcnow,
+    ) -> None:
+        self.log_path = Path(log_path)
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        self.max_members = max_members
+        self.max_tasks = max_tasks
+        self.max_pending_per_member = max_pending_per_member
+        self.max_message_bytes = max_message_bytes
+        self._clock = clock
+
+        self._members: dict[str, Member] = {}
+        self._tasks: dict[str, Task] = {}
+        self._messages: dict[str, Message] = {}
+        self._pending: dict[str, list[str]] = {}  # member -> queued message ids
+        self._delivered: set[str] = set()
+        self._task_seq = 0
+        self._message_seq = 0
+        self._replay()
+
+    # -- persistence -------------------------------------------------------
+    def _append(self, event: dict) -> None:
+        with self.log_path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(event, ensure_ascii=False) + "\n")
+
+    def _replay(self) -> None:
+        if not self.log_path.exists():
+            return
+        with self.log_path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                line = line.strip()
+                if line:
+                    self._apply(json.loads(line))
+
+    def _apply(self, event: dict) -> None:
+        kind = event.get("kind")
+        if kind == "member":
+            member = Member(
+                name=event["name"],
+                role=event["role"],
+                skills=tuple(event.get("skills", ())),
+                status=event.get("status", "idle"),
+            )
+            self._members[member.name] = member
+            self._pending.setdefault(member.name, [])
+        elif kind == "member_status":
+            member = self._members.get(event["name"])
+            if member is not None:
+                member.status = event["status"]
+        elif kind == "task":
+            task = Task(
+                task_id=event["task_id"],
+                title=event["title"],
+                details=event.get("details", ""),
+                deps=tuple(event.get("deps", ())),
+                write_scopes=tuple(event.get("write_scopes", ())),
+                status=event.get("status", "open"),
+                owner=event.get("owner"),
+                revision=event.get("revision", 0),
+            )
+            self._tasks[task.task_id] = task
+            self._task_seq = max(self._task_seq, _numeric_suffix(task.task_id))
+        elif kind == "task_update":
+            task = self._tasks[event["task_id"]]
+            task.status = event["status"]
+            task.owner = event.get("owner")
+            task.revision = event["revision"]
+            if "deps" in event:
+                task.deps = tuple(event["deps"])
+        elif kind == "message":
+            message = Message(
+                message_id=event["message_id"],
+                sender=event["sender"],
+                target=event["target"],
+                content=event["content"],
+                created_at=event["created_at"],
+                sequence=event["sequence"],
+            )
+            self._messages[message.message_id] = message
+            self._message_seq = max(self._message_seq, message.sequence)
+            self._pending.setdefault(message.target, []).append(message.message_id)
+        elif kind == "delivered":
+            message_id = event["message_id"]
+            self._delivered.add(message_id)
+            queue = self._pending.get(event["target"], [])
+            if message_id in queue:
+                queue.remove(message_id)
+        else:  # pragma: no cover - defensive
+            raise TeamError(f"unknown event kind in log: {kind!r}")
+
+    def _commit(self, event: dict) -> None:
+        self._apply(event)
+        self._append(event)
+
+    # -- roster ------------------------------------------------------------
+    def add_member(
+        self,
+        name: str,
+        *,
+        role: Role = "teammate",
+        skills: tuple[str, ...] | list[str] = (),
+    ) -> Member:
+        if name in self._members:
+            raise DuplicateMember(f"member {name!r} already exists")
+        if len(self._members) >= self.max_members:
+            raise MemberLimitReached(
+                f"team already has {len(self._members)} members (max {self.max_members})"
+            )
+        member = Member(name=name, role=role, skills=tuple(skills))
+        self._commit({**member.as_dict(), "kind": "member"})
+        return member
+
+    def get_member(self, name: str) -> Member:
+        try:
+            return self._members[name]
+        except KeyError as exc:
+            raise UnknownMember(f"no member named {name!r}") from exc
+
+    def set_status(self, name: str, status: MemberStatus) -> None:
+        self.get_member(name)  # raises UnknownMember
+        self._commit({"kind": "member_status", "name": name, "status": status})
+
+    def roster(self) -> list[Member]:
+        return sorted(self._members.values(), key=lambda m: (not m.is_lead, m.name))
+
+    def members_with_skill(self, skill: str) -> list[Member]:
+        return [m for m in self.roster() if skill in m.skills]
+
+    # -- mailbox -----------------------------------------------------------
+    def send(self, sender: str, target: str, content: str) -> Delivery:
+        self.get_member(sender)
+        recipient = self.get_member(target)
+
+        size = len(content.encode("utf-8"))
+        if size > self.max_message_bytes:
+            raise MessageTooLarge(
+                f"message is {size} bytes (limit {self.max_message_bytes})"
+            )
+
+        queue = self._pending.setdefault(target, [])
+        if len(queue) >= self.max_pending_per_member:
+            raise MailboxFull(
+                f"{target!r} already has {len(queue)} pending messages "
+                f"(limit {self.max_pending_per_member})"
+            )
+
+        self._message_seq += 1
+        message = Message(
+            message_id=f"msg-{self._message_seq:04d}",
+            sender=sender,
+            target=target,
+            content=content,
+            created_at=self._clock().isoformat(),
+            sequence=self._message_seq,
+        )
+        self._commit({"kind": "message", **message.as_dict()})
+
+        # A live (idle or running) member receives immediately; anything else
+        # stays queued until it wakes.
+        if recipient.status in {"idle", "running"}:
+            self._commit(
+                {"kind": "delivered", "message_id": message.message_id, "target": target}
+            )
+            return Delivery(message_id=message.message_id, status="accepted")
+        return Delivery(message_id=message.message_id, status="queued")
+
+    def inbox(self, name: str) -> list[Message]:
+        """Undelivered messages for ``name``, oldest first."""
+        self.get_member(name)
+        ids = self._pending.get(name, [])
+        return [self._messages[i] for i in ids if i not in self._delivered]
+
+    def acknowledge(self, name: str, message_id: str) -> None:
+        self.get_member(name)
+        if message_id not in self._messages:
+            raise TeamError(f"no message {message_id!r}")
+        if message_id in self._delivered:
+            return
+        self._commit({"kind": "delivered", "message_id": message_id, "target": name})
+
+    def transcript(self) -> list[Message]:
+        return sorted(self._messages.values(), key=lambda m: m.sequence)
+
+    # -- task board --------------------------------------------------------
+    def add_task(
+        self,
+        title: str,
+        *,
+        details: str = "",
+        deps: tuple[str, ...] | list[str] = (),
+        write_scopes: tuple[str, ...] | list[str] = (),
+    ) -> Task:
+        active = [t for t in self._tasks.values() if t.status != "cancelled"]
+        if len(active) >= self.max_tasks:
+            raise TaskLimitReached(
+                f"board already holds {len(active)} active tasks (max {self.max_tasks})"
+            )
+        for dep in deps:
+            if dep not in self._tasks:
+                raise UnknownTask(f"dependency {dep!r} does not exist")
+
+        self._task_seq += 1
+        task = Task(
+            task_id=f"task-{self._task_seq}",
+            title=title,
+            details=details,
+            deps=tuple(deps),
+            write_scopes=tuple(write_scopes),
+        )
+        self._commit({"kind": "task", **task.as_dict()})
+        return task
+
+    def get_task(self, task_id: str) -> Task:
+        try:
+            return self._tasks[task_id]
+        except KeyError as exc:
+            raise UnknownTask(f"no task {task_id!r}") from exc
+
+    def list_tasks(self, *, include_cancelled: bool = False) -> list[Task]:
+        tasks = list(self._tasks.values())
+        if not include_cancelled:
+            tasks = [t for t in tasks if t.status != "cancelled"]
+        return sorted(tasks, key=lambda t: _numeric_suffix(t.task_id))
+
+    def ready_tasks(self) -> list[Task]:
+        """Open tasks whose dependencies are all complete."""
+        return [
+            t
+            for t in self.list_tasks()
+            if t.status == "open" and self.dependencies_met(t.task_id)
+        ]
+
+    def dependencies_met(self, task_id: str) -> bool:
+        task = self.get_task(task_id)
+        return all(
+            self._tasks[dep].status == "done" for dep in task.deps if dep in self._tasks
+        )
+
+    def add_dependency(self, task_id: str, depends_on: str) -> Task:
+        """Add a dependency edge, rejecting anything that would create a cycle."""
+        task = self.get_task(task_id)
+        self.get_task(depends_on)
+        if task_id == depends_on:
+            raise DependencyCycle(f"{task_id!r} cannot depend on itself")
+        if _reaches(self._tasks, depends_on, task_id):
+            raise DependencyCycle(
+                f"adding {task_id!r} -> {depends_on!r} would close a cycle"
+            )
+        if depends_on in task.deps:
+            return task
+        new_deps = tuple(list(task.deps) + [depends_on])
+        revision = task.revision + 1
+        self._commit(
+            {
+                "kind": "task_update",
+                "task_id": task_id,
+                "status": task.status,
+                "owner": task.owner,
+                "revision": revision,
+                "deps": list(new_deps),
+            }
+        )
+        return task
+
+    def claim(self, task_id: str, member: str, *, expected_revision: int) -> Task:
+        task = self.get_task(task_id)
+        self.get_member(member)
+        self._check_revision(task, expected_revision)
+        if task.status == "done":
+            raise TaskAlreadyDone(f"{task_id!r} is already done")
+        if task.owner is not None and task.owner != member:
+            raise TaskAlreadyClaimed(
+                f"{task_id!r} is owned by {task.owner!r}, not {member!r}"
+            )
+        if not self.dependencies_met(task_id):
+            blocked = [d for d in task.deps if self._tasks[d].status != "done"]
+            raise TaskBlocked(f"{task_id!r} is waiting on {blocked}")
+        revision = task.revision + 1
+        self._commit(
+            {
+                "kind": "task_update",
+                "task_id": task_id,
+                "status": "in_progress",
+                "owner": member,
+                "revision": revision,
+            }
+        )
+        return task
+
+    def complete(self, task_id: str, member: str, *, expected_revision: int) -> Task:
+        task = self.get_task(task_id)
+        self._check_revision(task, expected_revision)
+        if task.owner is not None and task.owner != member:
+            raise TaskAlreadyClaimed(
+                f"{task_id!r} is owned by {task.owner!r}, not {member!r}"
+            )
+        revision = task.revision + 1
+        self._commit(
+            {
+                "kind": "task_update",
+                "task_id": task_id,
+                "status": "done",
+                "owner": member,
+                "revision": revision,
+            }
+        )
+        return task
+
+    def release(self, task_id: str, member: str, *, expected_revision: int) -> Task:
+        task = self.get_task(task_id)
+        self._check_revision(task, expected_revision)
+        if task.owner is not None and task.owner != member:
+            raise TaskAlreadyClaimed(
+                f"{task_id!r} is owned by {task.owner!r}, not {member!r}"
+            )
+        revision = task.revision + 1
+        self._commit(
+            {
+                "kind": "task_update",
+                "task_id": task_id,
+                "status": "open",
+                "owner": None,
+                "revision": revision,
+            }
+        )
+        return task
+
+    def cancel(self, task_id: str, *, expected_revision: int) -> Task:
+        task = self.get_task(task_id)
+        self._check_revision(task, expected_revision)
+        revision = task.revision + 1
+        self._commit(
+            {
+                "kind": "task_update",
+                "task_id": task_id,
+                "status": "cancelled",
+                "owner": None,
+                "revision": revision,
+            }
+        )
+        return task
+
+    def overlapping_scopes(self) -> list[tuple[str, str, str]]:
+        """Pairs of in-progress tasks that plan to touch the same path.
+
+        Advisory only -- it never blocks a claim, exactly like the production
+        harness's file hints. The report uses it to explain write conflicts.
+        """
+        in_progress = [t for t in self.list_tasks() if t.status == "in_progress"]
+        clashes: list[tuple[str, str, str]] = []
+        for i, left in enumerate(in_progress):
+            for right in in_progress[i + 1 :]:
+                shared = set(left.write_scopes) & set(right.write_scopes)
+                for scope in sorted(shared):
+                    clashes.append((left.task_id, right.task_id, scope))
+        return clashes
+
+    @staticmethod
+    def _check_revision(task: Task, expected_revision: int) -> None:
+        if task.revision != expected_revision:
+            raise StaleRevision(
+                f"{task.task_id!r} is at revision {task.revision}, "
+                f"caller used {expected_revision}"
+            )
+
+    # -- introspection -----------------------------------------------------
+    def snapshot(self) -> dict:
+        return {
+            "members": [m.as_dict() for m in self.roster()],
+            "tasks": [t.as_dict() for t in self.list_tasks(include_cancelled=True)],
+            "messages": [m.as_dict() for m in self.transcript()],
+            "pending": {k: list(v) for k, v in self._pending.items() if v},
+        }
+
+    def __iter__(self) -> Iterator[Member]:  # pragma: no cover - convenience
+        return iter(self.roster())
+
+
+def _numeric_suffix(task_id: str) -> int:
+    try:
+        return int(task_id.rsplit("-", 1)[-1])
+    except (ValueError, IndexError):  # pragma: no cover - defensive
+        return 0
+
+
+def _reaches(tasks: dict[str, Task], start: str, goal: str) -> bool:
+    """True when following dependencies from ``start`` eventually hits ``goal``."""
+    seen: set[str] = set()
+    stack = [start]
+    while stack:
+        current = stack.pop()
+        if current == goal:
+            return True
+        if current in seen:
+            continue
+        seen.add(current)
+        task = tasks.get(current)
+        if task is not None:
+            stack.extend(task.deps)
+    return False

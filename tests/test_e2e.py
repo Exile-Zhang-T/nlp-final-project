@@ -1,0 +1,176 @@
+"""End-to-end and ablation tests.
+
+These are the tests that justify the project's central claim, so they assert
+the direction of the effect rather than exact numbers.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from agentevo import TASKS, build_scenario, load_dev_set
+from agentevo.metrics import Metrics, RunRecord
+from agentevo.report import render_report
+from agentevo.tasks import REPEATED_FAMILIES, REPETITIONS, TaskSpec
+
+
+# ---------------------------------------------------------------------------
+# the dev set itself
+# ---------------------------------------------------------------------------
+def test_dev_set_shape() -> None:
+    specs = load_dev_set()
+    assert len(specs) == 20
+    families = {spec.family for spec in specs}
+    assert {"note_taking", "data_extraction", "code_writing", "multi_step"} <= families
+    for family in REPEATED_FAMILIES:
+        assert len([s for s in specs if s.family == family]) == REPETITIONS
+
+
+def test_every_task_is_self_consistent() -> None:
+    for spec in TASKS:
+        assert spec.task_id
+        assert spec.family
+        assert spec.description
+        assert spec.artifacts, f"{spec.task_id} has no artifacts to check"
+        for artifact in spec.artifacts:
+            # Only plain text is permitted by assignment constraint 2.4.
+            assert artifact.endswith((".md", ".txt", ".py")), artifact
+
+
+def test_minimum_line_budget_matches_the_repeated_families() -> None:
+    for spec in TASKS:
+        if spec.family in REPEATED_FAMILIES:
+            assert spec.min_lines >= 3, "repeated families must be non-trivial to pass"
+
+
+# ---------------------------------------------------------------------------
+# a full run
+# ---------------------------------------------------------------------------
+def test_full_dev_set_runs_and_reports(tmp_path: Path) -> None:
+    scenario = build_scenario(tmp_path / "run")
+    goal = scenario.run_specs(load_dev_set(), run_label="memory-on", distill_every=1)
+
+    assert len(goal.steps) == len(TASKS)
+    assert len(scenario.metrics.records()) == len(TASKS)
+    # Every task ends in one of the three documented outcomes.
+    assert {r.outcome for r in scenario.metrics.records()} <= {
+        "success",
+        "partial",
+        "failure",
+    }
+    assert goal.summary
+
+
+def test_memory_is_populated_by_a_full_run(tmp_path: Path) -> None:
+    scenario = build_scenario(tmp_path / "run")
+    scenario.run_specs(load_dev_set(), run_label="memory-on", distill_every=1)
+    stats = scenario.memory_stats()
+    trained = [s for s in stats.values() if s["episodes"]]
+    assert trained, "at least one agent should have recorded episodes"
+    assert sum(s["lessons_total"] for s in stats.values()) > 0
+    assert sum(s["skills_total"] for s in stats.values()) > 0
+
+
+def test_artifacts_land_in_isolated_directories(tmp_path: Path) -> None:
+    scenario = build_scenario(tmp_path / "run")
+    scenario.run_specs(load_dev_set()[:4], run_label="r", distill_every=1)
+    workspaces = scenario.registry.all()
+    roots = [str(ws.root) for ws in workspaces.values()]
+    assert len(set(roots)) == len(roots), "each agent needs its own directory"
+    for name, workspace in workspaces.items():
+        assert workspace.root.name == name
+
+
+def test_determinism_same_seed_same_result(tmp_path: Path) -> None:
+    """The mock backend must make a run reproducible."""
+    first = build_scenario(tmp_path / "a")
+    first.run_specs(load_dev_set(), run_label="r", distill_every=1)
+    second = build_scenario(tmp_path / "b")
+    second.run_specs(load_dev_set(), run_label="r", distill_every=1)
+
+    def fingerprint(scenario):
+        return [
+            (r.task_id, r.outcome, r.num_tool_calls, r.attempt_index)
+            for r in scenario.metrics.records()
+        ]
+
+    assert fingerprint(first) == fingerprint(second)
+
+
+# ---------------------------------------------------------------------------
+# ablation
+# ---------------------------------------------------------------------------
+def test_memory_improves_completion_on_the_dev_set(tmp_path: Path) -> None:
+    """The headline claim, asserted as a direction rather than a magnitude."""
+    off = build_scenario(tmp_path / "off", use_memory=False)
+    off.run_specs(load_dev_set(), run_label="memory-off", distill_every=0)
+    on = build_scenario(tmp_path / "on", use_memory=True)
+    on.run_specs(load_dev_set(), run_label="memory-on", distill_every=1)
+
+    off_rate = off.metrics.overall().completion_rate
+    on_rate = on.metrics.overall().completion_rate
+    assert on_rate > off_rate, (
+        f"memory-enabled runs should complete more tasks: {on_rate:.3f} vs {off_rate:.3f}"
+    )
+
+
+def test_later_attempts_benefit_from_memory(tmp_path: Path) -> None:
+    scenario = build_scenario(tmp_path / "on", use_memory=True)
+    scenario.run_specs(load_dev_set(), run_label="memory-on", distill_every=1)
+    curve = {row.label: row for row in scenario.metrics.by_attempt_index()}
+    assert "attempt 3" in curve and "attempt 4" in curve
+    assert curve["attempt 4"].completion_rate >= curve["attempt 1"].completion_rate
+
+
+def test_tasks_the_agent_can_already_do_are_unaffected(tmp_path: Path) -> None:
+    """Memory must not be credited for tasks that never needed it."""
+    breadth = [spec for spec in load_dev_set() if spec.family == "code_writing"]
+    off = build_scenario(tmp_path / "off", use_memory=False)
+    off.run_specs(breadth, run_label="off", distill_every=0)
+    assert off.metrics.overall().completion_rate == 1.0
+
+
+# ---------------------------------------------------------------------------
+# the report
+# ---------------------------------------------------------------------------
+def test_report_renders_every_required_section(tmp_path: Path) -> None:
+    off = build_scenario(tmp_path / "off", use_memory=False)
+    off.run_specs(load_dev_set(), run_label="memory-off", distill_every=0)
+    on = build_scenario(tmp_path / "on", use_memory=True)
+    on.run_specs(load_dev_set(), run_label="memory-on", distill_every=1)
+
+    combined = Metrics(tmp_path / "runs.jsonl")
+    combined.extend(off.metrics.records())
+    combined.extend(on.metrics.records())
+
+    text = render_report(
+        metrics=combined,
+        memory_stats=on.memory_stats(),
+        ablation=combined.compare_labels("memory-off", "memory-on"),
+    )
+    for heading in (
+        "Headline metrics",
+        "Evolution curve",
+        "Results by task family",
+        "Ablation",
+        "Failure modes",
+        "How memory evolved",
+        "How to reproduce",
+    ):
+        assert heading in text, f"report is missing the {heading} section"
+    assert "Task Completion Rate" in text
+    assert "memory OFF" in text and "memory ON" in text
+
+
+def test_report_flags_meaningless_mock_timings(tmp_path: Path) -> None:
+    scenario = build_scenario(tmp_path / "run")
+    scenario.run_specs(load_dev_set()[:3], run_label="r", distill_every=1)
+    text = render_report(metrics=scenario.metrics)
+    assert "Timing caveat" in text
+
+
+def test_report_handles_zero_runs() -> None:
+    text = render_report(metrics=Metrics())
+    assert "Task Completion Rate" in text
+    assert "No failed runs were recorded" in text

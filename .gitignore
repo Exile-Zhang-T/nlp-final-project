@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.hypothesis/
+build/
+dist/
+.venv/
+
+# Harness scratch space: every run writes workspaces, memory logs and raw
+# metrics here. The committed evidence is docs/report.md, not this.
+.eval-work/
+
+# Secrets. The real backend reads DEEPSEEK_API_KEY from the environment; never
+# let a .env file reach the repository.
+.env
+.env.*
+
+# OS noise
+.DS_Store

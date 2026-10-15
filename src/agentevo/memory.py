@@ -1,0 +1,633 @@
+"""Three-layer agent memory (assignment requirement 2.2).
+
+Each agent owns a directory holding:
+
+* ``episodes.jsonl``        -- episodic memory: one record per task attempt
+* ``lessons.jsonl``         -- semantic memory: distilled, reusable statements
+* ``lesson_feedback.jsonl`` -- append-only usage/success feedback for lessons
+* ``skills/*.md``           -- procedural memory: reusable operating templates
+
+Everything is plain text (``.jsonl`` / ``.md``), which satisfies requirement 2.4.
+
+Design note: lesson health is *derived*, never stored. ``used_count`` and
+``success_count`` are replayed from the feedback log, and ``status`` is computed
+from them. That keeps the files append-only and makes the pruning rule
+impossible to desynchronise from the data.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable, Literal
+
+from .errors import UnknownLesson
+
+# --- tunables (single source of truth, referenced by the docs) --------------
+MIN_RETRIEVAL_WEIGHT = 0.4
+"""Lessons below this weight are not offered to the model."""
+
+MIN_USES_FOR_PRUNE = 5
+"""A lesson must be tried this many times before it can be retired."""
+
+PRUNE_WEIGHT_THRESHOLD = 0.4
+"""Below this weight (and past MIN_USES_FOR_PRUNE) a lesson is deprecated."""
+
+DEFAULT_TOP_K = 3
+
+Outcome = Literal["success", "partial", "failure"]
+Kind = Literal["lesson", "skill"]
+
+
+def _utcnow() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def lesson_weight(success_count: int, used_count: int) -> float:
+    """Bayesian-smoothed success rate, always inside ``[0, 1]``.
+
+    An untried lesson scores 0.5 rather than 0, so brand-new experience still
+    gets a chance to prove itself instead of being buried immediately.
+    """
+    if used_count < 0 or success_count < 0:
+        raise ValueError("counts must be non-negative")
+    if success_count > used_count:
+        raise ValueError("success_count cannot exceed used_count")
+    return (success_count + 1) / (used_count + 2)
+
+
+@dataclass
+class Episode:
+    """One complete task attempt."""
+
+    episode_id: str
+    agent_id: str
+    task_id: str
+    task_family: str
+    task_description: str
+    outcome: Outcome
+    score: float
+    duration_sec: float
+    started_at: str = field(default_factory=_utcnow)
+    retrieved_lessons: list[str] = field(default_factory=list)
+    retrieved_skills: list[str] = field(default_factory=list)
+    num_tool_calls: int = 0
+    num_retries: int = 0
+    tool_calls: list[dict] = field(default_factory=list)
+    artifacts: list[str] = field(default_factory=list)
+    error: str | None = None
+
+    @property
+    def succeeded(self) -> bool:
+        return self.outcome == "success"
+
+    def as_dict(self) -> dict:
+        return {
+            "episode_id": self.episode_id,
+            "agent_id": self.agent_id,
+            "task_id": self.task_id,
+            "task_family": self.task_family,
+            "task_description": self.task_description,
+            "outcome": self.outcome,
+            "score": round(self.score, 6),
+            "duration_sec": round(self.duration_sec, 6),
+            "started_at": self.started_at,
+            "retrieved_lessons": list(self.retrieved_lessons),
+            "retrieved_skills": list(self.retrieved_skills),
+            "num_tool_calls": self.num_tool_calls,
+            "num_retries": self.num_retries,
+            "tool_calls": list(self.tool_calls),
+            "artifacts": list(self.artifacts),
+            "error": self.error,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Episode":
+        return cls(**data)
+
+
+@dataclass
+class Lesson:
+    """A distilled, reusable piece of experience."""
+
+    lesson_id: str
+    agent_id: str
+    task_family: str
+    statement: str
+    derived_from: list[str] = field(default_factory=list)
+    created_at: str = field(default_factory=_utcnow)
+    used_count: int = 0
+    success_count: int = 0
+    merge_count: int = 0
+
+    @property
+    def weight(self) -> float:
+        return lesson_weight(self.success_count, self.used_count)
+
+    @property
+    def status(self) -> Literal["active", "deprecated"]:
+        """Derived, not stored -- see the module docstring."""
+        if self.used_count >= MIN_USES_FOR_PRUNE and self.weight < PRUNE_WEIGHT_THRESHOLD:
+            return "deprecated"
+        return "active"
+
+    def as_dict(self) -> dict:
+        return {
+            "lesson_id": self.lesson_id,
+            "agent_id": self.agent_id,
+            "task_family": self.task_family,
+            "statement": self.statement,
+            "derived_from": list(self.derived_from),
+            "created_at": self.created_at,
+        }
+
+    def view(self) -> dict:
+        """Full read model, including derived health."""
+        return {
+            **self.as_dict(),
+            "used_count": self.used_count,
+            "success_count": self.success_count,
+            "merge_count": self.merge_count,
+            "evidence_count": len(self.derived_from) + self.merge_count,
+            "weight": round(self.weight, 6),
+            "status": self.status,
+        }
+
+
+@dataclass
+class Skill:
+    """A reusable operating template (procedural memory)."""
+
+    skill_id: str
+    name: str
+    task_family: str
+    body: str
+    agent_roles: list[str] = field(default_factory=list)
+    use_count: int = 0
+    success_count: int = 0
+
+    @property
+    def weight(self) -> float:
+        return lesson_weight(self.success_count, self.use_count)
+
+    @property
+    def status(self) -> Literal["active", "deprecated"]:
+        if self.use_count >= MIN_USES_FOR_PRUNE and self.weight < PRUNE_WEIGHT_THRESHOLD:
+            return "deprecated"
+        return "active"
+
+    def as_dict(self) -> dict:
+        return {
+            "skill_id": self.skill_id,
+            "name": self.name,
+            "task_family": self.task_family,
+            "agent_roles": list(self.agent_roles),
+            "use_count": self.use_count,
+            "success_count": self.success_count,
+            "weight": round(self.weight, 6),
+            "status": self.status,
+        }
+
+
+@dataclass(frozen=True)
+class Recalled:
+    """One memory item offered to the model, with the numbers behind it."""
+
+    kind: Kind
+    ref_id: str
+    text: str
+    similarity: float
+    weight: float
+    score: float
+
+
+class AgentMemory:
+    """The memory store for exactly one agent."""
+
+    def __init__(self, agent_id: str, root: str | os.PathLike[str]) -> None:
+        self.agent_id = agent_id
+        self.root = Path(root).expanduser().resolve()
+        self.root.mkdir(parents=True, exist_ok=True)
+        (self.root / "skills").mkdir(exist_ok=True)
+
+        self.episodes_path = self.root / "episodes.jsonl"
+        self.lessons_path = self.root / "lessons.jsonl"
+        self.feedback_path = self.root / "lesson_feedback.jsonl"
+        self.skill_feedback_path = self.root / "skill_feedback.jsonl"
+        self.merge_path = self.root / "lesson_merges.jsonl"
+
+        self._episodes: list[Episode] = []
+        self._lessons: dict[str, Lesson] = {}
+        self._skills: dict[str, Skill] = {}
+        self._skill_feedback: dict[str, list[bool]] = {}
+        self._episode_seq = 0
+        self._lesson_seq = 0
+        self._skill_seq = 0
+        self._reload()
+
+    # -- loading -----------------------------------------------------------
+    def _reload(self) -> None:
+        self._episodes.clear()
+        self._lessons.clear()
+        self._skills.clear()
+        self._skill_feedback.clear()
+        self._episode_seq = 0
+        self._lesson_seq = 0
+        self._skill_seq = 0
+
+        for data in _read_jsonl(self.episodes_path):
+            episode = Episode.from_dict(data)
+            self._episodes.append(episode)
+            self._episode_seq = max(self._episode_seq, _suffix(episode.episode_id))
+
+        for data in _read_jsonl(self.lessons_path):
+            lesson = Lesson(**data)
+            self._lessons[lesson.lesson_id] = lesson
+            self._lesson_seq = max(self._lesson_seq, _suffix(lesson.lesson_id))
+
+        for data in _read_jsonl(self.feedback_path):
+            lesson = self._lessons.get(data["lesson_id"])
+            if lesson is None:
+                continue
+            lesson.used_count += 1
+            if data.get("success"):
+                lesson.success_count += 1
+
+        for data in _read_jsonl(self.merge_path):
+            lesson = self._lessons.get(data["lesson_id"])
+            if lesson is not None:
+                lesson.merge_count += len(data.get("episode_ids", ()))
+
+        for path in sorted((self.root / "skills").glob("*.md")):
+            skill = _parse_skill(path)
+            self._skills[skill.skill_id] = skill
+            self._skill_seq = max(self._skill_seq, _suffix(skill.skill_id))
+
+        for data in _read_jsonl(self.skill_feedback_path):
+            outcomes = self._skill_feedback.setdefault(data["skill_id"], [])
+            outcomes.append(bool(data.get("success")))
+        for skill_id, outcomes in self._skill_feedback.items():
+            skill = self._skills.get(skill_id)
+            if skill is not None:
+                skill.use_count = len(outcomes)
+                skill.success_count = sum(1 for o in outcomes if o)
+
+    # -- episodes ----------------------------------------------------------
+    def record_episode(self, episode: Episode) -> Episode:
+        self._episode_seq += 1
+        if not episode.episode_id:
+            episode.episode_id = f"ep-{self._episode_seq:05d}"
+        self._episodes.append(episode)
+        _append_jsonl(self.episodes_path, episode.as_dict())
+        return episode
+
+    def episodes(self) -> list[Episode]:
+        return list(self._episodes)
+
+    def episodes_for_family(self, task_family: str) -> list[Episode]:
+        return [e for e in self._episodes if e.task_family == task_family]
+
+    def families(self) -> list[str]:
+        return sorted({e.task_family for e in self._episodes})
+
+    # -- lessons -----------------------------------------------------------
+    def add_lesson(
+        self,
+        statement: str,
+        *,
+        task_family: str,
+        derived_from: Iterable[str] = (),
+    ) -> Lesson:
+        self._lesson_seq += 1
+        lesson = Lesson(
+            lesson_id=f"ls-{self._lesson_seq:04d}",
+            agent_id=self.agent_id,
+            task_family=task_family,
+            statement=statement.strip(),
+            derived_from=list(derived_from),
+        )
+        self._lessons[lesson.lesson_id] = lesson
+        _append_jsonl(self.lessons_path, lesson.as_dict())
+        return lesson
+
+    def lessons(self, *, include_deprecated: bool = True) -> list[Lesson]:
+        items = sorted(self._lessons.values(), key=lambda lesson: lesson.lesson_id)
+        if include_deprecated:
+            return items
+        return [lesson for lesson in items if lesson.status == "active"]
+
+    def get_lesson(self, lesson_id: str) -> Lesson:
+        try:
+            return self._lessons[lesson_id]
+        except KeyError as exc:
+            raise UnknownLesson(
+                f"no lesson {lesson_id!r} for agent {self.agent_id!r}"
+            ) from exc
+
+    def record_feedback(self, lesson_id: str, *, success: bool) -> Lesson:
+        lesson = self.get_lesson(lesson_id)
+        lesson.used_count += 1
+        if success:
+            lesson.success_count += 1
+        _append_jsonl(
+            self.feedback_path, {"lesson_id": lesson_id, "success": bool(success)}
+        )
+        return lesson
+
+    def record_merge(self, lesson_id: str, episode_ids: Iterable[str]) -> Lesson:
+        """Attach extra supporting episodes to an existing lesson.
+
+        Distillation produces overlapping statements as the corpus grows. Rather
+        than storing near-duplicates (which would crowd the top-k retrieval
+        slots), the caller merges them and records the added evidence here.
+        """
+        lesson = self.get_lesson(lesson_id)
+        ids = [str(item) for item in episode_ids]
+        lesson.merge_count += len(ids)
+        _append_jsonl(self.merge_path, {"lesson_id": lesson_id, "episode_ids": ids})
+        return lesson
+
+    # -- skills ------------------------------------------------------------
+    def add_skill(
+        self,
+        name: str,
+        *,
+        task_family: str,
+        body: str,
+        agent_roles: Iterable[str] = (),
+    ) -> Skill:
+        self._skill_seq += 1
+        skill = Skill(
+            skill_id=f"sk-{self._skill_seq:04d}",
+            name=name,
+            task_family=task_family,
+            body=body.strip(),
+            agent_roles=list(agent_roles),
+        )
+        self._skills[skill.skill_id] = skill
+        path = self.root / "skills" / f"{skill.skill_id}-{_slug(name)}.md"
+        path.write_text(_render_skill(skill), encoding="utf-8")
+        return skill
+
+    def skills(self, *, include_deprecated: bool = True) -> list[Skill]:
+        items = sorted(self._skills.values(), key=lambda skill: skill.skill_id)
+        if include_deprecated:
+            return items
+        return [skill for skill in items if skill.status == "active"]
+
+    def record_skill_outcome(self, skill_id: str, *, success: bool) -> Skill:
+        skill = self._skills.get(skill_id)
+        if skill is None:
+            raise UnknownLesson(f"no skill {skill_id!r} for agent {self.agent_id!r}")
+        outcomes = self._skill_feedback.setdefault(skill_id, [])
+        outcomes.append(bool(success))
+        skill.use_count = len(outcomes)
+        skill.success_count = sum(1 for outcome in outcomes if outcome)
+        _append_jsonl(
+            self.skill_feedback_path, {"skill_id": skill_id, "success": bool(success)}
+        )
+        for path in (self.root / "skills").glob(f"{skill_id}-*.md"):
+            path.write_text(_render_skill(skill), encoding="utf-8")
+        return skill
+
+    # -- retrieval ---------------------------------------------------------
+    def retrieve(
+        self,
+        task_description: str,
+        *,
+        k: int = DEFAULT_TOP_K,
+        min_weight: float = MIN_RETRIEVAL_WEIGHT,
+        task_family: str | None = None,
+    ) -> list[Recalled]:
+        """Rank active memory by ``cosine_similarity * weight``.
+
+        Zero-similarity items are dropped: offering an unrelated lesson costs
+        prompt tokens and adds noise, so "no match" is a valid answer.
+        """
+        if k <= 0:
+            return []
+
+        lessons = [
+            lesson
+            for lesson in self.lessons(include_deprecated=False)
+            if lesson.weight >= min_weight
+            and (task_family is None or lesson.task_family == task_family)
+        ]
+        skills = [
+            skill
+            for skill in self.skills(include_deprecated=False)
+            if skill.weight >= min_weight
+            and (task_family is None or skill.task_family == task_family)
+        ]
+
+        pool: list[tuple[str, str, str, float]] = [
+            ("lesson", lesson.lesson_id, lesson.statement, lesson.weight)
+            for lesson in lessons
+        ] + [
+            ("skill", skill.skill_id, _skill_document(skill), skill.weight)
+            for skill in skills
+        ]
+        if not pool:
+            return []
+
+        similarities = _cosine_scores(
+            task_description, [text for _, _, text, _ in pool]
+        )
+        recalled: list[Recalled] = []
+        for (kind, ref_id, text, weight), similarity in zip(pool, similarities):
+            if similarity <= 0.0:
+                continue
+            recalled.append(
+                Recalled(
+                    kind=kind,  # type: ignore[arg-type]
+                    ref_id=ref_id,
+                    text=text,
+                    similarity=round(float(similarity), 6),
+                    weight=round(float(weight), 6),
+                    score=round(float(similarity) * float(weight), 6),
+                )
+            )
+        recalled.sort(key=lambda item: (-item.score, item.ref_id))
+        return recalled[:k]
+
+    def render_for_prompt(self, recalled: list[Recalled]) -> str:
+        """Format recalled memory for injection into a system prompt."""
+        if not recalled:
+            return ""
+        lines = ["Relevant experience from past tasks:"]
+        for item in recalled:
+            label = "Lesson" if item.kind == "lesson" else "Skill"
+            lines.append(
+                f"- [{label} {item.ref_id}] (score {item.score:.3f}) {item.text}"
+            )
+        return "\n".join(lines)
+
+    # -- evolution ---------------------------------------------------------
+    def prune(self) -> list[Lesson]:
+        """Lessons that have been tried enough and still underperform."""
+        return [lesson for lesson in self.lessons() if lesson.status == "deprecated"]
+
+    def deprecate(self, lesson_id: str) -> Lesson:
+        """Force-retire a lesson by recording enough failures to cross the bar."""
+        lesson = self.get_lesson(lesson_id)
+        attempts = 0
+        while lesson.status != "deprecated" and attempts < _MAX_PRUNE_ATTEMPTS:
+            self.record_feedback(lesson_id, success=False)
+            attempts += 1
+        return lesson
+
+    def stats(self) -> dict:
+        active = self.lessons(include_deprecated=False)
+        return {
+            "agent_id": self.agent_id,
+            "episodes": len(self._episodes),
+            "lessons_total": len(self._lessons),
+            "lessons_active": len(active),
+            "lessons_deprecated": len(self._lessons) - len(active),
+            "skills_total": len(self._skills),
+            "families": self.families(),
+        }
+
+
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
+_MAX_PRUNE_ATTEMPTS = 100
+"""Safety bound for :meth:`AgentMemory.deprecate` so it can never spin forever."""
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    out: list[dict] = []
+    with path.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            line = line.strip()
+            if line:
+                out.append(json.loads(line))
+    return out
+
+
+def _append_jsonl(path: Path, payload: dict) -> None:
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def _suffix(identifier: str) -> int:
+    try:
+        return int(identifier.rsplit("-", 1)[-1])
+    except (ValueError, IndexError):  # pragma: no cover - defensive
+        return 0
+
+
+def _slug(text: str) -> str:
+    cleaned = "".join(ch if ch.isalnum() else "-" for ch in text.lower())
+    return "-".join(part for part in cleaned.split("-") if part)[:48] or "skill"
+
+
+def _skill_document(skill: Skill) -> str:
+    return f"{skill.name}. {skill.body}"
+
+
+def _render_skill(skill: Skill) -> str:
+    front_matter = {
+        "skill_id": skill.skill_id,
+        "name": skill.name,
+        "task_family": skill.task_family,
+        "agent_roles": skill.agent_roles,
+        "use_count": skill.use_count,
+        "success_count": skill.success_count,
+        "weight": round(skill.weight, 6),
+        "status": skill.status,
+    }
+    lines = ["---"]
+    for key, value in front_matter.items():
+        if isinstance(value, list):
+            lines.append(f"{key}: [{', '.join(value)}]")
+        else:
+            lines.append(f"{key}: {value}")
+    lines.append("---")
+    lines.append("")
+    lines.append(skill.body)
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _parse_skill(path: Path) -> Skill:
+    text = path.read_text(encoding="utf-8")
+    meta: dict[str, str] = {}
+    body = text
+    if text.startswith("---"):
+        _, _, rest = text.partition("---")
+        front, _, body = rest.partition("---")
+        for line in front.strip().splitlines():
+            key, _, value = line.partition(":")
+            meta[key.strip()] = value.strip()
+
+    roles = [
+        item.strip()
+        for item in meta.get("agent_roles", "").strip("[]").split(",")
+        if item.strip()
+    ]
+    parts = path.stem.split("-")
+    fallback_id = "-".join(parts[:2]) if len(parts) >= 2 else path.stem
+    return Skill(
+        skill_id=meta.get("skill_id") or fallback_id,
+        name=meta.get("name", path.stem),
+        task_family=meta.get("task_family", "general"),
+        body=body.strip(),
+        agent_roles=roles,
+    )
+
+
+def _cosine_scores(query: str, documents: list[str]) -> list[float]:
+    """TF-IDF cosine similarity between one query and N documents.
+
+    Implemented directly rather than delegating to scikit-learn so the exact
+    behaviour is inspectable in a code review. With no shared vocabulary every
+    score is 0.0, which the caller treats as "no relevant memory".
+    """
+    import math
+    import re
+    from collections import Counter
+
+    pattern = re.compile(r"[a-z0-9]+")
+
+    def tokens(text: str) -> list[str]:
+        return pattern.findall(text.lower())
+
+    doc_tokens = [tokens(document) for document in documents]
+    query_tokens = tokens(query)
+    n_docs = len(documents)
+
+    vocab = sorted({term for doc in doc_tokens for term in doc} | set(query_tokens))
+    if not vocab:
+        return [0.0] * n_docs
+
+    doc_freq = {term: 0 for term in vocab}
+    for doc in doc_tokens:
+        for term in set(doc):
+            doc_freq[term] += 1
+    idf = {term: math.log((1 + n_docs) / (1 + doc_freq[term])) + 1.0 for term in vocab}
+
+    def vector(words: list[str]) -> dict[str, float]:
+        return {
+            term: count * idf[term] for term, count in Counter(words).items()
+        }
+
+    query_vec = vector(query_tokens)
+    query_norm = math.sqrt(sum(value * value for value in query_vec.values()))
+
+    scores: list[float] = []
+    for doc in doc_tokens:
+        doc_vec = vector(doc)
+        doc_norm = math.sqrt(sum(value * value for value in doc_vec.values()))
+        if query_norm == 0.0 or doc_norm == 0.0:
+            scores.append(0.0)
+            continue
+        dot = sum(query_vec.get(term, 0.0) * value for term, value in doc_vec.items())
+        scores.append(dot / (query_norm * doc_norm))
+    return scores

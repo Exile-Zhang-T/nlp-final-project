@@ -1,0 +1,369 @@
+"""The Lead: decompose a high-level goal, delegate it, then summarise.
+
+This is the piece assignment requirement 2.1 calls *autonomous delegation*:
+a human hands over one goal, and the Lead turns it into a task board entry per
+sub-goal, orders them with dependencies, assigns each to the teammate whose
+capability tags fit, and reports back.
+
+Two planning paths exist, mirroring the rest of the project:
+
+* :meth:`Orchestrator.plan` -- asks the model to decompose free text. Used when
+  a human types a goal with no explicit sub-tasks.
+* :meth:`Orchestrator.run_specs` -- takes sub-tasks that already carry
+  machine-checkable criteria. This is what the evaluation harness drives, so a
+  run's pass/fail never depends on a model's opinion of another model.
+
+Everything the Lead does is written to the team's log and to the metrics store,
+so the final report can reconstruct exactly who did what and when.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import dataclass, field
+from typing import Callable
+
+from .agent import Agent, AgentResult
+from .errors import TeamError
+from .evolution import Evolver
+from .llm import LLM, Message
+from .memory import AgentMemory
+from .metrics import Metrics, RunRecord
+from .tasks import TaskSpec
+from .team import Team
+
+LEAD_NAME = "lead"
+
+
+@dataclass
+class PlanStep:
+    """One sub-task proposed by the Lead."""
+
+    title: str
+    family: str
+    description: str
+    required_skill: str = ""
+    depends_on: list[str] = field(default_factory=list)
+    task_id: str = ""
+    owner: str = ""
+
+    def as_dict(self) -> dict:
+        return {
+            "title": self.title,
+            "family": self.family,
+            "description": self.description,
+            "required_skill": self.required_skill,
+            "depends_on": list(self.depends_on),
+            "task_id": self.task_id,
+            "owner": self.owner,
+        }
+
+
+@dataclass
+class StepResult:
+    step: PlanStep
+    result: AgentResult | None
+    task_status: str
+
+    @property
+    def succeeded(self) -> bool:
+        return self.result is not None and self.result.outcome == "success"
+
+
+@dataclass
+class GoalResult:
+    goal: str
+    steps: list[StepResult]
+    duration_sec: float
+    summary: str
+
+    @property
+    def completion_rate(self) -> float:
+        if not self.steps:
+            return 0.0
+        return sum(1 for step in self.steps if step.succeeded) / len(self.steps)
+
+    @property
+    def outcome(self) -> str:
+        if self.completion_rate >= 1.0:
+            return "success"
+        if self.completion_rate > 0.0:
+            return "partial"
+        return "failure"
+
+    def as_dict(self) -> dict:
+        return {
+            "goal": self.goal,
+            "outcome": self.outcome,
+            "completion_rate": round(self.completion_rate, 4),
+            "duration_sec": round(self.duration_sec, 4),
+            "summary": self.summary,
+            "steps": [
+                {
+                    **step.step.as_dict(),
+                    "status": step.task_status,
+                    "outcome": step.result.outcome if step.result else None,
+                }
+                for step in self.steps
+            ],
+        }
+
+
+class Orchestrator:
+    """Schedules sub-tasks across a team of agents."""
+
+    def __init__(
+        self,
+        team: Team,
+        agents: dict[str, Agent],
+        *,
+        lead_llm: LLM | None = None,
+        evolver: Evolver | None = None,
+        metrics: Metrics | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.team = team
+        self.agents = agents
+        self.lead_llm = lead_llm
+        self.evolver = evolver
+        self.metrics = metrics
+        self._clock = clock
+
+    # -- planning ----------------------------------------------------------
+    def plan(self, goal: str, *, max_steps: int = 5) -> list[PlanStep]:
+        """Decompose a free-text goal into steps.
+
+        Falls back to a single-step plan when no model is configured or the
+        reply cannot be parsed, so an outage never blocks execution.
+        """
+        if self.lead_llm is None:
+            return [
+                PlanStep(
+                    title=goal[:60],
+                    family="general",
+                    description=goal,
+                )
+            ]
+        prompt = (
+            "Split the goal below into at most "
+            f"{max_steps} sequential sub-tasks. Reply with JSON only:\n"
+            '{"steps": [{"title": "...", "family": "...", '
+            '"description": "...", "required_skill": "..."}]}\n\n'
+            f"Goal: {goal}"
+        )
+        try:
+            raw = self.lead_llm.complete([Message(role="user", content=prompt)])
+            start, end = raw.find("{"), raw.rfind("}")
+            payload = json.loads(raw[start : end + 1])
+            steps = [
+                PlanStep(
+                    title=str(item.get("title", "")).strip() or f"step {index}",
+                    family=str(item.get("family", "general")).strip() or "general",
+                    description=str(item.get("description", "")).strip(),
+                    required_skill=str(item.get("required_skill", "")).strip(),
+                )
+                for index, item in enumerate(payload.get("steps", []), start=1)
+            ]
+            if steps:
+                return steps[:max_steps]
+        except Exception:
+            pass
+        return [PlanStep(title=goal[:60], family="general", description=goal)]
+
+    # -- delegation --------------------------------------------------------
+    def _pick_owner(self, step: PlanStep) -> str:
+        """Choose a teammate by capability, falling back to round-robin."""
+        if step.required_skill:
+            matches = [
+                member
+                for member in self.team.roster()
+                if not member.is_lead and step.required_skill in member.skills
+            ]
+            if matches:
+                return matches[0].name
+        teammates = [m for m in self.team.roster() if not m.is_lead]
+        if teammates:
+            return teammates[0].name
+        return LEAD_NAME
+
+    # -- execution ---------------------------------------------------------
+    def run_specs(
+        self,
+        specs: list[TaskSpec],
+        *,
+        goal: str = "",
+        use_memory: bool = True,
+        run_label: str = "default",
+        distill_every: int = 0,
+        chain_dependencies: bool = False,
+    ) -> GoalResult:
+        """Turn specs into board tasks, delegate them, and execute in order.
+
+        ``chain_dependencies`` decides whether the board reflects a strict
+        pipeline (step *n* waits for step *n-1*) or independent work. The
+        evaluation harness leaves it off: one failed sub-task must not block
+        the measurement of every later one. Ordered execution is demonstrated
+        by the ``multi_step`` family and by the dedicated DAG tests.
+        """
+        started = self._clock()
+        goal = goal or (specs[0].description if specs else "")
+
+        steps: list[PlanStep] = []
+        previous_task_id: str | None = None
+        for spec in specs:
+            step = PlanStep(
+                title=spec.task_id,
+                family=spec.family,
+                description=spec.description,
+                required_skill=spec.family,
+            )
+            deps = (
+                [previous_task_id]
+                if chain_dependencies and previous_task_id
+                else []
+            )
+            board_task = self.team.add_task(
+                title=spec.task_id,
+                details=spec.description,
+                deps=deps,
+                write_scopes=list(spec.artifacts),
+            )
+            step.task_id = board_task.task_id
+            step.depends_on = deps
+            step.owner = self._pick_owner(step)
+            previous_task_id = board_task.task_id
+            steps.append(step)
+
+        results: list[StepResult] = []
+        attempts: dict[str, int] = {}
+
+        for step, spec in zip(steps, specs):
+            attempts[spec.family] = attempts.get(spec.family, 0) + 1
+            agent = self.agents.get(step.owner) or next(iter(self.agents.values()))
+            self.team.set_status(agent.name, "running")
+
+            # Seed any source material the task needs before the agent starts.
+            for path, content in spec.seed_map().items():
+                agent.workspace.write(path, content)
+
+            board_task = self.team.get_task(step.task_id)
+            try:
+                self.team.claim(
+                    step.task_id, agent.name, expected_revision=board_task.revision
+                )
+            except TeamError as exc:
+                # A blocked or contended claim is recorded, not raised: one
+                # stuck sub-task must not abort the whole goal.
+                self.team.set_status(agent.name, "idle")
+                if self.metrics is not None:
+                    self.metrics.record(
+                        RunRecord(
+                            task_id=spec.task_id,
+                            task_family=spec.family,
+                            agent_id=agent.name,
+                            outcome="failure",
+                            score=0.0,
+                            duration_sec=0.0,
+                            num_tool_calls=0,
+                            num_retries=0,
+                            attempt_index=attempts[spec.family],
+                            memory_enabled=use_memory,
+                            run_label=run_label,
+                            error=f"claim rejected: {exc}",
+                        )
+                    )
+                results.append(
+                    StepResult(
+                        step=step,
+                        result=None,
+                        task_status=self.team.get_task(step.task_id).status,
+                    )
+                )
+                continue
+
+            result = agent.run(
+                task_id=spec.task_id,
+                task_family=spec.family,
+                description=spec.description,
+                verify=spec.verify,
+                use_memory=use_memory,
+            )
+
+            board_task = self.team.get_task(step.task_id)
+            if result.outcome == "success":
+                self.team.complete(
+                    step.task_id, agent.name, expected_revision=board_task.revision
+                )
+            else:
+                self.team.release(
+                    step.task_id, agent.name, expected_revision=board_task.revision
+                )
+            self.team.set_status(agent.name, "idle")
+
+            if self.metrics is not None:
+                self.metrics.record(
+                    RunRecord(
+                        task_id=spec.task_id,
+                        task_family=spec.family,
+                        agent_id=agent.name,
+                        outcome=result.outcome,
+                        score=result.score,
+                        duration_sec=result.duration_sec,
+                        num_tool_calls=result.num_tool_calls,
+                        num_retries=result.num_retries,
+                        attempt_index=attempts[spec.family],
+                        memory_enabled=use_memory,
+                        run_label=run_label,
+                        error=result.error,
+                    )
+                )
+
+            results.append(
+                StepResult(
+                    step=step,
+                    result=result,
+                    task_status=self.team.get_task(step.task_id).status,
+                )
+            )
+
+            if distill_every and len(results) % distill_every == 0 and self.evolver is not None:
+                self.evolver.distill_all()
+
+        summary = self._summarise(goal, results)
+        return GoalResult(
+            goal=goal,
+            steps=results,
+            duration_sec=self._clock() - started,
+            summary=summary,
+        )
+
+    def _summarise(self, goal: str, results: list[StepResult]) -> str:
+        done = [r for r in results if r.succeeded]
+        artefacts: list[str] = []
+        for step in done:
+            if step.result is not None:
+                artefacts.extend(step.result.artifacts)
+        unique = sorted(set(artefacts))
+        lines = [
+            f"Goal: {goal}",
+            f"Completed {len(done)}/{len(results)} sub-task(s).",
+        ]
+        if unique:
+            lines.append("Produced: " + ", ".join(unique))
+        failed = [r.step.title for r in results if not r.succeeded]
+        if failed:
+            lines.append("Not completed: " + ", ".join(failed))
+        return "\n".join(lines)
+
+    # -- reporting ---------------------------------------------------------
+    def memory_stats(self) -> dict:
+        return {
+            name: agent.memory.stats()
+            for name, agent in self.agents.items()
+            if agent.memory is not None
+        }
+
+    @staticmethod
+    def memory_of(agent: Agent) -> AgentMemory | None:
+        return agent.memory

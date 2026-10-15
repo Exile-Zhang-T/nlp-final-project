@@ -1,0 +1,212 @@
+"""Agent-loop tests: tool use, retries, the step budget, and the sandbox."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from agentevo.agent import Agent
+from agentevo.llm import ScriptedLLM
+from agentevo.memory import AgentMemory
+from agentevo.workspace import Workspace
+
+
+def _write(path: str, content: str) -> str:
+    return json.dumps({"thought": "w", "tool": "write_file", "args": {"path": path, "content": content}})
+
+
+def _final(text: str = "done") -> str:
+    return json.dumps({"thought": "f", "final": text})
+
+
+def _verify_wrote(name: str, minimum: int = 1):
+    def verify(workspace: Workspace) -> tuple[bool, float, str]:
+        if not workspace.exists(name):
+            return False, 0.0, f"missing {name}"
+        lines = [l for l in workspace.read(name).splitlines() if l.strip()]
+        if len(lines) < minimum:
+            return False, len(lines) / max(minimum, 1), "too short"
+        return True, 1.0, "ok"
+
+    return verify
+
+
+def _agent(tmp_path: Path, replies: list[str], **kwargs) -> Agent:
+    return Agent(
+        "tester",
+        ScriptedLLM(replies),
+        Workspace("tester", tmp_path / "ws"),
+        memory=kwargs.pop("memory", None),
+        **kwargs,
+    )
+
+
+# ---------------------------------------------------------------------------
+# happy path
+# ---------------------------------------------------------------------------
+def test_agent_writes_a_file_and_finishes(tmp_path: Path) -> None:
+    agent = _agent(tmp_path, [_write("out.txt", "hello"), _final()])
+    result = agent.run(
+        task_id="t1", task_family="f", description="write it",
+        verify=_verify_wrote("out.txt"),
+    )
+    assert result.outcome == "success"
+    assert result.num_tool_calls == 1
+    assert result.artifacts == ["out.txt"]
+    assert result.answer == "done"
+
+
+def test_agent_records_an_episode(tmp_path: Path) -> None:
+    memory = AgentMemory("tester", tmp_path / "mem")
+    agent = _agent(tmp_path, [_write("a.md", "x"), _final()], memory=memory)
+    agent.run(task_id="t1", task_family="fam", description="d", verify=_verify_wrote("a.md"))
+    episodes = memory.episodes()
+    assert len(episodes) == 1
+    assert episodes[0].task_family == "fam"
+    assert episodes[0].outcome == "success"
+    assert episodes[0].num_tool_calls == 1
+
+
+def test_read_and_list_tools(tmp_path: Path) -> None:
+    replies = [
+        _write("data.txt", "line1\nline2"),
+        json.dumps({"tool": "read_file", "args": {"path": "data.txt"}}),
+        json.dumps({"tool": "list_files", "args": {"path": "."}}),
+        _final(),
+    ]
+    agent = _agent(tmp_path, replies)
+    result = agent.run(
+        task_id="t", task_family="f", description="d", verify=_verify_wrote("data.txt", 2)
+    )
+    assert result.outcome == "success"
+    assert [inv.tool for inv in result.invocations] == ["write_file", "read_file", "list_files"]
+    assert all(inv.ok for inv in result.invocations)
+
+
+# ---------------------------------------------------------------------------
+# recovery
+# ---------------------------------------------------------------------------
+def test_malformed_reply_is_retried(tmp_path: Path) -> None:
+    agent = _agent(tmp_path, ["not json", _write("a.txt", "x"), _final()])
+    result = agent.run(task_id="t", task_family="f", description="d", verify=_verify_wrote("a.txt"))
+    assert result.outcome == "success"
+    assert result.num_retries == 1
+
+
+def test_persistent_malformed_replies_eventually_fail(tmp_path: Path) -> None:
+    agent = _agent(tmp_path, ["bad", "bad", "bad", "bad"], max_retries=2)
+    result = agent.run(task_id="t", task_family="f", description="d", verify=_verify_wrote("a.txt"))
+    assert result.outcome == "failure"
+    assert "malformed" in (result.error or "")
+    assert result.num_retries == 3
+
+
+def test_step_budget_is_enforced(tmp_path: Path) -> None:
+    replies = [_write(f"f{i}.txt", "x") for i in range(10)]
+    agent = _agent(tmp_path, replies, max_steps=3)
+    result = agent.run(task_id="t", task_family="f", description="d", verify=_verify_wrote("missing.txt"))
+    assert "budget" in (result.error or "")
+    assert result.num_tool_calls == 3
+
+
+def test_unknown_tool_is_reported_but_not_fatal(tmp_path: Path) -> None:
+    replies = [
+        json.dumps({"tool": "launch_missiles", "args": {}}),
+        _write("a.txt", "x"),
+        _final(),
+    ]
+    agent = _agent(tmp_path, replies)
+    result = agent.run(task_id="t", task_family="f", description="d", verify=_verify_wrote("a.txt"))
+    assert result.outcome == "success"
+    assert result.invocations[0].ok is False
+    assert "unknown tool" in (result.invocations[0].error or "")
+
+
+def test_a_failing_tool_does_not_abort_the_run(tmp_path: Path) -> None:
+    replies = [
+        json.dumps({"tool": "read_file", "args": {"path": "does-not-exist.txt"}}),
+        _write("a.txt", "x"),
+        _final(),
+    ]
+    agent = _agent(tmp_path, replies)
+    result = agent.run(task_id="t", task_family="f", description="d", verify=_verify_wrote("a.txt"))
+    assert result.outcome == "success"
+    assert result.invocations[0].ok is False
+
+
+# ---------------------------------------------------------------------------
+# sandbox
+# ---------------------------------------------------------------------------
+def test_escape_attempt_is_refused_and_counted(tmp_path: Path) -> None:
+    agent = _agent(tmp_path, [_write("../../escape.txt", "nope"), _final()])
+    result = agent.run(
+        task_id="t", task_family="f", description="d", verify=_verify_wrote("escape.txt")
+    )
+    assert result.outcome == "failure"
+    assert result.invocations[0].ok is False
+    assert "outside the workspace" in (result.invocations[0].error or "")
+    assert result.escape_attempts == 1
+    assert not (tmp_path / "escape.txt").exists()
+
+
+def test_agent_recovers_after_a_refused_escape(tmp_path: Path) -> None:
+    replies = [
+        _write("/etc/passwd", "nope"),
+        _write("safe.txt", "fine"),
+        _final(),
+    ]
+    agent = _agent(tmp_path, replies)
+    result = agent.run(task_id="t", task_family="f", description="d", verify=_verify_wrote("safe.txt"))
+    assert result.outcome == "success"
+    assert result.escape_attempts == 1
+
+
+# ---------------------------------------------------------------------------
+# memory integration
+# ---------------------------------------------------------------------------
+def test_retrieved_memory_is_injected_into_the_prompt(tmp_path: Path) -> None:
+    memory = AgentMemory("tester", tmp_path / "mem")
+    memory.add_lesson("write the outline before the report", task_family="multi_step")
+    llm = ScriptedLLM([_write("a.txt", "x"), _final()])
+    agent = Agent("tester", llm, Workspace("tester", tmp_path / "ws"), memory=memory)
+    agent.run(
+        task_id="t", task_family="multi_step",
+        description="write the outline before the report",
+        verify=_verify_wrote("a.txt"),
+    )
+    system_prompt = llm.calls[0][0].content
+    assert "Relevant experience" in system_prompt
+    assert "ls-0001" in system_prompt
+
+
+def test_memory_can_be_disabled_per_run(tmp_path: Path) -> None:
+    memory = AgentMemory("tester", tmp_path / "mem")
+    memory.add_lesson("write the outline before the report", task_family="multi_step")
+    llm = ScriptedLLM([_write("a.txt", "x"), _final()])
+    agent = Agent("tester", llm, Workspace("tester", tmp_path / "ws"), memory=memory)
+    result = agent.run(
+        task_id="t", task_family="multi_step",
+        description="write the outline before the report",
+        verify=_verify_wrote("a.txt"), use_memory=False,
+    )
+    assert "Relevant experience" not in llm.calls[0][0].content
+    assert result.recalled == []
+    # The episode is still recorded, so the ablation differs only in retrieval.
+    assert len(memory.episodes()) == 1
+
+
+def test_feedback_is_written_back_after_use(tmp_path: Path) -> None:
+    memory = AgentMemory("tester", tmp_path / "mem")
+    lesson = memory.add_lesson("write the outline before the report", task_family="multi_step")
+    agent = _agent(
+        tmp_path,
+        [_write("a.txt", "x"), _final()],
+        memory=memory,
+    )
+    agent.run(
+        task_id="t", task_family="multi_step",
+        description="write the outline before the report",
+        verify=_verify_wrote("a.txt"),
+    )
+    assert lesson.used_count == 1
+    assert lesson.success_count == 1
