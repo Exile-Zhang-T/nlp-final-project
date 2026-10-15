@@ -399,3 +399,97 @@ def test_an_agent_can_send_a_private_message_from_the_loop(tmp_path: Path) -> No
     assert [m.content for m in team.inbox("engineer")] == [
         "the format is service/endpoint/contract"
     ]
+
+
+# ---------------------------------------------------------------------------
+# getting stuck: the round-4 failure mode
+# ---------------------------------------------------------------------------
+def _nudges(llm) -> list[str]:
+    """Nudges *added* to the conversation, not every later sighting.
+
+    An injected message stays in the history, so it appears in every subsequent
+    call. Counting sightings would report one nudge as many, which is exactly
+    what the first version of this test did.
+    """
+    return [
+        call[-1].content
+        for call in llm.calls
+        if call and "keeps failing" in call[-1].content
+    ]
+
+
+def test_a_repeatedly_failing_call_is_called_out(tmp_path: Path) -> None:
+    """Every step can succeed while the *approach* fails.
+
+    The round-4 traces show an agent spending its whole budget reading files one
+    at a time. Each call was fine; the plan was wrong. Nothing was watching for
+    a local step repeated identically, so the loop never noticed.
+    """
+    replies = [
+        _tool("read_file", path="missing.md"),
+        _tool("read_file", path="missing.md"),
+        _tool("read_file", path="missing.md"),
+        _final("done"),
+    ]
+    llm = ScriptedLLM(replies)
+    agent = Agent(
+        "tester",
+        llm,
+        Workspace("tester", tmp_path / "ws"),
+        sandbox=SubprocessSandbox(),
+    )
+    agent.run(
+        task_id="t", task_family="f", description="d", verify=_verify_present("x.md")
+    )
+
+    nudges = _nudges(llm)
+    assert len(nudges) == 1, f"exactly one nudge, got {nudges}"
+    assert "2 times" in nudges[0]
+
+
+def test_different_arguments_are_a_different_approach(tmp_path: Path) -> None:
+    """Failing on three different files is not the same as failing on one."""
+    replies = [
+        _tool("read_file", path="a.md"),
+        _tool("read_file", path="b.md"),
+        _tool("read_file", path="c.md"),
+        _final("done"),
+    ]
+    llm = ScriptedLLM(replies)
+    agent = Agent(
+        "tester",
+        llm,
+        Workspace("tester", tmp_path / "ws"),
+        sandbox=SubprocessSandbox(),
+    )
+    agent.run(
+        task_id="t", task_family="f", description="d", verify=_verify_present("x.md")
+    )
+
+    assert _nudges(llm) == [], "exploring the workspace is not being stuck"
+
+
+def test_a_successful_step_does_not_reset_an_unrelated_failure(
+    tmp_path: Path,
+) -> None:
+    """The counter is per call signature, not per loop position."""
+    replies = [
+        _tool("read_file", path="missing.md"),
+        _tool("write_file", path="ok.md", content="# Heading\n\nbody\n"),
+        _tool("read_file", path="missing.md"),
+        _final("done"),
+    ]
+    llm = ScriptedLLM(replies)
+    agent = Agent(
+        "tester",
+        llm,
+        Workspace("tester", tmp_path / "ws"),
+        sandbox=SubprocessSandbox(),
+    )
+    agent.run(
+        task_id="t", task_family="f", description="d", verify=_verify_present("ok.md")
+    )
+
+    nudges = _nudges(llm)
+    assert len(nudges) == 1
+    assert "2 times" in nudges[0]

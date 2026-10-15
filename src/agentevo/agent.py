@@ -37,6 +37,22 @@ from .workspace import Workspace
 
 Outcome = Literal["success", "partial", "failure"]
 
+MAX_IDENTICAL_FAILURES = 2
+"""How many times the same failing call is allowed before the loop says so.
+
+The round-4 traces are the reason this exists. One agent spent its entire
+12-step budget reading files one at a time out of a cluttered workspace and
+never wrote anything: every individual call succeeded, the *approach* did not.
+A local step repeated identically is the signal that the plan is wrong, and
+nothing in the loop was looking for it.
+"""
+
+STUCK_NUDGE = (
+    "You have now made the same call {count} times and it keeps failing. "
+    "Repeating it will not work. Change approach: use a different tool, or the "
+    "same tool with different arguments."
+)
+
 SYSTEM_PROMPT_TEMPLATE = """You are one agent inside a multi-agent team.
 
 You work ONLY inside your own private workspace. Every path you pass to a tool
@@ -238,6 +254,7 @@ class Agent:
             task_family, description, recalled, inbox, recalled_block
         )
         invocations: list[ToolInvocation] = []
+        failure_counts: dict[str, int] = {}
         retries = 0
         questions_asked = 0
         answer = ""
@@ -284,6 +301,15 @@ class Agent:
                 messages.append(
                     Message(role="user", content=_render_tool_result(invocation))
                 )
+                stuck = _repeat_failure(failure_counts, action, invocation)
+                if stuck is not None:
+                    # Say it once per threshold crossing, not on every repeat:
+                    # a nagging loop wastes the same budget it is trying to save.
+                    messages.append(
+                        Message(
+                            role="user", content=STUCK_NUDGE.format(count=stuck)
+                        )
+                    )
             else:
                 error = f"hit the {self.max_steps}-step budget without finishing"
         except WorkspaceEscape as exc:  # defensive: the tool layer already guards
@@ -518,6 +544,28 @@ def _outcome(ok: bool, score: float, error: str | None) -> Outcome:
     if score > 0.0:
         return "partial"
     return "failure"
+
+
+def _repeat_failure(
+    counts: dict[str, int], action: Action, invocation: ToolInvocation
+) -> int | None:
+    """Track identical failing calls; return the count at each threshold.
+
+    The signature is the tool plus its arguments, so "read the same file again"
+    and "read a different file" are different approaches. A call that succeeds
+    resets nothing -- the counter is per signature, so a later failure of the
+    same call still counts.
+    """
+    signature = json.dumps(
+        {"tool": invocation.tool, "args": invocation.args}, sort_keys=True, default=str
+    )
+    if invocation.ok:
+        return None
+    counts[signature] = counts.get(signature, 0) + 1
+    # Only on exact multiples, so the nudge is a signal rather than noise.
+    if counts[signature] % MAX_IDENTICAL_FAILURES == 0:
+        return counts[signature]
+    return None
 
 
 def _fingerprint(workspace: Workspace) -> dict[str, int]:

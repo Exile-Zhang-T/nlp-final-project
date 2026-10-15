@@ -4,8 +4,8 @@ Each row is a deliberate defect injected into a private copy of the
 source tree. A row that is *killed* is a behaviour the suite defends;
 a row that *survives* is a behaviour nothing checks.
 
-- Mutations: 19
-- Killed: 19
+- Mutations: 20
+- Killed: 20
 - Survived: 0
 - Unusable anchors: 0
 
@@ -23,6 +23,7 @@ Mutation score: **100.0%**.
 | `approval-gate` | `src/agentevo/hitl.py` | ✅ killed | irreversible actions run without asking the human |
 | `approval-shell-patterns` | `src/agentevo/hitl.py` | ✅ killed | rm -rf and sudo go through the sandbox with no human approval, which is the hole the pattern list was added to close |
 | `step-budget-bound` | `src/agentevo/agent.py` | ✅ killed | the step budget stops bounding a run |
+| `stuck-guard-removed` | `src/agentevo/agent.py` | ✅ killed | the loop never notices an identical call failing over and over, which is the round-4 budget-burn failure mode |
 | `tuning-top-k` | `src/agentevo/memory.py` | ✅ killed | retrieval offers fewer items than the documented default |
 | `tuning-prune-min-uses` | `src/agentevo/memory.py` | ✅ killed | bad advice is effectively never retired |
 | `adaptive-retirement-floor` | `src/agentevo/memory.py` | ✅ killed | the retirement rule becomes unreachable again for any family attempted fewer than five times |

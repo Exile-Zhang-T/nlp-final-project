@@ -150,6 +150,16 @@ MUTATIONS: tuple[Mutation, ...] = (
         new="            for _ in range(self.max_steps * 100):",
         breaks="the step budget stops bounding a run",
     ),
+    Mutation(
+        name="stuck-guard-removed",
+        path="src/agentevo/agent.py",
+        old="                stuck = _repeat_failure(failure_counts, action, invocation)",
+        new="                stuck = None",
+        breaks=(
+            "the loop never notices an identical call failing over and over, "
+            "which is the round-4 budget-burn failure mode"
+        ),
+    ),
     # The harder class: tuning constants that the documentation quotes. A
     # survivor here means the report cites a number that nothing pins down.
     Mutation(
