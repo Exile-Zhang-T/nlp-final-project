@@ -195,6 +195,91 @@ def test_memory_is_populated_by_a_full_run(tmp_path: Path) -> None:
     assert sum(s["skills_total"] for s in stats.values()) > 0
 
 
+def test_recall_is_recorded_per_run_so_an_ablation_can_be_trusted(
+    tmp_path: Path,
+) -> None:
+    """An ablation only means something if memory actually reached the model.
+
+    The first real-model ablation reported memory as harmful. The metrics log
+    could not say whether memory had ever fired, so the run was re-instrumented:
+    every record now carries how many lessons and skills retrieval delivered.
+    """
+    scenario = build_scenario(tmp_path / "on")
+    scenario.run_specs(load_dev_set(), run_label="memory-on", distill_every=1)
+    records = scenario.metrics.records()
+
+    served = [record for record in records if record.recalled > 0]
+    assert served, "memory must actually reach the model somewhere in a full run"
+    for record in records:
+        assert record.recalled == record.retrieved_lessons + record.retrieved_skills
+        # Nothing may be recalled for a family that has not yet produced a
+        # successful attempt, because retrieval is keyed on the family.
+        if record.recalled:
+            assert record.attempt_index > 1 or record.task_family == "house_style"
+
+    aggregate = scenario.metrics.overall()
+    assert aggregate.runs_with_recall == len(served)
+    assert 0.0 < aggregate.recall_coverage <= 1.0
+
+    # With memory switched off nothing may be handed over, whatever else happens.
+    off = build_scenario(tmp_path / "off", use_memory=False)
+    off.run_specs(load_dev_set(), run_label="memory-off", distill_every=0)
+    assert all(record.recalled == 0 for record in off.metrics.records())
+
+
+def test_report_warns_when_the_memory_arm_never_fired() -> None:
+    def pair(outcome_off: str, recalled_on: int) -> Metrics:
+        metrics = Metrics()
+        for index in range(4):
+            metrics.record(
+                RunRecord(
+                    task_id=f"t{index}",
+                    task_family="f",
+                    agent_id="a",
+                    outcome=outcome_off,
+                    score=1.0,
+                    duration_sec=1.0,
+                    num_tool_calls=2,
+                    num_retries=0,
+                    attempt_index=1,
+                    memory_enabled=False,
+                    run_label="memory-off",
+                )
+            )
+            metrics.record(
+                RunRecord(
+                    task_id=f"t{index}",
+                    task_family="f",
+                    agent_id="a",
+                    outcome="failure",
+                    score=0.0,
+                    duration_sec=1.0,
+                    num_tool_calls=2,
+                    num_retries=0,
+                    attempt_index=1,
+                    memory_enabled=True,
+                    run_label="memory-on",
+                    retrieved_lessons=recalled_on,
+                )
+            )
+        return metrics
+
+    inert = pair("success", 0)
+    text = render_report(
+        metrics=inert, ablation=inert.compare_labels("memory-off", "memory-on")
+    )
+    assert "Recall coverage warning" in text, (
+        "a memory arm that never recalled anything must be called out"
+    )
+    assert "0 of 4" in text
+
+    live = pair("failure", 2)
+    text = render_report(
+        metrics=live, ablation=live.compare_labels("memory-off", "memory-on")
+    )
+    assert "Recall coverage warning" not in text
+
+
 def test_artifacts_land_in_isolated_directories(tmp_path: Path) -> None:
     scenario = build_scenario(tmp_path / "run")
     scenario.run_specs(load_dev_set()[:4], run_label="r", distill_every=1)

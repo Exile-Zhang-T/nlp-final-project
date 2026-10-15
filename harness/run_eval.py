@@ -14,6 +14,13 @@ Usage
     # use the real DeepSeek backend instead of the deterministic mock
     DEEPSEEK_API_KEY=... python harness/run_eval.py --backend deepseek
 
+    # give the model room, and repeat the whole set to see the variance
+    python harness/run_eval.py --ablation --max-steps 20 --repeats 3 \
+        --out docs/report-real.md
+
+    # a cheap, targeted experiment on just the repeated families
+    python harness/run_eval.py --ablation --families house_style,team_convention
+
 The script prints a short summary and writes a Markdown report plus the raw
 per-run JSONL. Exit code is 0 whenever the run completed, even if tasks failed:
 a failed task is data, not a crash.
@@ -30,6 +37,43 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from agentevo import Metrics, RuleLLM, build_scenario, load_dev_set  # noqa: E402
 from agentevo.mock import make_responder, make_search_backend  # noqa: E402
 from agentevo.report import write_report  # noqa: E402
+
+
+def _recover_memory_stats(work_dir: Path, *, run_label: str) -> dict:
+    """Rebuild the memory section from the scenario directories on disk.
+
+    Report *formatting* changes should not force a 35-minute re-run, so
+    ``--rerender`` reads the recorded log and the persisted memory directories
+    instead. Counts from repeated runs of the same arm are summed; the report
+    says so when that happens.
+    """
+    from agentevo.memory import AgentMemory
+
+    totals: dict[str, dict] = {}
+    prefixes = {run_label, *(f"{run_label}-r{n}" for n in range(1, 21))}
+    for arm in sorted(p for p in work_dir.iterdir() if p.is_dir()):
+        if arm.name not in prefixes:
+            continue
+        for store in sorted((arm / "memory").glob("*")):
+            if not store.is_dir() or store.name == "_shared":
+                continue
+            stats = AgentMemory(store.name, store).stats()
+            entry = totals.setdefault(
+                store.name,
+                {
+                    "agent_id": store.name,
+                    "episodes": 0,
+                    "lessons_active": 0,
+                    "lessons_deprecated": 0,
+                    "skills_total": 0,
+                    "families": [],
+                },
+            )
+            for key in ("episodes", "lessons_active", "lessons_deprecated", "skills_total"):
+                entry[key] += int(stats.get(key, 0))
+            families = list(entry["families"]) + list(stats.get("families", []))
+            entry["families"] = sorted(set(families))
+    return totals
 
 
 def _llm_factory(backend: str, model: str):
@@ -50,12 +94,18 @@ def _run_once(
     limit: int = 0,
     sandbox: str = "subprocess",
     model: str = "deepseek-flash",
+    max_steps: int = 12,
+    families: tuple[str, ...] = (),
 ):
     scenario = build_scenario(
         work_dir,
         use_memory=use_memory,
         llm_factory=_llm_factory(backend, model),
         sandbox=sandbox,
+        # The step budget is a real hyper-parameter, not a detail: a budget that
+        # is too tight turns the harness into a measurement of how fast the
+        # model can explore, which swamps whatever the experiment is about.
+        max_steps=max_steps,
         # The dev set includes retrieval tasks; the fixture backend keeps the
         # run hermetic while still exercising the real tool code path.
         with_web_tools=True,
@@ -66,6 +116,9 @@ def _run_once(
         allow_network=True,
     )
     specs = load_dev_set()
+    if families:
+        wanted = set(families)
+        specs = [spec for spec in specs if spec.family in wanted]
     if limit > 0:
         specs = specs[:limit]
     goal = scenario.run_specs(
@@ -105,12 +158,74 @@ def main(argv: list[str] | None = None) -> int:
         help="run distillation after this many sub-tasks (0 disables it)",
     )
     parser.add_argument(
+        "--max-steps",
+        type=int,
+        default=12,
+        help=(
+            "tool-call budget per sub-task. The default suits the mock model; "
+            "a real model exploring a cluttered workspace needs more room, and "
+            "a too-tight budget silently becomes the thing being measured."
+        ),
+    )
+    parser.add_argument(
+        "--repeats",
+        type=int,
+        default=1,
+        help=(
+            "run the whole task set this many times per arm and pool the "
+            "records. A single pair of runs cannot separate an effect from "
+            "run-to-run variance, which is exactly how the first real-model "
+            "ablation produced a spurious -22.5 point result."
+        ),
+    )
+    parser.add_argument(
+        "--families",
+        default="",
+        help="comma-separated family filter, e.g. house_style,team_convention",
+    )
+    parser.add_argument(
         "--limit",
         type=int,
         default=0,
         help="only run the first N tasks (0 = all)",
     )
+    parser.add_argument(
+        "--rerender",
+        action="store_true",
+        help=(
+            "do not run anything: rebuild the report from the existing "
+            "<out>.runs.jsonl and the memory directories under --work-dir"
+        ),
+    )
     args = parser.parse_args(argv)
+
+    families = tuple(f.strip() for f in args.families.split(",") if f.strip())
+
+    if args.rerender:
+        raw = args.out.with_suffix(".runs.jsonl")
+        report_metrics = Metrics.from_jsonl(raw)
+        if not len(report_metrics):
+            raise SystemExit(f"nothing to render: {raw} is missing or empty")
+        labels = sorted({record.run_label for record in report_metrics.records()})
+        ablation = (
+            report_metrics.compare_labels("memory-off", "memory-on")
+            if {"memory-off", "memory-on"} <= set(labels)
+            else None
+        )
+        memory_stats = _recover_memory_stats(args.work_dir, run_label="memory-on")
+        path = write_report(
+            args.out,
+            metrics=report_metrics,
+            memory_stats=memory_stats,
+            ablation=ablation,
+            title="Evaluation Report — Evolutionary Multi-Agent Collaboration System",
+            subtitle=(
+                f"Backend: `{args.backend}` · distilled every "
+                f"{args.distill_every} sub-task(s)"
+            ),
+        )
+        print(f"re-rendered {len(report_metrics)} run(s) into {path}")
+        return 0
 
     # Name the raw log after the report so two runs into the same directory do
     # not append into one another's evidence file.
@@ -119,33 +234,61 @@ def main(argv: list[str] | None = None) -> int:
     ablation: dict | None = None
 
     if args.ablation:
-        off_scenario, off_goal = _run_once(
-            args.work_dir / "memory-off",
-            use_memory=False,
-            run_label="memory-off",
-            backend=args.backend,
-            distill_every=0,  # nothing to retrieve, so do not distil either
-            limit=args.limit,
-            sandbox=args.sandbox,
-            model=args.model,
-        )
-        on_scenario, on_goal = _run_once(
-            args.work_dir / "memory-on",
-            use_memory=True,
-            run_label="memory-on",
-            backend=args.backend,
-            distill_every=args.distill_every,
-            limit=args.limit,
-            sandbox=args.sandbox,
-            model=args.model,
-        )
-        report_metrics.extend(off_scenario.metrics.records())
-        report_metrics.extend(on_scenario.metrics.records())
-        memory_stats = on_scenario.memory_stats()
+        off_rates: list[float] = []
+        on_rates: list[float] = []
+        for repeat in range(1, args.repeats + 1):
+            suffix = "" if args.repeats == 1 else f"-r{repeat}"
+            off_scenario, off_goal = _run_once(
+                args.work_dir / f"memory-off{suffix}",
+                use_memory=False,
+                run_label="memory-off",
+                backend=args.backend,
+                distill_every=0,  # nothing to retrieve, so do not distil either
+                limit=args.limit,
+                sandbox=args.sandbox,
+                model=args.model,
+                max_steps=args.max_steps,
+                families=families,
+            )
+            on_scenario, on_goal = _run_once(
+                args.work_dir / f"memory-on{suffix}",
+                use_memory=True,
+                run_label="memory-on",
+                backend=args.backend,
+                distill_every=args.distill_every,
+                limit=args.limit,
+                sandbox=args.sandbox,
+                model=args.model,
+                max_steps=args.max_steps,
+                families=families,
+            )
+            report_metrics.extend(off_scenario.metrics.records())
+            report_metrics.extend(on_scenario.metrics.records())
+            memory_stats = on_scenario.memory_stats()
+            off_rates.append(off_goal.completion_rate)
+            on_rates.append(on_goal.completion_rate)
+            print(
+                f"repeat {repeat}/{args.repeats}: "
+                f"OFF {off_goal.completion_rate:.1%}  ON {on_goal.completion_rate:.1%}"
+            )
+
         ablation = report_metrics.compare_labels("memory-off", "memory-on")
 
-        print(f"memory OFF: completion {off_goal.completion_rate:.1%}")
-        print(f"memory ON : completion {on_goal.completion_rate:.1%}")
+        pooled = report_metrics.by_label()
+        print(
+            f"pooled memory OFF: completion "
+            f"{pooled['memory-off'].completion_rate:.1%} "
+            f"({pooled['memory-off'].runs} runs)"
+        )
+        print(
+            f"pooled memory ON : completion "
+            f"{pooled['memory-on'].completion_rate:.1%} "
+            f"({pooled['memory-on'].runs} runs, "
+            f"recall on {pooled['memory-on'].runs_with_recall})"
+        )
+        if args.repeats > 1:
+            print(f"per-repeat OFF completion: {[f'{r:.1%}' for r in off_rates]}")
+            print(f"per-repeat ON  completion: {[f'{r:.1%}' for r in on_rates]}")
         print(
             f"delta     : {ablation['delta_completion_rate']:+.4f} completion, "
             f"{ablation['delta_mean_duration_sec']:+.4f}s duration"
@@ -160,6 +303,8 @@ def main(argv: list[str] | None = None) -> int:
             limit=args.limit,
             sandbox=args.sandbox,
             model=args.model,
+            max_steps=args.max_steps,
+            families=families,
         )
         report_metrics.extend(scenario.metrics.records())
         memory_stats = scenario.memory_stats()

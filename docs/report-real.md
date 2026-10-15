@@ -2,7 +2,7 @@
 
 Backend: `deepseek` · distilled every 1 sub-task(s)
 
-Generated: 2026-10-15T13:04:15.202778+00:00
+Generated: 2026-10-15T15:36:16.549975+00:00
 
 Every figure below is computed from the recorded run log; nothing is
 transcribed by hand.
@@ -11,19 +11,19 @@ transcribed by hand.
 
 | Metric | Value |
 |---|---|
-| Runs | 70 |
-| **Task Completion Rate** | **94.3%** (66/70) |
-| **Mean Execution Time** | **11.3562 s** |
-| Mean tool calls | 4.21 |
-| Mean retries | 0.27 |
-| Mean score | 0.9429 |
+| Runs | 80 |
+| **Task Completion Rate** | **100.0%** (80/80) |
+| **Mean Execution Time** | **17.2333 s** |
+| Mean tool calls | 5.50 |
+| Mean retries | 0.23 |
+| Mean score | 1.0000 |
 
 Per run label:
 
 | Run label | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| memory-off | 35 | 91.4% | 11.4384 | 4.17 | 0.31 |
-| memory-on | 35 | 97.1% | 11.2739 | 4.26 | 0.23 |
+| memory-off | 40 | 100.0% | 14.4303 | 5.22 | 0.25 |
+| memory-on | 40 | 100.0% | 20.0363 | 5.78 | 0.20 |
 
 ## 2. Evolution curve
 
@@ -34,51 +34,54 @@ attempted. If memory helps, later attempts should complete more often.
 
 | Attempt | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| attempt 1 | 11 | 81.8% | 9.3834 | 3.18 | 0.45 |
-| attempt 2 | 11 | 90.9% | 11.5280 | 4.36 | 0.18 |
-| attempt 3 | 8 | 100.0% | 11.2618 | 4.25 | 0.25 |
-| attempt 4 | 4 | 100.0% | 11.0848 | 5.00 | 0.50 |
-| attempt 5 | 1 | 100.0% | 35.8861 | 9.00 | 0.00 |
+| attempt 1 | 12 | 100.0% | 13.8616 | 5.00 | 0.25 |
+| attempt 2 | 12 | 100.0% | 14.1688 | 5.08 | 0.17 |
+| attempt 3 | 9 | 100.0% | 12.4985 | 4.44 | 0.33 |
+| attempt 4 | 5 | 100.0% | 17.5661 | 6.80 | 0.20 |
+| attempt 5 | 2 | 100.0% | 20.2650 | 7.00 | 0.50 |
 
-Completion rate went from 81.8% on the first attempts to 100.0% on the last: **improved** (+0.1818).
+Completion rate went from 100.0% on the first attempts to 100.0% on the last: **flat** (+0.0000).
 
 **memory-on**
 
 | Attempt | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| attempt 1 | 11 | 90.9% | 10.8539 | 3.82 | 0.18 |
-| attempt 2 | 11 | 100.0% | 12.7234 | 4.73 | 0.18 |
-| attempt 3 | 8 | 100.0% | 9.2771 | 3.25 | 0.38 |
-| attempt 4 | 4 | 100.0% | 10.3540 | 4.50 | 0.00 |
-| attempt 5 | 1 | 100.0% | 19.6049 | 11.00 | 1.00 |
+| attempt 1 | 12 | 100.0% | 14.4688 | 4.67 | 0.17 |
+| attempt 2 | 12 | 100.0% | 13.2952 | 4.75 | 0.33 |
+| attempt 3 | 9 | 100.0% | 20.8281 | 6.56 | 0.22 |
+| attempt 4 | 5 | 100.0% | 47.7597 | 8.40 | 0.00 |
+| attempt 5 | 2 | 100.0% | 21.0151 | 8.50 | 0.00 |
 
-Completion rate went from 90.9% on the first attempts to 100.0% on the last: **improved** (+0.0909).
+Completion rate went from 100.0% on the first attempts to 100.0% on the last: **flat** (+0.0000).
 
 ## 3. Results by task family
 
 | Family | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| ambiguous_brief | 4 | 100.0% | 20.8025 | 5.75 | 0.25 |
-| code_execution | 4 | 100.0% | 7.7712 | 3.25 | 0.25 |
-| code_writing | 6 | 83.3% | 13.3013 | 3.00 | 1.33 |
-| data_extraction | 8 | 100.0% | 11.0796 | 5.00 | 0.25 |
-| exact_computation | 8 | 100.0% | 3.8641 | 1.50 | 0.00 |
-| file_editing | 6 | 100.0% | 7.2671 | 3.67 | 0.00 |
-| house_style | 10 | 70.0% | 22.0437 | 11.20 | 0.40 |
-| multi_step | 6 | 100.0% | 15.4735 | 2.83 | 0.17 |
-| note_taking | 8 | 100.0% | 6.9768 | 1.25 | 0.00 |
-| retrieval | 4 | 100.0% | 7.4469 | 2.25 | 0.00 |
-| source_harvesting | 6 | 100.0% | 6.4663 | 3.17 | 0.33 |
+| ambiguous_brief | 4 | 100.0% | 17.5822 | 5.50 | 0.00 |
+| code_execution | 4 | 100.0% | 7.4523 | 3.25 | 0.00 |
+| code_writing | 6 | 100.0% | 17.9725 | 5.00 | 0.67 |
+| data_extraction | 8 | 100.0% | 13.6224 | 6.12 | 0.38 |
+| exact_computation | 8 | 100.0% | 4.8757 | 1.75 | 0.12 |
+| file_editing | 6 | 100.0% | 9.4027 | 3.83 | 0.17 |
+| house_style | 10 | 100.0% | 46.7201 | 12.00 | 0.70 |
+| multi_step | 6 | 100.0% | 17.0758 | 3.83 | 0.17 |
+| note_taking | 8 | 100.0% | 12.5917 | 2.50 | 0.00 |
+| retrieval | 4 | 100.0% | 8.4919 | 2.75 | 0.00 |
+| source_harvesting | 6 | 100.0% | 6.9388 | 3.00 | 0.00 |
+| team_convention | 10 | 100.0% | 22.0297 | 9.70 | 0.10 |
 
 ## 4. Ablation: memory off vs memory on
 
 | Metric | memory OFF | memory ON | Difference |
 |---|---|---|---|
-| Runs | 35 | 35 | — |
-| Completion rate | 91.4% | 97.1% | +0.0571 |
-| Mean duration (s) | 11.4384 | 11.2739 | -0.1645 |
-| Mean tool calls | 4.17 | 4.26 | +0.09 |
-| Mean retries | 0.31 | 0.23 | -0.09 |
+| Runs | 40 | 40 | — |
+| Completion rate | 100.0% | 100.0% | +0.0000 |
+| Mean duration (s) | 14.4303 | 20.0363 | +5.6060 |
+| Mean tool calls | 5.22 | 5.78 | +0.55 |
+| Mean retries | 0.25 | 0.20 | -0.05 |
+| Runs where memory fired | 0 (0.0%) | 7 (17.5%) | — |
+| Mean items recalled | 0.00 | 0.45 | — |
 
 A positive completion-rate difference means the memory-enabled run did
 better on the same task set. A negative duration difference means it was
@@ -86,22 +89,19 @@ faster. If both differences are near zero, that is a finding worth
 reporting rather than hiding: it would mean the retrieved experience was
 not useful on this task set.
 
+> **Recall coverage warning.** Memory handed the agent something on only 7 of 40 memory-on runs (17.5%). On every other run the two arms were the *same condition*, so a gap in completion rate or in cost between them cannot be attributed to memory. Read the per-task rows in the raw JSONL before drawing a conclusion.
+
 ## 5. Failure modes
 
-4 of 70 runs did not succeed, grouped by cause:
-
-| Cause | Count | Example task | Recorded detail |
-|---|---|---|---|
-| ran out of steps | 3 | `dev-style-01` | hit the 12-step budget without finishing |
-| model output unparsable | 1 | `dev-code-01` | model kept returning malformed output |
+No failed runs were recorded.
 
 ## 6. How memory evolved
 
 | Agent | Episodes | Lessons (active) | Lessons (deprecated) | Skills | Families |
 |---|---|---|---|---|---|
-| engineer | 21 | 5 | 0 | 4 | ambiguous_brief, code_execution, code_writing, exact_computation, file_editing, house_style, retrieval |
-| researcher | 11 | 4 | 0 | 3 | data_extraction, note_taking, source_harvesting |
-| writer | 3 | 1 | 0 | 1 | multi_step |
+| engineer | 22 | 5 | 0 | 4 | ambiguous_brief, code_execution, code_writing, exact_computation, file_editing, house_style, retrieval, team_convention |
+| researcher | 14 | 6 | 0 | 4 | data_extraction, note_taking, source_harvesting, team_convention |
+| writer | 4 | 1 | 0 | 1 | multi_step, team_convention |
 
 `deprecated` counts lessons that were tried at least the configured
 minimum number of times and still underperformed. They are kept on disk

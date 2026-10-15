@@ -160,6 +160,12 @@ def _section_ablation(ablation: dict) -> list[str]:
         f"| Mean retries | {left['mean_retries']:.2f} | "
         f"{right['mean_retries']:.2f} | "
         f"{ablation['delta_mean_retries']:+.2f} |",
+        f"| Runs where memory fired | {left.get('runs_with_recall', 0)} "
+        f"({_pct(left.get('recall_coverage', 0.0))}) | "
+        f"{right.get('runs_with_recall', 0)} "
+        f"({_pct(right.get('recall_coverage', 0.0))}) | — |",
+        f"| Mean items recalled | {left.get('mean_recalled', 0.0):.2f} | "
+        f"{right.get('mean_recalled', 0.0):.2f} | — |",
         "",
         "A positive completion-rate difference means the memory-enabled run did",
         "better on the same task set. A negative duration difference means it was",
@@ -168,6 +174,20 @@ def _section_ablation(ablation: dict) -> list[str]:
         "not useful on this task set.",
         "",
     ]
+    # An ablation whose memory arm never actually recalled anything is not an
+    # ablation. Say so in the document itself, because the numbers alone look
+    # like a verdict on memory.
+    coverage = right.get("recall_coverage", 0.0)
+    if right.get("runs", 0) and coverage < 0.5:
+        lines += [
+            f"> **Recall coverage warning.** Memory handed the agent something on "
+            f"only {right.get('runs_with_recall', 0)} of {right.get('runs', 0)} "
+            f"memory-on runs ({_pct(coverage)}). On every other run the two arms "
+            f"were the *same condition*, so a gap in completion rate or in cost "
+            f"between them cannot be attributed to memory. Read the per-task rows "
+            f"in the raw JSONL before drawing a conclusion.",
+            "",
+        ]
     return lines
 
 

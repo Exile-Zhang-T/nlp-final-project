@@ -40,6 +40,12 @@ class RunRecord:
     human_questions: int = 0
     episode_id: str = ""
     error: str | None = None
+    #: How many lessons / skills retrieval actually handed to the agent before
+    #: it started this task. Without these two counters an ablation cannot tell
+    #: "memory did not help" apart from "memory was never consulted" -- and the
+    #: first real-model ablation made exactly that mistake.
+    retrieved_lessons: int = 0
+    retrieved_skills: int = 0
     recorded_at: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
@@ -47,6 +53,10 @@ class RunRecord:
     @property
     def succeeded(self) -> bool:
         return self.outcome == "success"
+
+    @property
+    def recalled(self) -> int:
+        return self.retrieved_lessons + self.retrieved_skills
 
     def as_dict(self) -> dict:
         return {
@@ -61,11 +71,25 @@ class RunRecord:
             "human_questions": self.human_questions,
             "attempt_index": self.attempt_index,
             "memory_enabled": self.memory_enabled,
+            "retrieved_lessons": self.retrieved_lessons,
+            "retrieved_skills": self.retrieved_skills,
             "run_label": self.run_label,
             "episode_id": self.episode_id,
             "error": self.error,
             "recorded_at": self.recorded_at,
         }
+
+    @classmethod
+    def from_dict(cls, payload: dict) -> "RunRecord":
+        """Rebuild a record from the JSONL log.
+
+        Report *formatting* should not require re-running an experiment, so a
+        stored log has to be loadable back into the same objects it came from.
+        Unknown keys are ignored and missing ones fall back to their defaults,
+        which keeps an older log readable after a field is added.
+        """
+        known = {field_name for field_name in cls.__dataclass_fields__}
+        return cls(**{k: v for k, v in payload.items() if k in known})
 
 
 @dataclass
@@ -81,6 +105,15 @@ class Aggregate:
     mean_retries: float
     mean_score: float
     human_questions: int = 0
+    #: Runs where retrieval handed the agent at least one lesson or skill.
+    #: A near-zero value means the ablation compared two identical conditions.
+    runs_with_recall: int = 0
+    mean_recalled: float = 0.0
+
+    @property
+    def recall_coverage(self) -> float:
+        """Share of runs where memory actually delivered something."""
+        return self.runs_with_recall / self.runs if self.runs else 0.0
 
     def as_dict(self) -> dict:
         return {
@@ -93,6 +126,9 @@ class Aggregate:
             "mean_retries": round(self.mean_retries, 4),
             "mean_score": round(self.mean_score, 4),
             "human_questions": self.human_questions,
+            "runs_with_recall": self.runs_with_recall,
+            "recall_coverage": round(self.recall_coverage, 4),
+            "mean_recalled": round(self.mean_recalled, 4),
         }
 
 
@@ -141,6 +177,7 @@ class Metrics:
         if not records:
             return Aggregate(label, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0)
         successes = sum(1 for r in records if r.succeeded)
+        with_recall = sum(1 for r in records if r.recalled > 0)
         return Aggregate(
             label=label,
             runs=len(records),
@@ -151,6 +188,8 @@ class Metrics:
             mean_retries=statistics.fmean(r.num_retries for r in records),
             mean_score=statistics.fmean(r.score for r in records),
             human_questions=sum(r.human_questions for r in records),
+            runs_with_recall=with_recall,
+            mean_recalled=statistics.fmean(r.recalled for r in records),
         )
 
     def overall(self, *, label: str = "all") -> Aggregate:
@@ -218,3 +257,17 @@ class Metrics:
     def extend(self, records: Iterable[RunRecord]) -> None:
         for record in records:
             self.record(record)
+
+    @classmethod
+    def from_jsonl(cls, path: str | Path) -> "Metrics":
+        """Load a previously written run log, without touching the file."""
+        metrics = cls()
+        source = Path(path)
+        if not source.exists():
+            return metrics
+        for line in source.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            metrics._records.append(RunRecord.from_dict(json.loads(line)))
+        return metrics
