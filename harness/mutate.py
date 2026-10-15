@@ -195,6 +195,16 @@ MUTATIONS: tuple[Mutation, ...] = (
             "prompted it comes back"
         ),
     ),
+    Mutation(
+        name="handover-forgets-vanished-artefacts",
+        path="src/agentevo/handover.py",
+        old="        if not self.collected and not self.missing:",
+        new="        if not self.collected:",
+        breaks=(
+            "a run where every artefact was deleted reports 'nothing was "
+            "produced', which is the distinction the manifest exists to keep"
+        ),
+    ),
 )
 
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import TYPE_CHECKING, Callable, Iterable
 
 from .agent import Agent
 from .evolution import Evolver
@@ -27,6 +27,9 @@ from .tasks import TaskSpec
 from .team import Team
 from .tools import SearchBackend, ToolRegistry, default_tools
 from .workspace import WorkspaceRegistry
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from .handover import Handover
 
 SCENARIO_MARKER = ".agentevo-scenario"
 """Sentinel written into every scenario directory.
@@ -134,6 +137,28 @@ class Scenario:
 
     def room_stats(self) -> dict:
         return self.room.stats()
+
+    def collect_outputs(
+        self, destination: str | os.PathLike[str], *, include_failed: bool = False
+    ) -> "Handover":
+        """Gather every produced artefact into one directory, with a manifest.
+
+        The other half of per-agent isolation: separate filesystems are useless
+        as a deliverable if nothing can assemble them. Artefacts are namespaced
+        by task id because a family deliberately reuses filenames.
+        """
+        from .handover import collect
+
+        return collect(
+            destination=destination,
+            workspace_for=lambda name: self.registry.for_agent(name)
+            if name in self.memories
+            else None,
+            episodes_for={
+                name: memory.episodes() for name, memory in self.memories.items()
+            },
+            include_failed=include_failed,
+        )
 
 
 def build_scenario(

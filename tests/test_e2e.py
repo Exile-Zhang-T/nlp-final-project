@@ -698,3 +698,78 @@ def test_no_task_demands_a_sentence_the_model_could_not_obtain() -> None:
                 assert needle in golden.get(path, ""), (
                     f"{spec.task_id}'s own golden solution omits {needle!r}"
                 )
+
+
+# ---------------------------------------------------------------------------
+# handover: the other half of per-agent isolation
+# ---------------------------------------------------------------------------
+def test_collect_outputs_keeps_colliding_filenames_apart(tmp_path: Path) -> None:
+    """Every task in a family writes the same filename, by construction.
+
+    A flat copy would keep one ``notes.md`` and silently drop the rest, which
+    is the failure mode this whole module exists to avoid.
+    """
+    scenario = build_scenario(tmp_path / "run")
+    spec = [s for s in load_dev_set() if s.family == "note_taking"][:2]
+    scenario.run_specs(spec, run_label="r", distill_every=1)
+
+    handover = scenario.collect_outputs(tmp_path / "handover", include_failed=True)
+    produced = sorted(
+        task_id for task_id, _, relative in handover.collected if relative == "notes.md"
+    )
+    assert produced == ["dev-note-01", "dev-note-02"], produced
+    for task_id in produced:
+        assert (tmp_path / "handover" / task_id / "notes.md").exists()
+
+
+def test_the_handover_manifest_names_every_source(tmp_path: Path) -> None:
+    scenario = build_scenario(tmp_path / "run")
+    scenario.run_specs(load_dev_set()[:3], run_label="r", distill_every=1)
+    handover = scenario.collect_outputs(tmp_path / "handover", include_failed=True)
+
+    assert handover.count, "the mock produces artefacts even when a task is partial"
+    manifest = (tmp_path / "handover" / "manifest.md").read_text(encoding="utf-8")
+    assert "Handover manifest" in manifest
+    assert f"Collected {handover.count} artefact(s)" in manifest
+    for task_id, agent, relative in handover.collected:
+        assert f"`{task_id}`" in manifest and f"`{relative}`" in manifest
+        assert agent in manifest
+
+
+def test_the_handover_reports_a_recorded_artefact_that_vanished(
+    tmp_path: Path,
+) -> None:
+    """Produced-then-deleted is a different fact from never-produced."""
+    scenario = build_scenario(tmp_path / "run")
+    scenario.run_specs(load_dev_set()[:1], run_label="r", distill_every=1)
+
+    agent = next(name for name, memory in scenario.memories.items() if memory.episodes())
+    workspace = scenario.registry.for_agent(agent)
+    victim = scenario.memories[agent].episodes()[0].artifacts[0]
+    workspace.delete(victim)
+
+    handover = scenario.collect_outputs(tmp_path / "handover", include_failed=True)
+    assert [path for _, path in handover.missing] == [victim]
+    manifest = (tmp_path / "handover" / "manifest.md").read_text(encoding="utf-8")
+    assert "recorded but not found" in manifest
+
+
+def test_the_handover_skips_unfinished_work_unless_asked(tmp_path: Path) -> None:
+    """A partial artefact is not a deliverable; gathering it is opt-in."""
+    scenario = build_scenario(tmp_path / "run")
+    scenario.run_specs(load_dev_set("hard")[:1], run_label="r", distill_every=1)
+    records = scenario.metrics.records()
+    assert all(record.outcome != "success" for record in records), (
+        "this test needs a run that did not succeed"
+    )
+
+    default = scenario.collect_outputs(tmp_path / "default")
+    assert default.count == 0
+    assert default.missing == [], "an unfinished task is not a missing artefact"
+    assert [p.name for p in (tmp_path / "default").iterdir()] == ["manifest.md"]
+    assert "Nothing was produced" in (
+        tmp_path / "default" / "manifest.md"
+    ).read_text(encoding="utf-8")
+
+    everything = scenario.collect_outputs(tmp_path / "everything", include_failed=True)
+    assert everything.count >= 0  # nothing to copy, but nothing may crash either

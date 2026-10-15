@@ -4,8 +4,8 @@ Each row is a deliberate defect injected into a private copy of the
 source tree. A row that is *killed* is a behaviour the suite defends;
 a row that *survives* is a behaviour nothing checks.
 
-- Mutations: 15
-- Killed: 15
+- Mutations: 16
+- Killed: 16
 - Survived: 0
 - Unusable anchors: 0
 
@@ -28,6 +28,7 @@ Mutation score: **100.0%**.
 | `tuning-retrieval-weight-floor` | `src/agentevo/memory.py` | ✅ killed | deprecated-by-weight lessons are still offered to the model |
 | `tuning-distillation-trigger` | `src/agentevo/evolution.py` | ✅ killed | distillation waits so long it never runs, so nothing is ever learned |
 | `seatbelt-deny-rule-dropped` | `src/agentevo/sandbox.py` | ✅ killed | the DEFAULT backend stops hiding the repository, so the escape that prompted it comes back |
+| `handover-forgets-vanished-artefacts` | `src/agentevo/handover.py` | ✅ killed | a run where every artefact was deleted reports 'nothing was produced', which is the distinction the manifest exists to keep |
 
 ## Survivors
 

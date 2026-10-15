@@ -7,6 +7,7 @@ NLP 期末项目（MAIE5221 / ARIN5202）：一个**与任何 agent 框架解耦
 - **团队协作**：Lead + 命名队友；持久邮箱（离线成员消息排队、恢复后送达）；带依赖关系与版本校验（CAS）的共享任务板
 - **群聊 + 私聊两种拓扑**：`post_message` 的 `target="team"` 广播到共享转录，写成员名则走邮箱私聊——**两者互斥，私聊不会退化成广播**。agent 在每条子任务开始时读取并确认收件箱
 - **实验控制**：`--no-room` / `--no-inbox` 可以按住这两条内容通道，`--sandbox docker` 换真实执行边界，`--repeats` 重复整轮，报告会自动警告"召回覆盖率过低"和"某个任务族被步数预算卡住"
+- **交付汇总**：`--handover DIR` 把一次运行的全部产出物按 task id 分命名空间收集起来并生成 `manifest.md`——每 agent 独立目录是 2.2 的要求，但没有汇总层它就不是交付物
 - **按能力委派**：Lead 按任务的 family 匹配队友的技能标签派活，并记录全过程
 - **双层隔离**：① 工作区路径守卫（拒绝绝对路径、`..` 逃逸、符号链接逃逸）；② 执行沙箱三个后端——**`sandbox-exec` 内核路径黑名单（默认）**、子进程后端、**Docker 容器后端**（只挂载工作区、默认无网络、只读根文件系统、CPU/内存/PID 限额）。⚠️ 第①层只保护文件工具，`run_command` 会绕过它；第②层的黑名单能挡住真实发生过的逃逸，但仍是黑名单——见下面"做不到"第一条
 - **完整工具集（作业 2.3 四类）**：联网检索 `web_search`、文件增删改查、**执行代码** `run_command` / `run_python`、**版本控制** `git`
@@ -34,7 +35,7 @@ dsh 会把五个工具暴露成 `mcp__agentevo__memory_retrieve` 等。选 MCP �
 - 默认沙箱是子进程级"约定隔离"；容器后端已实现且是唯一的真实边界
 - agent 顺序执行，因此任务板的 CAS 从未在真实并发竞争中触发
 - 跨工作区的产物合并尚未实现（多 agent 协作编辑同一份文档会很吃力）
-- 变异测试是**手写的 15 个变异**（`python harness/mutate.py`，现为 15/15 killed），覆盖的是我想得到的行为，不等于测试没有盲区
+- 变异测试是**手写的 16 个变异**（`python harness/mutate.py`，现为 16/16 killed），覆盖的是我想得到的行为，不等于测试没有盲区
 - 独立 agent 审查因工具链故障未能执行（见审查说明书第 9 节）
 
 ## 快速开始
@@ -48,7 +49,7 @@ python harness/diagnostics.py
 # 2. 跑一遍演示，看完整故事（离线、确定性）
 python demo/run_demo.py
 
-# 3. 跑测试套件（385 个用例）
+# 3. 跑测试套件（389 个用例）
 python -m pytest tests/ -p no:cacheprovider
 
 # 4. 跑完整开发集评测并生成报告
@@ -69,6 +70,9 @@ python harness/calibrate.py --out docs/calibration.md
 # 6d. 跑"难度仪器"那一组（9 个故意做难的任务，默认不参与评测）
 python harness/run_eval.py --backend deepseek --dev-set hard --max-steps 20 \
   --repeats 3 --out docs/report-real-hard.md
+
+# 6e. 把产出物汇总到一个目录（含 manifest，按 task id 分命名空间）
+python harness/run_eval.py --limit 12 --handover /tmp/handover --out docs/report.md
 
 # 7. 用真实 DeepSeek 模型跑一遍（需要 API key，约 15 分钟）
 export DEEPSEEK_API_KEY=...     # 从不写入仓库
@@ -124,7 +128,7 @@ src/agentevo/       核心库
   llm.py              LLM 接口（Scripted / Rule / DeepSeek）
 harness/            评测入口 + 能力诊断
 demo/               端到端演示
-tests/              测试套件（385 个用例）
+tests/              测试套件（389 个用例）
 tasks/dev-set/      开发任务集（26 个任务 / 9 个族）
 docs/               技术报告、方案书、架构文档、审查说明书、评测报告
 ```

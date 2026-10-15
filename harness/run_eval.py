@@ -230,6 +230,16 @@ def main(argv: list[str] | None = None) -> int:
             "<out>.runs.jsonl and the memory directories under --work-dir"
         ),
     )
+    parser.add_argument(
+        "--handover",
+        type=Path,
+        default=None,
+        help=(
+            "gather every artefact the run produced into this directory, "
+            "namespaced by task id, with a manifest. Per-agent workspaces are "
+            "the right isolation model and a useless deliverable without it."
+        ),
+    )
     args = parser.parse_args(argv)
 
     families = tuple(f.strip() for f in args.families.split(",") if f.strip())
@@ -316,6 +326,14 @@ def main(argv: list[str] | None = None) -> int:
             report_metrics.extend(off_scenario.metrics.records())
             report_metrics.extend(on_scenario.metrics.records())
             memory_stats = on_scenario.memory_stats()
+            if args.handover is not None:
+                gathered = on_scenario.collect_outputs(
+                    args.handover / f"memory-on{suffix}"
+                )
+                print(
+                    f"handover: {gathered.count} artefact(s) -> "
+                    f"{args.handover / f'memory-on{suffix}'}"
+                )
             off_rates.append(off_goal.completion_rate)
             on_rates.append(on_goal.completion_rate)
             print(
@@ -368,6 +386,12 @@ def main(argv: list[str] | None = None) -> int:
             )
             report_metrics.extend(scenario.metrics.records())
             memory_stats = scenario.memory_stats()
+            if args.handover is not None:
+                gathered = scenario.collect_outputs(args.handover / f"memory-on{suffix}")
+                print(
+                    f"handover: {gathered.count} artefact(s) -> "
+                    f"{args.handover / f'memory-on{suffix}'}"
+                )
             rates.append(goal.completion_rate)
             print(
                 f"repeat {repeat}/{args.repeats}: completion "
