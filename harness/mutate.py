@@ -177,6 +177,18 @@ MUTATIONS: tuple[Mutation, ...] = (
         ),
     ),
     Mutation(
+        name="routing-always-first-match",
+        path="src/agentevo/orchestrator.py",
+        old="""                taken = self._assignments.get(step.required_skill, 0)
+                self._assignments[step.required_skill] = taken + 1
+                return matches[taken % len(matches)].name""",
+        new="                return matches[0].name",
+        breaks=(
+            "an agent added to the team is never used, so team size stops "
+            "being a variable the scaling experiment can move"
+        ),
+    ),
+    Mutation(
         name="tuning-retrieval-weight-floor",
         path="src/agentevo/memory.py",
         old="MIN_RETRIEVAL_WEIGHT = 0.4",

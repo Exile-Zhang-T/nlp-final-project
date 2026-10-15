@@ -104,6 +104,46 @@ def test_tasks_are_delegated_by_capability(tmp_path: Path) -> None:
     assert goal.steps[0].step.owner == "worker1"
 
 
+def _build_with_two_specialists(tmp_path: Path):
+    """Two teammates that are equally capable of one family."""
+    team = Team(tmp_path / "team.jsonl")
+    team.add_member(LEAD_NAME, role="lead", skills=("planning",))
+    agents: dict[str, Agent] = {}
+    for name in ("worker0", "worker1"):
+        team.add_member(name, skills=("fam_a",))
+        agents[name] = Agent(
+            name,
+            RuleLLM(_responder, name=name),
+            Workspace(name, tmp_path / "ws" / name),
+            memory=AgentMemory(name, tmp_path / "mem" / name),
+        )
+    return Orchestrator(team, agents), team
+
+
+def test_equally_capable_teammates_take_turns(tmp_path: Path) -> None:
+    """Otherwise the roster is decorative.
+
+    Picking ``matches[0]`` every time means an agent added to the team is never
+    used, so the team size knob changes nothing -- and the scaling experiment
+    that varies it measures an idle roster.
+    """
+    orchestrator, _ = _build_with_two_specialists(tmp_path)
+    specs = [_spec(f"t{index}", "fam_a") for index in range(4)]
+    goal = orchestrator.run_specs(specs, run_label="x")
+
+    owners = [step.step.owner for step in goal.steps]
+    assert owners == ["worker0", "worker1", "worker0", "worker1"], owners
+
+
+def test_a_named_assignee_is_not_rotated(tmp_path: Path) -> None:
+    """An explicit assignee is a decision, not a preference."""
+    orchestrator, _ = _build_with_two_specialists(tmp_path)
+    named = _spec("t0", "fam_a")
+    named = TaskSpec(**{**named.__dict__, "assignee": "worker1"})
+    goal = orchestrator.run_specs([named, _spec("t1", "fam_a")], run_label="x")
+    assert [step.step.owner for step in goal.steps] == ["worker1", "worker0"]
+
+
 def test_unknown_capability_falls_back_to_a_teammate(tmp_path: Path) -> None:
     orchestrator, _, _ = _build(tmp_path, skills=("fam_a",))
     goal = orchestrator.run_specs([_spec("t1", "unlisted_family")], run_label="x")

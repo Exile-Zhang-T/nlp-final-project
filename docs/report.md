@@ -2,7 +2,7 @@
 
 Backend: `mock` · sandbox: `guarded` · distilled every 1 sub-task(s)
 
-Generated: 2026-10-15T17:31:46.850750+00:00
+Generated: 2026-10-15T17:35:27.057811+00:00
 
 Every figure below is computed from the recorded run log; nothing is
 transcribed by hand.
@@ -12,18 +12,18 @@ transcribed by hand.
 | Metric | Value |
 |---|---|
 | Runs | 80 |
-| **Task Completion Rate** | **76.2%** (61/80) |
+| **Task Completion Rate** | **72.5%** (58/80) |
 | **Mean Execution Time** | **0.0044 s** |
 | Mean tool calls | 2.20 |
 | Mean retries | 0.00 |
-| Mean score | 0.9115 |
+| Mean score | 0.9040 |
 
 Per run label:
 
 | Run label | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| memory-off | 40 | 67.5% | 0.0043 | 2.20 | 0.00 |
-| memory-on | 40 | 85.0% | 0.0044 | 2.20 | 0.00 |
+| memory-off | 40 | 65.0% | 0.0044 | 2.20 | 0.00 |
+| memory-on | 40 | 80.0% | 0.0044 | 2.20 | 0.00 |
 
 ## 2. Evolution curve
 
@@ -34,11 +34,11 @@ attempted. If memory helps, later attempts should complete more often.
 
 | Attempt | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| attempt 1 | 12 | 75.0% | 0.0045 | 2.17 | 0.00 |
+| attempt 1 | 12 | 75.0% | 0.0046 | 2.17 | 0.00 |
 | attempt 2 | 12 | 75.0% | 0.0045 | 2.17 | 0.00 |
-| attempt 3 | 9 | 100.0% | 0.0036 | 2.11 | 0.00 |
-| attempt 4 | 5 | 0.0% | 0.0060 | 2.20 | 0.00 |
-| attempt 5 | 2 | 0.0% | 0.0015 | 3.00 | 0.00 |
+| attempt 3 | 9 | 88.9% | 0.0037 | 2.11 | 0.00 |
+| attempt 4 | 5 | 0.0% | 0.0063 | 2.20 | 0.00 |
+| attempt 5 | 2 | 0.0% | 0.0014 | 3.00 | 0.00 |
 
 Completion rate went from 75.0% on the first attempts to 0.0% on the last: **declined** (-0.7500).
 
@@ -47,10 +47,10 @@ Completion rate went from 75.0% on the first attempts to 0.0% on the last: **dec
 | Attempt | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
 | attempt 1 | 12 | 75.0% | 0.0045 | 2.17 | 0.00 |
-| attempt 2 | 12 | 75.0% | 0.0044 | 2.17 | 0.00 |
-| attempt 3 | 9 | 100.0% | 0.0036 | 2.11 | 0.00 |
-| attempt 4 | 5 | 100.0% | 0.0062 | 2.20 | 0.00 |
-| attempt 5 | 2 | 100.0% | 0.0017 | 3.00 | 0.00 |
+| attempt 2 | 12 | 75.0% | 0.0046 | 2.17 | 0.00 |
+| attempt 3 | 9 | 88.9% | 0.0039 | 2.11 | 0.00 |
+| attempt 4 | 5 | 80.0% | 0.0063 | 2.20 | 0.00 |
+| attempt 5 | 2 | 100.0% | 0.0016 | 3.00 | 0.00 |
 
 Completion rate went from 75.0% on the first attempts to 100.0% on the last: **improved** (+0.2500).
 
@@ -59,17 +59,17 @@ Completion rate went from 75.0% on the first attempts to 100.0% on the last: **i
 | Family | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
 | ambiguous_brief | 4 | 100.0% | 0.0010 | 2.00 | 0.00 |
-| code_execution | 4 | 100.0% | 0.0186 | 3.00 | 0.00 |
-| code_writing | 6 | 100.0% | 0.0009 | 2.00 | 0.00 |
+| code_execution | 4 | 100.0% | 0.0188 | 3.00 | 0.00 |
+| code_writing | 6 | 100.0% | 0.0010 | 2.00 | 0.00 |
 | data_extraction | 8 | 37.5% | 0.0005 | 1.00 | 0.00 |
-| exact_computation | 8 | 37.5% | 0.0258 | 3.00 | 0.00 |
-| file_editing | 6 | 100.0% | 0.0005 | 2.00 | 0.00 |
-| house_style | 10 | 80.0% | 0.0020 | 3.00 | 0.00 |
-| multi_step | 6 | 100.0% | 0.0007 | 2.00 | 0.00 |
-| note_taking | 8 | 37.5% | 0.0005 | 1.00 | 0.00 |
-| retrieval | 4 | 100.0% | 0.0010 | 2.00 | 0.00 |
+| exact_computation | 8 | 37.5% | 0.0264 | 3.00 | 0.00 |
+| file_editing | 6 | 100.0% | 0.0007 | 2.00 | 0.00 |
+| house_style | 10 | 80.0% | 0.0021 | 3.00 | 0.00 |
+| multi_step | 6 | 100.0% | 0.0008 | 2.00 | 0.00 |
+| note_taking | 8 | 0.0% | 0.0004 | 1.00 | 0.00 |
+| retrieval | 4 | 100.0% | 0.0009 | 2.00 | 0.00 |
 | source_harvesting | 6 | 100.0% | 0.0008 | 2.00 | 0.00 |
-| team_convention | 10 | 80.0% | 0.0013 | 3.00 | 0.00 |
+| team_convention | 10 | 80.0% | 0.0014 | 3.00 | 0.00 |
 
 ### Step-budget saturation
 
@@ -82,13 +82,13 @@ No run exhausted its step budget, so no family's pass rate is being pinned by th
 | Metric | memory OFF | memory ON | Difference |
 |---|---|---|---|
 | Runs | 40 | 40 | — |
-| Completion rate | 67.5% | 85.0% | +0.1750 |
-| Mean duration (s) | 0.0043 | 0.0044 | +0.0000 |
+| Completion rate | 65.0% | 80.0% | +0.1500 |
+| Mean duration (s) | 0.0044 | 0.0044 | +0.0000 |
 | Mean tool calls | 2.20 | 2.20 | +0.00 |
 | Mean retries | 0.00 | 0.00 | +0.00 |
-| Runs where memory fired | 0 (0.0%) | 7 (17.5%) | — |
-| Mean items recalled | 0.00 | 0.38 | — |
-| Mean recalled characters | 0 | 87 | — |
+| Runs where memory fired | 0 (0.0%) | 6 (15.0%) | — |
+| Mean items recalled | 0.00 | 0.35 | — |
+| Mean recalled characters | 0 | 84 | — |
 
 A positive completion-rate difference means the memory-enabled run did
 better on the same task set. A negative duration difference means it was
@@ -96,7 +96,7 @@ faster. If both differences are near zero, that is a finding worth
 reporting rather than hiding: it would mean the retrieved experience was
 not useful on this task set.
 
-> **Recall coverage warning.** Memory handed the agent something on only 7 of 40 memory-on runs (17.5%). On every other run the two arms were the *same condition*, so a gap in completion rate or in cost between them cannot be attributed to memory. Read the per-task rows in the raw JSONL before drawing a conclusion.
+> **Recall coverage warning.** Memory handed the agent something on only 6 of 40 memory-on runs (15.0%). On every other run the two arms were the *same condition*, so a gap in completion rate or in cost between them cannot be attributed to memory. Read the per-task rows in the raw JSONL before drawing a conclusion.
 
 ## 4b. Probe tasks — the subset that carries the signal
 
@@ -104,18 +104,18 @@ These tasks cannot be passed from the agent's own workspace or prompt; success r
 
 | Run label | Runs | Completion | Mean time (s) | Mean tools | Mean retries |
 |---|---|---|---|---|---|
-| memory-off | 2 | 0.0% | 0.0013 | 3.00 | 0.00 |
-| memory-on | 2 | 100.0% | 0.0017 | 3.00 | 0.00 |
+| memory-off | 2 | 0.0% | 0.0014 | 3.00 | 0.00 |
+| memory-on | 2 | 100.0% | 0.0015 | 3.00 | 0.00 |
 
 Probe outcomes per arm: `memory-off` 0/2, `memory-on` 2/2.
 
 ## 5. Failure modes
 
-19 of 80 runs did not succeed, grouped by cause:
+22 of 80 runs did not succeed, grouped by cause:
 
 | Cause | Count | Example task | Recorded detail |
 |---|---|---|---|
-| output too short | 14 | `dev-note-01` | unmet: notes.md >= 4 non-empty lines |
+| output too short | 17 | `dev-note-01` | unmet: notes.md >= 4 non-empty lines |
 | required content missing | 5 | `dev-exact-01` | unmet: result.txt contains '7b78d221b5ef0c4151374982836a124f59ae3609205503d52ce2 |
 
 ## 6. How memory evolved
@@ -123,8 +123,8 @@ Probe outcomes per arm: `memory-off` 0/2, `memory-on` 2/2.
 | Agent | Episodes | Lessons (active) | Lessons (deprecated) | Skills | Families |
 |---|---|---|---|---|---|
 | engineer | 22 | 8 | 0 | 4 | ambiguous_brief, code_execution, code_writing, exact_computation, file_editing, house_style, retrieval, team_convention |
-| researcher | 14 | 5 | 0 | 4 | data_extraction, note_taking, source_harvesting, team_convention |
-| writer | 4 | 1 | 0 | 1 | multi_step, team_convention |
+| researcher | 12 | 4 | 0 | 3 | data_extraction, note_taking, source_harvesting, team_convention |
+| writer | 6 | 1 | 0 | 1 | multi_step, note_taking, team_convention |
 
 `deprecated` counts lessons that were tried at least the configured
 minimum number of times and still underperformed. They are kept on disk

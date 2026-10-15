@@ -4,8 +4,8 @@ Each row is a deliberate defect injected into a private copy of the
 source tree. A row that is *killed* is a behaviour the suite defends;
 a row that *survives* is a behaviour nothing checks.
 
-- Mutations: 17
-- Killed: 17
+- Mutations: 18
+- Killed: 18
 - Survived: 0
 - Unusable anchors: 0
 
@@ -26,6 +26,7 @@ Mutation score: **100.0%**.
 | `tuning-top-k` | `src/agentevo/memory.py` | ✅ killed | retrieval offers fewer items than the documented default |
 | `tuning-prune-min-uses` | `src/agentevo/memory.py` | ✅ killed | bad advice is effectively never retired |
 | `adaptive-retirement-floor` | `src/agentevo/memory.py` | ✅ killed | the retirement rule becomes unreachable again for any family attempted fewer than five times |
+| `routing-always-first-match` | `src/agentevo/orchestrator.py` | ✅ killed | an agent added to the team is never used, so team size stops being a variable the scaling experiment can move |
 | `tuning-retrieval-weight-floor` | `src/agentevo/memory.py` | ✅ killed | deprecated-by-weight lessons are still offered to the model |
 | `tuning-distillation-trigger` | `src/agentevo/evolution.py` | ✅ killed | distillation waits so long it never runs, so nothing is ever learned |
 | `seatbelt-deny-rule-dropped` | `src/agentevo/sandbox.py` | ✅ killed | the DEFAULT backend stops hiding the repository, so the escape that prompted it comes back |

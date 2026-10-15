@@ -135,6 +135,12 @@ class Orchestrator:
         self.metrics = metrics
         self.room = room
         self._clock = clock
+        #: How many times each capability has been handed out, so equally
+        #: capable teammates take turns instead of the first one taking all of
+        #: it. Without this the roster size is decorative: an agent added to the
+        #: team is never picked, and an experiment that varies team size
+        #: measures nothing.
+        self._assignments: dict[str, int] = {}
 
     def _say(self, sender: str, content: str, *, kind: str = "chat") -> None:
         """Post to the shared room, if one is attached.
@@ -204,7 +210,9 @@ class Orchestrator:
                 if not member.is_lead and step.required_skill in member.skills
             ]
             if matches:
-                return matches[0].name
+                taken = self._assignments.get(step.required_skill, 0)
+                self._assignments[step.required_skill] = taken + 1
+                return matches[taken % len(matches)].name
         teammates = [m for m in self.team.roster() if not m.is_lead]
         if teammates:
             return teammates[0].name
