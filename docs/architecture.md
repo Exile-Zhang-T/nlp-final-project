@@ -31,7 +31,7 @@ constraint 2.4.
 | 2.1 Human-in-the-loop | `hitl.py` (channels + approval policy) + the `ask_user` tool; the `ambiguous_brief` task family cannot be passed without asking | ✅ |
 | 2.2 Per-agent memory | `memory.py` — three layers, per-agent directory | ✅ |
 | 2.2 Learning from success/failure | `evolution.py` + the feedback loop in `agent.py` | ✅ (mechanism proven; see the mock caveat below) |
-| 2.2 Isolated workspace and filesystem | `workspace.py` path guard **plus** `sandbox.py` execution backends | ✅ (container backend gives a real boundary; the default is convention-level) |
+| 2.2 Isolated workspace and filesystem | `workspace.py` path guard **plus** `sandbox.py` execution backends | ✅ *with the container backend* — the default subprocess backend does not confine reads, and this was demonstrated by a real-model escape (§3.2) |
 | 2.3 Internet search and retrieval | `tools.py::WebSearchTool` + pluggable backends (`FixtureSearchBackend`, `DuckDuckGoBackend`) | ✅ |
 | 2.3 File operations | `write_file`, `read_file`, `list_files`, `delete_file`, `search_files` | ✅ |
 | 2.3 Writing, testing, executing code | `run_command`, `run_python`, both routed through the sandbox | ✅ |
@@ -91,6 +91,18 @@ The container backend is verified by test rather than by assertion: inside it,
 fails, and a file written to `/workspace` appears on the host. The subprocess
 backend is confinement by convention — it stops accidents and credential
 leakage, not a determined attacker.
+
+**This was not a theoretical caveat; it was exploited.** During the round-4
+real-model evaluation an agent escaped its workspace with
+`git rev-parse --show-toplevel`, read `src/agentevo/tasks.py` — which contains
+the acceptance criteria for the task it was failing — and also read artefacts
+left behind by earlier runs under `.eval-work/`. The path guard protects the
+file tools; it does not protect `run_command`, and a shell is enough to walk
+around it. Two paired tests now pin this down
+(`test_the_subprocess_backend_confines_by_convention_not_by_kernel` and
+`test_the_container_backend_refuses_the_same_escape`), and every conclusion in
+this repository now states which backend it was measured on. **Use
+`--sandbox docker` for any run whose numbers will be quoted.**
 
 ### 3.3 Coordination — `team.py`, `room.py`
 
@@ -267,8 +279,11 @@ are exactly the class the suite is meant to catch:
 
 | Limitation | Consequence | Next step |
 |---|---|---|
-| The default sandbox is convention-level | Unsuitable for untrusted input | Use `--sandbox docker`; the container backend already exists and is tested |
-| Mock model is deterministic by construction | The measured improvement demonstrates the *mechanism*, not that a real model learns | Run the ablation against DeepSeek — the highest-value next experiment |
+| The default sandbox is convention-level, and `run_command` walks around the path guard | A real-model agent read the answer key out of `src/agentevo/tasks.py`; numbers from any subprocess-backend run are unquotable | Use `--sandbox docker` for every quoted result; add a real boundary to the subprocess backend (`sandbox-exec` on macOS, `bwrap` on Linux) |
+| The group chat is an uncontrolled transfer channel | Agent A's broadcast reaches agent B's prompt, so an ablation that only toggles memory does not isolate distilled memory | `room_in_prompt=False` exists; make the safe value the default, and add the same switch for the mailbox |
+| The step budget is a global constant | A family whose pass rate sits on the budget boundary makes the experiment measure the budget. This produced a spurious −22.5 pt result in round 4 | Raise the budget, or have the harness warn when a family's runs exhaust it |
+| Real-model baseline is now 100% at an adequate budget | Ceiling effect: completion rate cannot measure anything on this dev set | Re-calibrate task difficulty against the real model, targeting a 50–70% baseline |
+| Mock model is deterministic by construction | The measured improvement demonstrates the *mechanism*, not that a real model learns | Done, across six rounds — and the honest answer is that only the `team_convention` family, under three simultaneous controls, gives an attributable result |
 | Agents run sequentially | The task board's CAS has never fired under real contention | Add a thread/process pool and re-test the board under load |
 | No cross-workspace merge | Several agents cannot co-edit one document | Add an aggregation step that collects artefacts by task id |
 | Routing does not learn | Memory improves *how*, not *who* | Let `lessons` inform owner selection |

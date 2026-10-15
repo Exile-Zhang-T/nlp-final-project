@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from agentevo import TASKS, build_scenario
+from agentevo.agent import parse_action
 from agentevo.errors import TaskAlreadyDone
 from agentevo.memory import MIN_USES_FOR_PRUNE, AgentMemory
 from agentevo.metrics import Metrics, RunRecord
@@ -251,3 +252,46 @@ def test_a_run_log_round_trips_back_into_records(tmp_path: Path) -> None:
     legacy = Metrics.from_jsonl(path)
     assert legacy.records()[0].retrieved_lessons == 0
     assert Metrics.from_jsonl(tmp_path / "absent.jsonl").records() == []
+
+
+# ---------------------------------------------------------------------------
+# Defect 9: the group-chat transcript was an uncontrolled transfer channel.
+# The team_convention family exists to prove that a convention can only travel
+# through distilled memory, but on the real model the agents broadcast the
+# convention itself ("service / endpoint / contract") into the room, and the
+# room is injected into every agent's prompt. The isolation test passed anyway
+# because the deterministic mock happens not to broadcast. A control is needed.
+# ---------------------------------------------------------------------------
+def test_the_room_can_be_held_still_for_an_isolation_experiment(
+    tmp_path: Path,
+) -> None:
+    for room_in_prompt, expected in ((True, True), (False, False)):
+        scenario = build_scenario(
+            tmp_path / f"room-{room_in_prompt}", room_in_prompt=room_in_prompt
+        )
+        scenario.room.post("researcher", "the format is service / endpoint / contract")
+        agent = scenario.agents["engineer"]
+        system = agent._initial_messages("team_convention", "write interface.md", [])[0]
+        assert ("service / endpoint / contract" in system.content) is expected
+
+        # The room still records the traffic either way: this controls what the
+        # model *sees*, not whether the topology exists (requirement 2.1).
+        assert scenario.room.stats()["messages"] == 1
+
+
+def test_the_room_leak_is_real_not_hypothetical(tmp_path: Path) -> None:
+    """Guard the reason the control exists, so it cannot be quietly removed."""
+    scenario = build_scenario(tmp_path / "run")
+    scenario.agents["researcher"]._execute(
+        parse_action(
+            '{"tool": "post_message", "args": {"content": "contract: what callers may assume"}}'
+        ),
+        task_id="t",
+        questions_asked=0,
+        room=[],
+    )
+    engineer = scenario.agents["engineer"]
+    system = engineer._initial_messages("team_convention", "write interface.md", [])[0]
+    assert "contract: what callers may assume" in system.content, (
+        "a broadcast must be visible to the other agents; that is the topology"
+    )

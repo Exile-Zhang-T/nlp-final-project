@@ -155,6 +155,7 @@ def build_scenario(
     with_web_tools: bool = False,
     record_human_log: bool = False,
     share_learning: bool = True,
+    room_in_prompt: bool = True,
 ) -> Scenario:
     """Create a ready-to-run system.
 
@@ -240,6 +241,7 @@ def build_scenario(
             repo_root=repo_root,
             search=search,
             max_steps=max_steps,
+            include_room=room_in_prompt,
         )
 
     metrics = Metrics(base / "metrics" / "runs.jsonl")

@@ -170,6 +170,43 @@ def test_docker_reports_availability_honestly() -> None:
     assert isinstance(sandbox.image_present(), bool)
 
 
+def test_the_subprocess_backend_confines_by_convention_not_by_kernel(
+    ws: Path,
+) -> None:
+    """A documented limitation, pinned so the docs cannot drift away from it.
+
+    The subprocess backend pins the working directory and scrubs the
+    environment. It does *not* restrict what the process may read. That is not
+    a theoretical gap: a real-model evaluation run escaped its workspace with
+    ``git rev-parse --show-toplevel``, read ``src/agentevo/tasks.py``, and
+    recovered the answer key for the task it was failing. Any experiment that
+    claims the workspace is a boundary has to run on the container backend.
+    """
+    (ws.parent / "answer-key.txt").write_text("EXPECTED-VALUE", encoding="utf-8")
+    escaped = SubprocessSandbox().run(
+        ["cat", "../answer-key.txt"], workspace_root=ws, timeout=20
+    )
+    assert "EXPECTED-VALUE" in escaped.stdout, (
+        "if this ever fails, the subprocess backend has grown real confinement "
+        "and the caveats in docs/ should be relaxed"
+    )
+
+
+@pytest.mark.skipif(
+    not (DockerSandbox().available() and DockerSandbox().image_present()),
+    reason="docker daemon or image unavailable",
+)
+def test_the_container_backend_refuses_the_same_escape(ws: Path) -> None:
+    """The counterpart to the test above: the boundary the container provides."""
+    (ws.parent / "answer-key.txt").write_text("EXPECTED-VALUE", encoding="utf-8")
+    escaped = DockerSandbox().run(
+        ["sh", "-c", "cat ../answer-key.txt 2>&1 || echo NO-ESCAPE"],
+        workspace_root=ws,
+        timeout=120,
+    )
+    assert "EXPECTED-VALUE" not in escaped.stdout
+
+
 @pytest.mark.skipif(
     not (DockerSandbox().available() and DockerSandbox().image_present()),
     reason="docker daemon or image unavailable",

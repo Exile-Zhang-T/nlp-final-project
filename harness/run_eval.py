@@ -96,6 +96,7 @@ def _run_once(
     model: str = "deepseek-flash",
     max_steps: int = 12,
     families: tuple[str, ...] = (),
+    room_in_prompt: bool = True,
 ):
     scenario = build_scenario(
         work_dir,
@@ -106,6 +107,7 @@ def _run_once(
         # is too tight turns the harness into a measurement of how fast the
         # model can explore, which swamps whatever the experiment is about.
         max_steps=max_steps,
+        room_in_prompt=room_in_prompt,
         # The dev set includes retrieval tasks; the fixture backend keeps the
         # run hermetic while still exercising the real tool code path.
         with_web_tools=True,
@@ -184,6 +186,15 @@ def main(argv: list[str] | None = None) -> int:
         help="comma-separated family filter, e.g. house_style,team_convention",
     )
     parser.add_argument(
+        "--no-room",
+        action="store_true",
+        help=(
+            "keep the group-chat transcript out of agents' prompts. The room is "
+            "a live channel that carries content between agents, so an "
+            "experiment about *distilled* memory has to hold it still."
+        ),
+    )
+    parser.add_argument(
         "--limit",
         type=int,
         default=0,
@@ -220,8 +231,8 @@ def main(argv: list[str] | None = None) -> int:
             ablation=ablation,
             title="Evaluation Report — Evolutionary Multi-Agent Collaboration System",
             subtitle=(
-                f"Backend: `{args.backend}` · distilled every "
-                f"{args.distill_every} sub-task(s)"
+                f"Backend: `{args.backend}` · sandbox: `{args.sandbox}` · "
+                f"distilled every {args.distill_every} sub-task(s)"
             ),
         )
         print(f"re-rendered {len(report_metrics)} run(s) into {path}")
@@ -248,6 +259,7 @@ def main(argv: list[str] | None = None) -> int:
                 sandbox=args.sandbox,
                 model=args.model,
                 max_steps=args.max_steps,
+                room_in_prompt=not args.no_room,
                 families=families,
             )
             on_scenario, on_goal = _run_once(
@@ -260,6 +272,7 @@ def main(argv: list[str] | None = None) -> int:
                 sandbox=args.sandbox,
                 model=args.model,
                 max_steps=args.max_steps,
+                room_in_prompt=not args.no_room,
                 families=families,
             )
             report_metrics.extend(off_scenario.metrics.records())
@@ -305,6 +318,7 @@ def main(argv: list[str] | None = None) -> int:
             model=args.model,
             max_steps=args.max_steps,
             families=families,
+            room_in_prompt=not args.no_room,
         )
         report_metrics.extend(scenario.metrics.records())
         memory_stats = scenario.memory_stats()
@@ -316,7 +330,10 @@ def main(argv: list[str] | None = None) -> int:
         memory_stats=memory_stats,
         ablation=ablation,
         title="Evaluation Report — Evolutionary Multi-Agent Collaboration System",
-        subtitle=f"Backend: `{args.backend}` · distilled every {args.distill_every} sub-task(s)",
+        subtitle=(
+            f"Backend: `{args.backend}` · sandbox: `{args.sandbox}` · "
+            f"distilled every {args.distill_every} sub-task(s)"
+        ),
     )
 
     overall = report_metrics.overall()

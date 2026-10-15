@@ -1,8 +1,8 @@
 # Evaluation Report — Evolutionary Multi-Agent Collaboration System
 
-Backend: `deepseek` · distilled every 1 sub-task(s)
+Backend: `deepseek` · sandbox: `subprocess` · distilled every 1 sub-task(s)
 
-Generated: 2026-10-15T15:36:16.610359+00:00
+Generated: 2026-10-15T15:47:19.319516+00:00
 
 Every figure below is computed from the recorded run log; nothing is
 transcribed by hand.

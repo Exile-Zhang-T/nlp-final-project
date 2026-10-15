@@ -150,6 +150,7 @@ class Agent:
         search=None,
         max_steps: int = 12,
         max_retries: int = 2,
+        include_room: bool = True,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.name = name
@@ -167,6 +168,12 @@ class Agent:
         self.search = search
         self.max_steps = max_steps
         self.max_retries = max_retries
+        # Group chat is a live transfer channel: anything an agent broadcasts is
+        # read by every other agent on their next turn. That is the topology
+        # requirement 2.1 asks for, but it also means an experiment that wants
+        # to attribute an effect to *distilled* memory has to be able to hold
+        # this channel still. ``include_room=False`` is that control.
+        self.include_room = include_room
         self._clock = clock
 
     # -- public API --------------------------------------------------------
@@ -322,7 +329,7 @@ class Agent:
         recalled: list[Recalled],
     ) -> list[Message]:
         system = build_system_prompt(self.tools)
-        if self.room is not None:
+        if self.room is not None and self.include_room:
             view = self.room.render_for(self.name)
             if view:
                 system = f"{system}\n{view}\n"
