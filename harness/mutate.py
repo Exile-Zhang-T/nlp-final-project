@@ -249,6 +249,53 @@ MUTATIONS: tuple[Mutation, ...] = (
             "produced', which is the distinction the manifest exists to keep"
         ),
     ),
+    Mutation(
+        name="search-parser-attribute-shape",
+        path="src/agentevo/tools.py",
+        old=r'''    _ROW = re.compile(
+        r"<a\b(?=[^>]*\bclass=['\"]result-link['\"])"
+        r"[^>]*?\bhref=['\"](?P<url>[^'\"]+)['\"][^>]*>(?P<title>.*?)</a>",
+        re.S | re.I,
+    )''',
+        new=r'''    _ROW = re.compile(
+        r'<a[^>]+class="result-link"[^>]*href="(?P<url>[^"]+)"[^>]*>(?P<title>.*?)</a>',
+        re.S | re.I,
+    )''',
+        breaks=(
+            "the parser stops matching the markup the live endpoint serves, so "
+            "every real query silently returns no results again"
+        ),
+    ),
+    Mutation(
+        name="approval-gate-fails-open",
+        path="src/agentevo/agent.py",
+        old="        if needs_approval:",
+        new="        if needs_approval and not self.approval.exhausted(questions_asked):",
+        breaks=(
+            "once the question budget is spent the approval step is skipped and "
+            "an irreversible command runs with no human in the loop"
+        ),
+    ),
+    Mutation(
+        name="message-id-allocated-outside-the-lock",
+        path="src/agentevo/team.py",
+        old="            self._message_seq += 1",
+        new="            self._message_seq = 1",
+        breaks=(
+            "every concurrent sender produces msg-0001, so the replay collapses "
+            "distinct messages into one and the payloads are lost"
+        ),
+    ),
+    Mutation(
+        name="task-id-allocated-outside-the-lock",
+        path="src/agentevo/team.py",
+        old="            self._task_seq += 1",
+        new="            self._task_seq = 1",
+        breaks=(
+            "every concurrent creator produces task-1, so distinct tasks "
+            "collapse into one"
+        ),
+    ),
 )
 
 

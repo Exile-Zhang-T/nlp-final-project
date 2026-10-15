@@ -4,8 +4,8 @@ Each row is a deliberate defect injected into a private copy of the
 source tree. A row that is *killed* is a behaviour the suite defends;
 a row that *survives* is a behaviour nothing checks.
 
-- Mutations: 20
-- Killed: 20
+- Mutations: 24
+- Killed: 24
 - Survived: 0
 - Unusable anchors: 0
 
@@ -33,6 +33,10 @@ Mutation score: **100.0%**.
 | `tuning-distillation-trigger` | `src/agentevo/evolution.py` | ✅ killed | distillation waits so long it never runs, so nothing is ever learned |
 | `seatbelt-deny-rule-dropped` | `src/agentevo/sandbox.py` | ✅ killed | the DEFAULT backend stops hiding the repository, so the escape that prompted it comes back |
 | `handover-forgets-vanished-artefacts` | `src/agentevo/handover.py` | ✅ killed | a run where every artefact was deleted reports 'nothing was produced', which is the distinction the manifest exists to keep |
+| `search-parser-attribute-shape` | `src/agentevo/tools.py` | ✅ killed | the parser stops matching the markup the live endpoint serves, so every real query silently returns no results again |
+| `approval-gate-fails-open` | `src/agentevo/agent.py` | ✅ killed | once the question budget is spent the approval step is skipped and an irreversible command runs with no human in the loop |
+| `message-id-allocated-outside-the-lock` | `src/agentevo/team.py` | ✅ killed | every concurrent sender produces msg-0001, so the replay collapses distinct messages into one and the payloads are lost |
+| `task-id-allocated-outside-the-lock` | `src/agentevo/team.py` | ✅ killed | every concurrent creator produces task-1, so distinct tasks collapse into one |
 
 ## Survivors
 

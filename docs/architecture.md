@@ -28,11 +28,11 @@ constraint 2.4.
 | 2.1 Direct messaging | `team.py` durable mailbox, reachable from the loop via `post_message(target=<member>)`, drained at the start of each sub-task | ✅ (wired in this round; it was library-only before, and `target` was merely a label) |
 | 2.1 **Multi-agent + human group chat** | `room.py` — one ordered transcript every participant reads | ✅ |
 | 2.1 Autonomous delegation | `orchestrator.py` — the Lead plans, matches capability tags, prefers the teammate with the better record on that family, and broadcasts the assignment | ✅ **Lead-driven.** The task board is reachable only from the orchestrator: no tool exposes `claim`/`release`, so a teammate cannot pick up or hand off work itself. Agents can still talk to each other (room + mailbox); they cannot move tasks between themselves |
-| 2.1 Human-in-the-loop | `hitl.py` (channels + approval policy) + the `ask_user` tool; the `ambiguous_brief` task family cannot be passed without asking | ✅ |
+| 2.1 Human-in-the-loop | `hitl.py` (channels + approval policy) + the `ask_user` tool; the `ambiguous_brief` task family cannot be passed without asking | ✅ the gate fails **closed**: if it cannot ask (no channel, or the sub-task's question budget is spent) an action that needs approval is refused rather than run |
 | 2.2 Per-agent memory | `memory.py` — three layers, per-agent directory | ✅ |
 | 2.2 Learning from success/failure | `evolution.py` + the feedback loop in `agent.py` | ✅ (mechanism proven; see the mock caveat below) |
 | 2.2 Isolated workspace and filesystem | `workspace.py` path guard **plus** `sandbox.py` execution backends | ✅ with the default `guarded` (kernel path blacklist) or `docker`; the `subprocess` fallback does not confine reads, which a real-model escape demonstrated (§3.2) |
-| 2.3 Internet search and retrieval | `tools.py::WebSearchTool` + pluggable backends (`FixtureSearchBackend`, `DuckDuckGoBackend`) | ✅ |
+| 2.3 Internet search and retrieval | `tools.py::WebSearchTool` + pluggable backends (`FixtureSearchBackend`, `DuckDuckGoBackend`) | ✅ the live backend now parses the markup the endpoint actually serves, and the opt-in `AGENTEVO_LIVE_SEARCH=1` test passes against it |
 | 2.3 File operations | `write_file`, `read_file`, `list_files`, `delete_file`, `search_files` | ✅ |
 | 2.3 Writing, testing, executing code | `run_command`, `run_python`, both routed through the sandbox | ✅ |
 | 2.3 Version control | `git` tool (`status`/`log`/`add`/`commit`/`push`, push gated on approval) | ✅ |
@@ -133,6 +133,11 @@ board exactly.
   revision. Every mutation is compare-and-set: a caller passing a stale
   revision gets `StaleRevision` instead of silently overwriting a peer.
   `add_dependency` rejects any edge that would close a cycle.
+* **Identity allocation** — a message's `msg-NNNN` and a task's `task-N` are
+  derived from the log, so they are allocated inside the same lock that
+  appends the event (`_commit_built`). Allocating outside it lets two
+  processes compute the same next id and then lose one of the events at
+  replay; the create path and the compare-and-set path now share the rule.
 
 ### 3.4 Memory — `memory.py`
 
@@ -251,7 +256,7 @@ metrics → report.md
 
 ## 6. Testing
 
-283 automated tests, run with `python -m pytest tests/ -p no:cacheprovider`.
+418 automated tests, run with `python -m pytest tests/ -p no:cacheprovider`.
 
 Five layers, matching the plan:
 
@@ -301,11 +306,11 @@ are exactly the class the suite is meant to catch:
 | A capability can pass its tests without being reachable | The durable mailbox was implemented and fully tested for two rounds while no agent could send or read a private message, and `post_message`'s target was only a label | Each claimed capability needs an end-to-end path starting from a model tool call; library-only is "not wired", not "done" |
 | Real-model baseline is now 100% at an adequate budget | Ceiling effect: completion rate cannot measure anything on this dev set | Re-calibrate task difficulty against the real model, targeting a 50–70% baseline |
 | Mock model is deterministic by construction | The measured improvement demonstrates the *mechanism*, not that a real model learns | Done, across six rounds — and the honest answer is that only the `team_convention` family, under three simultaneous controls, gives an attributable result |
-| Agents run sequentially | The task board's CAS has never fired under real contention | Add a thread/process pool and re-test the board under load |
+| Agents run sequentially in the harness | The task board's CAS was only ever exercised by a synthetic six-process test. A second review found the *create* path had the same class of bug the CAS fixed: `send`/`add_task` allocated `msg-NNNN`/`task-N` outside the lock, so six concurrent writers collided and five payloads were lost. Fixed -- ids are now allocated inside the lock, and the cross-process test covers creates as well as claims | Add a thread/process pool and run the harness under it |
 | No cross-workspace merge | Several agents cannot co-edit one document | Add an aggregation step that collects artefacts by task id |
 | Routing does not learn | Memory improves *how*, not *who* | Let `lessons` inform owner selection |
 | The prune threshold never fires on rare families | A family attempted fewer than five times can never retire bad advice | Make the minimum sample size adaptive per family |
 | Dev-set criteria are structural, not semantic | A well-formatted but wrong answer passes | Add an optional semantic check layer |
-| Mutation testing is hand-written (12 mutations, all killed) | It covers behaviours I thought to attack, not the ones I did not | Attach an automatic generator (mutmut / cosmic-ray) and triage the equivalent mutants |
+| Mutation testing is hand-written (24 mutations, all killed) | It covers behaviours I thought to attack, not the ones I did not | Attach an automatic generator (mutmut / cosmic-ray) and triage the equivalent mutants |
 | Independent review did not happen | Self-review has systematic blind spots | Re-run the reviewer agents when task delivery works; see `docs/审查说明书.md` §9 |
 | No dsh plugin integration yet | The system is standalone | Wrap `Evolver` / `AgentMemory` behind dsh tools |

@@ -290,7 +290,6 @@ class Agent:
                     action,
                     task_id=task_id,
                     questions_asked=questions_asked,
-                    room=recalled,
                 )
                 if asked:
                     questions_asked += 1
@@ -468,7 +467,7 @@ class Agent:
         )
 
     def _execute(
-        self, action: Action, *, task_id: str, questions_asked: int, room: list
+        self, action: Action, *, task_id: str, questions_asked: int
     ) -> tuple[ToolInvocation, bool]:
         """Run one tool call. Returns the invocation and whether a human was asked."""
         tool = action.tool or ""
@@ -476,23 +475,55 @@ class Agent:
         asked = False
 
         needs_approval, reason = self.approval.needs_approval(tool, args)
-        if needs_approval and not self.approval.exhausted(questions_asked):
-            ctx = self._tool_context(task_id, questions_asked)
-            if ctx.ask_human is not None:
-                verdict = ctx.ask_human(
-                    f"approve one-shot action: {tool} {args.get('action', '')}? ({reason})"
-                )
-                asked = True
-                if str(verdict).strip().lower() not in {"y", "yes", "ok", "approve", "1"}:
-                    return (
-                        ToolInvocation(
-                            tool,
-                            args,
-                            False,
-                            error=f"human declined the action: {verdict!r}",
+        if needs_approval:
+            # The gate fails *closed*. It used to fall through and run the
+            # action whenever it could not ask: once the sub-task's question
+            # budget was spent, and whenever no channel was attached at all.
+            # Nobody being there, or a human saying "no" until the budget ran
+            # out, must not be read as consent for the next `rm`.
+            if self.approval.exhausted(questions_asked):
+                return (
+                    ToolInvocation(
+                        tool,
+                        args,
+                        False,
+                        error=(
+                            "refused without running: this action needs human "
+                            "approval, but the "
+                            f"{self.approval.max_questions_per_task}-question "
+                            "budget for this sub-task is already spent"
                         ),
-                        asked,
-                    )
+                    ),
+                    asked,
+                )
+            ctx = self._tool_context(task_id, questions_asked)
+            if ctx.ask_human is None:
+                return (
+                    ToolInvocation(
+                        tool,
+                        args,
+                        False,
+                        error=(
+                            "refused without running: this action needs human "
+                            "approval and no human channel is attached"
+                        ),
+                    ),
+                    asked,
+                )
+            verdict = ctx.ask_human(
+                f"approve one-shot action: {tool} {args.get('action', '')}? ({reason})"
+            )
+            asked = True
+            if str(verdict).strip().lower() not in {"y", "yes", "ok", "approve", "1"}:
+                return (
+                    ToolInvocation(
+                        tool,
+                        args,
+                        False,
+                        error=f"human declined the action: {verdict!r}",
+                    ),
+                    asked,
+                )
 
         try:
             ctx = self._tool_context(task_id, questions_asked)

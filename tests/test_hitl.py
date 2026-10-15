@@ -280,3 +280,105 @@ def test_a_human_can_approve_the_same_command(tmp_path: Path) -> None:
     assert human.asked, "the human should have been asked"
     assert result.invocations[0].ok is True
     assert not workspace.exists("keep.txt"), "an approved command should run"
+
+
+def test_the_gate_fails_closed_once_the_question_budget_is_spent(
+    tmp_path: Path,
+) -> None:
+    """Running out of questions is not the same as being given permission.
+
+    Regression: the loop read ``needs_approval and not exhausted(...)``, so the
+    moment a sub-task had spent its question budget the approval step was
+    skipped entirely and the action ran unchecked. A human who says "no" three
+    times got the fourth ``rm`` executed without ever being asked.
+    """
+    from agentevo.agent import Agent
+    from agentevo.hitl import ApprovalPolicy, ScriptedChannel
+    from agentevo.llm import ScriptedLLM
+    from agentevo.sandbox import SubprocessSandbox
+    from agentevo.workspace import Workspace
+
+    workspace = Workspace("tester", tmp_path / "ws")
+    workspace.write("first.txt", "keep")   # the human refuses this one
+    workspace.write("second.txt", "keep")  # ...and is never asked about this
+
+    human = ScriptedChannel(replies=["no"], default="no")
+    replies = [
+        json.dumps(
+            {
+                "thought": "delete one",
+                "tool": "run_command",
+                "args": {"argv": ["sh", "-c", "rm first.txt"]},
+            }
+        ),
+        json.dumps(
+            {
+                "thought": "delete two",
+                "tool": "run_command",
+                "args": {"argv": ["sh", "-c", "rm second.txt"]},
+            }
+        ),
+        json.dumps({"thought": "done", "final": "done"}),
+    ]
+    agent = Agent(
+        "tester",
+        ScriptedLLM(replies),
+        workspace,
+        human=human,
+        sandbox=SubprocessSandbox(),
+        approval=ApprovalPolicy(max_questions_per_task=1),
+    )
+    result = agent.run(
+        task_id="t",
+        task_family="f",
+        description="d",
+        verify=lambda ws: (True, 1.0, "ok"),
+    )
+
+    assert len(human.asked) == 1, "the budget is one question, and it was used"
+    assert workspace.exists("first.txt"), "a refused command must not run"
+    assert workspace.exists("second.txt"), (
+        "once the budget is spent the action must be refused, not waved through"
+    )
+    assert result.invocations[1].ok is False
+    assert "budget" in (result.invocations[1].error or "")
+
+
+def test_an_action_needing_approval_is_refused_with_no_channel_at_all(
+    tmp_path: Path,
+) -> None:
+    """``human=None`` must not be read as "nobody objects"."""
+    from agentevo.agent import Agent
+    from agentevo.llm import ScriptedLLM
+    from agentevo.sandbox import SubprocessSandbox
+    from agentevo.workspace import Workspace
+
+    workspace = Workspace("tester", tmp_path / "ws")
+    workspace.write("keep.txt", "must survive")
+
+    replies = [
+        json.dumps(
+            {
+                "thought": "clean up",
+                "tool": "run_command",
+                "args": {"argv": ["sh", "-c", "rm keep.txt"]},
+            }
+        ),
+        json.dumps({"thought": "done", "final": "done"}),
+    ]
+    agent = Agent(
+        "tester",
+        ScriptedLLM(replies),
+        workspace,
+        human=None,
+        sandbox=SubprocessSandbox(),
+    )
+    result = agent.run(
+        task_id="t",
+        task_family="f",
+        description="d",
+        verify=lambda ws: (True, 1.0, "ok"),
+    )
+
+    assert result.invocations[0].ok is False
+    assert workspace.exists("keep.txt"), "with no channel the action must be refused"

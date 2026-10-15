@@ -288,7 +288,6 @@ def test_the_room_leak_is_real_not_hypothetical(tmp_path: Path) -> None:
         ),
         task_id="t",
         questions_asked=0,
-        room=[],
     )
     engineer = scenario.agents["engineer"]
     system = engineer._initial_messages("team_convention", "write interface.md", [])[0]

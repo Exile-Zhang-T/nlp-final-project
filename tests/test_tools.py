@@ -443,6 +443,40 @@ _DDG_PAGE = """
 </body></html>
 """
 
+#: Copied from the markup ``https://lite.duckduckgo.com/lite/`` actually
+#: returns: single-quoted attributes, and ``href`` **before** ``class``. This
+#: is the shape that matters -- the parser used to require double quotes with
+#: ``class`` first, matched nothing on a live query, and returned ``[]`` while
+#: the fixture above (written to the parser's expectations) kept it green.
+_DDG_PAGE_LIVE = """
+<html><body>
+  <table border="0">
+    <tr>
+      <td valign="top">1.&nbsp;</td>
+      <td>
+        <a rel="nofollow" href="https://learn.microsoft.com/azure/search/hybrid-search-ranking" class='result-link'>Hybrid Search Scoring (RRF) - Azure AI Search | Microsoft Learn</a>
+      </td>
+    </tr>
+    <tr>
+      <td>&nbsp;&nbsp;&nbsp;</td>
+      <td class='result-snippet'>
+        <b>Reciprocal</b> <b>Rank</b> <b>Fusion</b> (RRF) is an algorithm that evaluates search scores.
+      </td>
+    </tr>
+    <tr>
+      <td valign="top">2.&nbsp;</td>
+      <td>
+        <a rel="nofollow" href="https://www.elastic.co/docs/reference/reciprocal-rank-fusion" class='result-link'>Reciprocal rank fusion</a>
+      </td>
+    </tr>
+    <tr>
+      <td>&nbsp;&nbsp;&nbsp;</td>
+      <td class='result-snippet'>RRF requires no tuning.</td>
+    </tr>
+  </table>
+</body></html>
+"""
+
 
 def test_the_live_search_backend_parses_a_result_page() -> None:
     hits = DuckDuckGoBackend().parse(_DDG_PAGE, limit=5)
@@ -470,6 +504,41 @@ def test_the_live_backend_and_the_fixture_are_interchangeable() -> None:
     """Both must satisfy the one interface the tool depends on."""
     for backend in (FixtureSearchBackend(), DuckDuckGoBackend()):
         assert callable(getattr(backend, "search", None))
+
+
+def test_the_live_search_backend_reads_the_page_the_site_actually_serves() -> None:
+    """Parsing must survive the real attribute order and quote style.
+
+    Regression: the parser hard-coded ``class="result-link"`` in double quotes
+    and required it before ``href``. The live endpoint writes single quotes and
+    puts ``href`` first, so every real query parsed to ``[]`` -- the backend
+    was dead on the wire while its own fixture stayed green.
+    """
+    hits = DuckDuckGoBackend().parse(_DDG_PAGE_LIVE, limit=5)
+    assert [hit.url for hit in hits] == [
+        "https://learn.microsoft.com/azure/search/hybrid-search-ranking",
+        "https://www.elastic.co/docs/reference/reciprocal-rank-fusion",
+    ]
+    assert hits[0].title.startswith("Hybrid Search Scoring (RRF)")
+    assert hits[0].snippet.startswith("Reciprocal Rank Fusion (RRF)")
+    assert hits[1].snippet == "RRF requires no tuning."
+
+
+def test_the_live_search_backend_accepts_both_attribute_orders() -> None:
+    """The two shapes the site has served are both read, not just one.
+
+    Pins the fix to "accept both" rather than "accept whichever the author's
+    fixture happened to use": swapping the order or the quotes alone must not
+    silently restore the empty-result bug.
+    """
+    one_line = (
+        "<a href=\"https://a.example/x\" class=\"result-link\">A</a>"
+        "<a class='result-link' href='https://b.example/y'>B</a>"
+    )
+    assert [hit.url for hit in DuckDuckGoBackend().parse(one_line)] == [
+        "https://a.example/x",
+        "https://b.example/y",
+    ]
 
 
 @pytest.mark.skipif(

@@ -363,11 +363,21 @@ class DuckDuckGoBackend:
     endpoint: str = "https://lite.duckduckgo.com/lite/"
     timeout: float = 15.0
 
+    #: The live lite page writes single-quoted attributes and puts ``href``
+    #: *before* ``class``. This parser originally demanded
+    #: ``class="result-link"`` in double quotes, first -- so against the real
+    #: endpoint it matched nothing and ``search()`` returned ``[]`` for every
+    #: query. The offline fixture did not catch it because it had been written
+    #: to the parser's expectations rather than captured from the site.
+    #: Both attribute orders and either quote style are accepted now.
     _ROW = re.compile(
-        r'<a[^>]+class="result-link"[^>]*href="(?P<url>[^"]+)"[^>]*>(?P<title>.*?)</a>',
+        r"<a\b(?=[^>]*\bclass=['\"]result-link['\"])"
+        r"[^>]*?\bhref=['\"](?P<url>[^'\"]+)['\"][^>]*>(?P<title>.*?)</a>",
         re.S | re.I,
     )
-    _SNIPPET = re.compile(r'class="result-snippet"[^>]*>(?P<text>.*?)</td>', re.S | re.I)
+    _SNIPPET = re.compile(
+        r"class=['\"]result-snippet['\"][^>]*>(?P<text>.*?)</td>", re.S | re.I
+    )
     _TAGS = re.compile(r"<[^>]+>")
 
     def search(self, query: str, *, limit: int = 5) -> list[SearchHit]:

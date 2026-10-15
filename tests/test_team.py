@@ -418,3 +418,72 @@ def test_cas_holds_across_processes(tmp_path: Path) -> None:
     assert all(
         line == "WON" or "StaleRevision" in line for line in results
     ), results
+
+
+def test_ids_stay_unique_when_processes_write_at_once(tmp_path: Path) -> None:
+    """Creating something must allocate its id *inside* the lock.
+
+    ``send`` and ``add_task`` used to compute the next ``msg-NNNN`` / ``task-N``
+    from their own in-memory counter and only take the lock to append. Six
+    processes that all loaded the empty log therefore all produced
+    ``msg-0001`` / ``task-1``: the mailbox returned one message six times and
+    five payloads were unrecoverable, and six tasks collapsed into one. The
+    compare-and-set path (claim/complete/release) was already correct; this is
+    the create path, which is the one the CAS tests could not see.
+    """
+    import json
+    import subprocess
+    import sys
+    import textwrap
+
+    log = tmp_path / "team.jsonl"
+    team = Team(log)
+    team.add_member("lead", role="lead")
+    for index in range(6):
+        team.add_member(f"m{index}", role="teammate")
+
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    script = textwrap.dedent(
+        f"""
+        import sys, time
+        sys.path.insert(0, {src!r})
+        from agentevo.team import Team
+        team = Team({str(log)!r})
+        time.sleep(0.4)          # let every process load the same stale view
+        delivery = team.send("lead", "m0", "payload " + sys.argv[1])
+        task = team.add_task("work " + sys.argv[1])
+        print(delivery.message_id, task.task_id)
+        """
+    )
+    procs = [
+        subprocess.Popen(
+            [sys.executable, "-c", script, f"m{index}"],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for index in range(6)
+    ]
+    lines = [proc.communicate(timeout=60)[0].strip() for proc in procs]
+    assert all(lines), f"every writer must report its ids: {lines}"
+    message_ids = [line.split()[0] for line in lines]
+    task_ids = [line.split()[1] for line in lines]
+
+    assert len(set(message_ids)) == 6, f"message ids collided: {message_ids}"
+    assert len(set(task_ids)) == 6, f"task ids collided: {task_ids}"
+
+    replay = Team(log)
+    assert [m.message_id for m in replay.transcript()]
+    assert len(replay.transcript()) == 6, "no message may be dropped by an id clash"
+    assert len(replay.inbox("m0")) == 6, "every message must be readable once"
+    assert len({m.content for m in replay.inbox("m0")}) == 6, "no payload may be lost"
+    assert sorted(t.task_id for t in replay.list_tasks()) == sorted(task_ids)
+
+    # The log is the artefact that survives a restart, so count it too: six
+    # distinct ids in memory could still sit on a file that overwrote itself.
+    events = [
+        json.loads(line)
+        for line in log.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert len([e for e in events if e.get("kind") == "message"]) == 6
+    assert len([e for e in events if e.get("kind") == "task"]) == 6

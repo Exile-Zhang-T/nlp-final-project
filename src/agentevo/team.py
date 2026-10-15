@@ -330,6 +330,28 @@ class Team:
             self._append(event)
             return self.get_task(task_id)
 
+    def _commit_built(self, build: Callable[[], dict | None]) -> dict | None:
+        """Reload, build the event, apply it and append -- under one lock.
+
+        Anything whose *identity* comes from the log -- a message or task id
+        and the sequence number behind it -- has to be allocated here rather
+        than by the caller. Allocating outside the lock and only appending
+        inside it is a race that costs data: every writer computes the same
+        next id from its own projection, so concurrent writers collide, and
+        the replay then collapses their events into whichever one landed last.
+
+        ``build`` may return ``None`` to mean "nothing to write" (an
+        idempotent no-op); no event is appended in that case.
+        """
+        with self._exclusive():
+            self._reload()
+            event = build()
+            if event is None:
+                return None
+            self._apply(event)
+            self._append(event)
+            return event
+
     # -- roster ------------------------------------------------------------
     def add_member(
         self,
@@ -338,15 +360,21 @@ class Team:
         role: Role = "teammate",
         skills: tuple[str, ...] | list[str] = (),
     ) -> Member:
-        if name in self._members:
-            raise DuplicateMember(f"member {name!r} already exists")
-        if len(self._members) >= self.max_members:
-            raise MemberLimitReached(
-                f"team already has {len(self._members)} members (max {self.max_members})"
-            )
-        member = Member(name=name, role=role, skills=tuple(skills))
-        self._commit({**member.as_dict(), "kind": "member"})
-        return member
+        def build() -> dict:
+            # Decided inside the lock so two processes adding the same name
+            # cannot both pass a stale duplicate check and append.
+            if name in self._members:
+                raise DuplicateMember(f"member {name!r} already exists")
+            if len(self._members) >= self.max_members:
+                raise MemberLimitReached(
+                    f"team already has {len(self._members)} members "
+                    f"(max {self.max_members})"
+                )
+            member = Member(name=name, role=role, skills=tuple(skills))
+            return {**member.as_dict(), "kind": "member"}
+
+        self._commit_built(build)
+        return self.get_member(name)
 
     def get_member(self, name: str) -> Member:
         try:
@@ -367,7 +395,7 @@ class Team:
     # -- mailbox -----------------------------------------------------------
     def send(self, sender: str, target: str, content: str) -> Delivery:
         self.get_member(sender)
-        recipient = self.get_member(target)
+        self.get_member(target)
 
         size = len(content.encode("utf-8"))
         if size > self.max_message_bytes:
@@ -375,33 +403,42 @@ class Team:
                 f"message is {size} bytes (limit {self.max_message_bytes})"
             )
 
-        queue = self._pending.setdefault(target, [])
-        unread = [mid for mid in queue if mid not in self._acknowledged]
-        if len(unread) >= self.max_pending_per_member:
-            raise MailboxFull(
-                f"{target!r} already has {len(unread)} unread messages "
-                f"(limit {self.max_pending_per_member})"
-            )
+        def build() -> dict:
+            # The id and the mailbox-cap check both belong inside the lock: the
+            # id because a stale counter collides with a concurrent writer, the
+            # cap because the queue may have moved since this object last read
+            # the log.
+            self.get_member(sender)
+            self.get_member(target)
+            queue = self._pending.setdefault(target, [])
+            unread = [mid for mid in queue if mid not in self._acknowledged]
+            if len(unread) >= self.max_pending_per_member:
+                raise MailboxFull(
+                    f"{target!r} already has {len(unread)} unread messages "
+                    f"(limit {self.max_pending_per_member})"
+                )
+            self._message_seq += 1
+            return {
+                "kind": "message",
+                "message_id": f"msg-{self._message_seq:04d}",
+                "sender": sender,
+                "target": target,
+                "content": content,
+                "created_at": self._clock().isoformat(),
+                "sequence": self._message_seq,
+            }
 
-        self._message_seq += 1
-        message = Message(
-            message_id=f"msg-{self._message_seq:04d}",
-            sender=sender,
-            target=target,
-            content=content,
-            created_at=self._clock().isoformat(),
-            sequence=self._message_seq,
-        )
-        self._commit({"kind": "message", **message.as_dict()})
+        event = self._commit_built(build)
+        message_id = event["message_id"]  # build never returns None here
 
         # A live (idle or running) member receives immediately; anything else
         # stays queued until it wakes.
-        if recipient.status in {"idle", "running"}:
+        if self._members[target].status in {"idle", "running"}:
             self._commit(
-                {"kind": "delivered", "message_id": message.message_id, "target": target}
+                {"kind": "delivered", "message_id": message_id, "target": target}
             )
-            return Delivery(message_id=message.message_id, status="accepted")
-        return Delivery(message_id=message.message_id, status="queued")
+            return Delivery(message_id=message_id, status="accepted")
+        return Delivery(message_id=message_id, status="queued")
 
     def inbox(self, name: str) -> list[Message]:
         """Messages addressed to ``name`` that it has not read yet, oldest first.
@@ -438,25 +475,36 @@ class Team:
         deps: tuple[str, ...] | list[str] = (),
         write_scopes: tuple[str, ...] | list[str] = (),
     ) -> Task:
-        active = [t for t in self._tasks.values() if t.status != "cancelled"]
-        if len(active) >= self.max_tasks:
-            raise TaskLimitReached(
-                f"board already holds {len(active)} active tasks (max {self.max_tasks})"
-            )
-        for dep in deps:
-            if dep not in self._tasks:
-                raise UnknownTask(f"dependency {dep!r} does not exist")
+        wanted = tuple(deps)
+        scopes = tuple(write_scopes)
 
-        self._task_seq += 1
-        task = Task(
-            task_id=f"task-{self._task_seq}",
-            title=title,
-            details=details,
-            deps=tuple(deps),
-            write_scopes=tuple(write_scopes),
-        )
-        self._commit({"kind": "task", **task.as_dict()})
-        return task
+        def build() -> dict:
+            # As in send(): the sequence number, the board cap and the
+            # dependency check are all decided from the freshly reloaded log.
+            active = [t for t in self._tasks.values() if t.status != "cancelled"]
+            if len(active) >= self.max_tasks:
+                raise TaskLimitReached(
+                    f"board already holds {len(active)} active tasks "
+                    f"(max {self.max_tasks})"
+                )
+            for dep in wanted:
+                if dep not in self._tasks:
+                    raise UnknownTask(f"dependency {dep!r} does not exist")
+            self._task_seq += 1
+            return {
+                "kind": "task",
+                "task_id": f"task-{self._task_seq}",
+                "title": title,
+                "details": details,
+                "deps": list(wanted),
+                "write_scopes": list(scopes),
+                "status": "open",
+                "owner": None,
+                "revision": 0,
+            }
+
+        event = self._commit_built(build)
+        return self.get_task(event["task_id"])  # build never returns None here
 
     def get_task(self, task_id: str) -> Task:
         try:
@@ -486,29 +534,31 @@ class Team:
 
     def add_dependency(self, task_id: str, depends_on: str) -> Task:
         """Add a dependency edge, rejecting anything that would create a cycle."""
-        task = self.get_task(task_id)
-        self.get_task(depends_on)
-        if task_id == depends_on:
-            raise DependencyCycle(f"{task_id!r} cannot depend on itself")
-        if _reaches(self._tasks, depends_on, task_id):
-            raise DependencyCycle(
-                f"adding {task_id!r} -> {depends_on!r} would close a cycle"
-            )
-        if depends_on in task.deps:
-            return task
-        new_deps = tuple(list(task.deps) + [depends_on])
-        revision = task.revision + 1
-        self._commit(
-            {
+        def build() -> dict | None:
+            # The revision is computed from the freshly loaded task, so a
+            # concurrent writer's update is not silently overwritten by one
+            # derived from a projection this object read earlier.
+            task = self.get_task(task_id)
+            self.get_task(depends_on)
+            if task_id == depends_on:
+                raise DependencyCycle(f"{task_id!r} cannot depend on itself")
+            if _reaches(self._tasks, depends_on, task_id):
+                raise DependencyCycle(
+                    f"adding {task_id!r} -> {depends_on!r} would close a cycle"
+                )
+            if depends_on in task.deps:
+                return None  # already an edge: idempotent, nothing to write
+            return {
                 "kind": "task_update",
                 "task_id": task_id,
                 "status": task.status,
                 "owner": task.owner,
-                "revision": revision,
-                "deps": list(new_deps),
+                "revision": task.revision + 1,
+                "deps": [*task.deps, depends_on],
             }
-        )
-        return task
+
+        self._commit_built(build)
+        return self.get_task(task_id)
 
     def claim(self, task_id: str, member: str, *, expected_revision: int) -> Task:
         def plan(task: Task) -> dict:
