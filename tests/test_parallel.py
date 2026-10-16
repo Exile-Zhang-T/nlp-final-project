@@ -57,7 +57,12 @@ class _SlowRuleLLM(RuleLLM):
         return super().complete(messages)
 
 
-def _slow_scenario(root: Path, *, delay: float = 0.08) -> tuple[object, list[int]]:
+def _slow_scenario(
+    root: Path,
+    *,
+    delay: float = 0.08,
+    teammates=None,
+) -> tuple[object, list[int]]:
     """A scenario whose model takes measurable time.
 
     ``delay`` is a parameter because the two tests that need many sub-tasks
@@ -66,11 +71,13 @@ def _slow_scenario(root: Path, *, delay: float = 0.08) -> tuple[object, list[int
     whole suite once per mutation.
     """
     threads: list[int] = []
+    keyword = {} if teammates is None else {"teammates": teammates}
     scenario = build_scenario(
         root,
         llm_factory=lambda name: _SlowRuleLLM(
             make_responder(), name=f"mock:{name}", threads=threads, delay=delay
         ),
+        **keyword,
     )
     return scenario, threads
 
@@ -275,23 +282,52 @@ def test_the_recorded_attempt_index_belongs_to_the_task_that_ran(
     from the submission made it depend on how far the scheduler had got: with
     four tasks of one family in flight, every one of them could record itself
     as attempt 4, and the curve would then say something that never happened.
-    """
-    from collections import defaultdict
 
-    scenario, _ = _slow_scenario(tmp_path / "run", delay=0.05)
-    specs = load_dev_set()
+    **This defect is not in the mutation list, on purpose.** It was found by
+    re-reading the diff rather than by a test, and whether it manifests depends
+    on whether a worker thread is scheduled before the main loop finishes
+    submitting -- measured at 1 of 3 under load and 0 of 12 on an idle machine.
+    A mutation that is a coin flip would make that file's headline number
+    meaningless, so what is asserted here is the strong property instead: each
+    task records *its own* number. An earlier version of this test checked only
+    that the numbers were ``{1..n}``, which the permutation ``[4, 2, 1, 3]``
+    satisfies -- so it passed on code that was wrong.
+    """
+    # Four agents that can all take the same family, and four tasks of it, so
+    # all four are submitted before the first one finishes. With the default
+    # two-agent roster the third task cannot even be *submitted* until one of
+    # the first two completes -- and then the worker's late read happens to
+    # return the right number anyway, which is exactly why this test did not
+    # catch the bug it was written for until the roster was widened.
+    roster = tuple((f"worker{index}", ("note_taking",)) for index in range(4))
+    specs = [spec for spec in load_dev_set() if spec.family == "note_taking"][:4]
+    assert len(specs) == 4
+    scenario, _ = _slow_scenario(tmp_path / "run", delay=0.05, teammates=roster)
     scenario.run_specs(specs, run_label="par", parallel=4, distill_every=0)
 
-    by_family: dict[str, list[int]] = defaultdict(list)
-    for record in scenario.metrics.records():
-        by_family[record.task_family].append(record.attempt_index)
+    # Which attempt each task *is*, from the plan: the first task of a family is
+    # attempt 1, the second is attempt 2, and so on.
+    expected: dict[str, int] = {}
+    per_family: dict[str, int] = {}
+    for spec in specs:
+        per_family[spec.family] = per_family.get(spec.family, 0) + 1
+        expected[spec.task_id] = per_family[spec.family]
 
-    assert by_family, "no runs were recorded"
-    for family, indexes in by_family.items():
-        assert sorted(indexes) == list(range(1, len(indexes) + 1)), (
-            f"{family} recorded attempt indexes {sorted(indexes)} for "
-            f"{len(indexes)} runs; each attempt must be numbered once, in order"
-        )
+    recorded = {record.task_id: record.attempt_index for record in scenario.metrics.records()}
+    assert recorded, "no runs were recorded"
+    # The assertion is on the *assignment*, not on the set of numbers. Checking
+    # that the numbers are {1,2,3,4} passes even when each task got somebody
+    # else's number -- which is exactly the shape of the defect: the mutation
+    # permuted the values and left the multiset intact, and an earlier version
+    # of this test called that a pass.
+    wrong = {
+        task_id: (index, expected[task_id])
+        for task_id, index in recorded.items()
+        if expected.get(task_id) != index
+    }
+    assert not wrong, (
+        f"task(s) recorded someone else's attempt number (got, expected): {wrong}"
+    )
 
 
 def test_parallel_is_off_unless_someone_asks_for_it(tmp_path: Path) -> None:

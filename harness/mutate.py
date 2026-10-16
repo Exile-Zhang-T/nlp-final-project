@@ -571,31 +571,20 @@ MUTATIONS: tuple[Mutation, ...] = (
             "task disappears from the board and nobody picks it up"
         ),
     ),
-    Mutation(
-        name="parallel-reads-the-attempt-counter-in-the-worker",
-        path="src/agentevo/orchestrator.py",
-        old=(
-            "        ) -> StepResult:\n"
-            "            try:\n"
-            "                return self._execute_step(\n"
-            "                    step,\n"
-            "                    spec,\n"
-            "                    attempt_index=attempt_index,"
-        ),
-        new=(
-            "        ) -> StepResult:\n"
-            "            try:\n"
-            "                return self._execute_step(\n"
-            "                    step,\n"
-            "                    spec,\n"
-            "                    attempt_index=attempts[spec.family],"
-        ),
-        breaks=(
-            "the recorded attempt number depends on how far the scheduler got "
-            "rather than on which task ran, so the report's evolution curve "
-            "groups by a number that never happened"
-        ),
-    ),
+    # Deliberately NOT here: "read the attempt counter inside the worker
+    # instead of carrying it from the submission". That defect is real -- it
+    # was found by re-reading the code and reproduced once, where four tasks of
+    # one family recorded the attempt numbers [4, 2, 1, 3] -- but whether it
+    # manifests at all depends on whether a worker thread is scheduled before
+    # the main loop finishes submitting. Measured: it appeared in 1 of 3
+    # attempts under load and 0 of 12 when the machine was idle.
+    #
+    # A mutation whose manifestation is a coin flip would make this file's
+    # headline number mean nothing: the same command would report "killed" or
+    # "survived" for the same code. The defect is still guarded by a test that
+    # asserts the strong property (each task records *its own* attempt number,
+    # not merely that the numbers are {1..n}), and the technique that found it
+    # -- re-reading your own diff -- is recorded in 技术报告 §20b.
     Mutation(
         name="doctor-repairs-a-log-it-cannot-read",
         path="src/agentevo/doctor.py",
