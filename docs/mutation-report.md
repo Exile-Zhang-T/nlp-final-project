@@ -4,8 +4,8 @@ Each row is a deliberate defect injected into a private copy of the
 source tree. A row that is *killed* is a behaviour the suite defends;
 a row that *survives* is a behaviour nothing checks.
 
-- Mutations: 33
-- Killed: 33
+- Mutations: 37
+- Killed: 37
 - Survived: 0
 - Unusable anchors: 0
 
@@ -46,6 +46,10 @@ Mutation score: **100.0%**.
 | `report-timing-caveat-on-duration` | `src/agentevo/report.py` | ✅ killed | a mock report that really spawned processes loses its timing caveat, which is exactly when the caveat is needed |
 | `bridge-credits-a-skill-through-the-lesson-counter` | `src/agentevo/bridge.py` | ✅ killed | a recalled skill is credited through the lesson API, which raises UnknownLesson -- the crash an end-to-end dsh session found |
 | `bridge-credits-on-retrieval` | `src/agentevo/bridge.py` | ✅ killed | retrieval claims success for advice it only offered, which makes every lesson look good forever and leaves pruning nothing to act on |
+| `journal-skips-fsync` | `src/agentevo/journal.py` | ✅ killed | a completed append stays in the page cache, so a machine crash loses records the caller was told were written |
+| `journal-does-not-heal-a-torn-tail` | `src/agentevo/journal.py` | ✅ killed | the next record is concatenated onto a half-written line and both become unreadable -- measured: the store accepted an episode and still reported the old count |
+| `journal-refuses-to-load-a-bad-line` | `src/agentevo/journal.py` | ✅ killed | one unreadable line makes the whole store unloadable, which is the failure this module exists to prevent |
+| `journal-ignores-file-replacement` | `src/agentevo/journal.py` | ✅ killed | a log replaced by a repair is patched instead of rebuilt, so the projection keeps records that are no longer on disk |
 
 ## Survivors
 

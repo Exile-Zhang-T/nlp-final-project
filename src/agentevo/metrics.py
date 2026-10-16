@@ -19,6 +19,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Literal
 
+from .journal import append_line
+
 Outcome = Literal["success", "partial", "failure"]
 
 
@@ -195,10 +197,9 @@ class Metrics:
             self._pending_reset = False
         self._records.append(record)
         if self.path is not None:
-            with self.path.open("a", encoding="utf-8") as handle:
-                handle.write(
-                    json.dumps(record.as_dict(), ensure_ascii=False, sort_keys=True) + "\n"
-                )
+            # Durable: the run log is the evidence a report is built from, so a
+            # completed record is on disk rather than in page cache.
+            append_line(self.path, record.as_dict())
         return record
 
     def records(self) -> list[RunRecord]:
@@ -318,9 +319,18 @@ class Metrics:
         source = Path(path)
         if not source.exists():
             return metrics
-        for line in source.read_text(encoding="utf-8").splitlines():
+        for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
             line = line.strip()
             if not line:
                 continue
-            metrics._records.append(RunRecord.from_dict(json.loads(line)))
+            try:
+                metrics._records.append(RunRecord.from_dict(json.loads(line)))
+            except json.JSONDecodeError as exc:
+                # Fail loudly rather than skip: a report is a derived view, and
+                # a quietly short report is worse than no report. The message
+                # points at the tool that can say what is wrong.
+                raise ValueError(
+                    f"{source.name} line {number} is not readable JSON ({exc}). "
+                    "Run `python -m agentevo.doctor --root <dir>` to inspect it."
+                ) from exc
         return metrics

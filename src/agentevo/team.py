@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Iterator, Literal
 
+from .journal import TailReader, append_line as journal_append
 from .errors import (
     DependencyCycle,
     DuplicateMember,
@@ -174,12 +175,14 @@ class Team:
         self._acknowledged: set[str] = set()
         self._task_seq = 0
         self._message_seq = 0
-        self._replay()
+        self._tail = TailReader(self.log_path)
+        self._reload()
 
     # -- persistence -------------------------------------------------------
     def _append(self, event: dict) -> None:
-        with self.log_path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(event, ensure_ascii=False) + "\n")
+        # Durable append: one write of the whole line, flushed and fsynced, so
+        # a completed commit is on disk and a reader never sees half a line.
+        journal_append(self.log_path, event, sort_keys=False)
 
     @contextmanager
     def _exclusive(self) -> Iterator[None]:
@@ -211,9 +214,10 @@ class Team:
     def _reload(self) -> None:
         """Rebuild every projection from the log on disk.
 
-        Rebuilding rather than re-applying is deliberate: replaying the same
-        log twice would append the same message ids to ``_pending`` a second
-        time, so an incremental refresh silently duplicates the mailbox.
+        Used at construction and whenever the log is replaced underneath us.
+        The incremental path is :meth:`_follow`; re-applying a line twice would
+        append the same message id to ``_pending`` a second time, which is why
+        following reads only what is new rather than replaying history.
         """
         self._members.clear()
         self._tasks.clear()
@@ -223,16 +227,21 @@ class Team:
         self._acknowledged.clear()
         self._task_seq = 0
         self._message_seq = 0
-        self._replay()
+        self._tail.reset()
+        self._tail.read(self._apply)
 
-    def _replay(self) -> None:
-        if not self.log_path.exists():
-            return
-        with self.log_path.open("r", encoding="utf-8") as handle:
-            for line in handle:
-                line = line.strip()
-                if line:
-                    self._apply(json.loads(line))
+    def _follow(self) -> None:
+        """Apply whatever other writers appended since the last read.
+
+        The commit path used to rebuild every projection from the whole log,
+        which made each write cost O(everything the team had ever done). It
+        only has to see what is new -- and, because each line is applied once,
+        the duplication the full rebuild was working around cannot happen.
+        """
+        self._tail.read(self._apply)
+        if self._tail.replaced:
+            # The log was rewritten, so patching cannot be trusted.
+            self._reload()
 
     def _apply(self, event: dict) -> None:
         kind = event.get("kind")
@@ -300,9 +309,12 @@ class Team:
         # `expected_revision` a caller passes is compared against a projection
         # that may already be behind the file.
         with self._exclusive():
-            self._reload()
-            self._apply(event)
+            self._follow()
             self._append(event)
+            # Applied by reading it back, not by mutating the projection here.
+            # Doing both is how a message ended up in the inbox twice: the
+            # direct apply survived and the next follow re-applied the line.
+            self._follow()
 
     def _commit_checked(
         self,
@@ -322,12 +334,12 @@ class Team:
         commit, raising whatever the operation considers a refusal.
         """
         with self._exclusive():
-            self._reload()
+            self._follow()
             task = self.get_task(task_id)
             self._check_revision(task, expected_revision)
             event = build(task)
-            self._apply(event)
             self._append(event)
+            self._follow()
             return self.get_task(task_id)
 
     def _commit_built(self, build: Callable[[], dict | None]) -> dict | None:
@@ -344,12 +356,12 @@ class Team:
         idempotent no-op); no event is appended in that case.
         """
         with self._exclusive():
-            self._reload()
+            self._follow()
             event = build()
             if event is None:
                 return None
-            self._apply(event)
             self._append(event)
+            self._follow()
             return event
 
     # -- roster ------------------------------------------------------------

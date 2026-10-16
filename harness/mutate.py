@@ -65,8 +65,11 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         name="task-board-cross-process-reload",
         path="src/agentevo/team.py",
+        # The commit path now *tails* the log rather than rebuilding, so the
+        # mutation has to remove the tailing step: without it the revision check
+        # is decided against a projection that is behind the file.
         old="""        with self._exclusive():
-            self._reload()
+            self._follow()
             task = self.get_task(task_id)""",
         new="""        with self._exclusive():
             task = self.get_task(task_id)""",
@@ -399,6 +402,48 @@ MUTATIONS: tuple[Mutation, ...] = (
         breaks=(
             "retrieval claims success for advice it only offered, which makes "
             "every lesson look good forever and leaves pruning nothing to act on"
+        ),
+    ),
+    # --- the journal: durability and corruption tolerance ------------------
+    Mutation(
+        name="journal-skips-fsync",
+        path="src/agentevo/journal.py",
+        old="        if fsync:\n            os.fsync(handle.fileno())",
+        new="        if False:\n            os.fsync(handle.fileno())",
+        breaks=(
+            "a completed append stays in the page cache, so a machine crash "
+            "loses records the caller was told were written"
+        ),
+    ),
+    Mutation(
+        name="journal-does-not-heal-a-torn-tail",
+        path="src/agentevo/journal.py",
+        old="    heal_torn_tail(path)\n",
+        new="",
+        breaks=(
+            "the next record is concatenated onto a half-written line and both "
+            "become unreadable -- measured: the store accepted an episode and "
+            "still reported the old count"
+        ),
+    ),
+    Mutation(
+        name="journal-refuses-to-load-a-bad-line",
+        path="src/agentevo/journal.py",
+        old="                except json.JSONDecodeError as exc:\n                    self._quarantine(position - len(raw), text, exc)\n                    continue",
+        new="                except json.JSONDecodeError:\n                    raise",
+        breaks=(
+            "one unreadable line makes the whole store unloadable, which is "
+            "the failure this module exists to prevent"
+        ),
+    ),
+    Mutation(
+        name="journal-ignores-file-replacement",
+        path="src/agentevo/journal.py",
+        old="        if self._identity is not None and identity != self._identity:",
+        new="        if False:",
+        breaks=(
+            "a log replaced by a repair is patched instead of rebuilt, so the "
+            "projection keeps records that are no longer on disk"
         ),
     ),
 )

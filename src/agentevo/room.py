@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Iterator, Literal
 
 from .errors import TeamError
+from .journal import TailReader, append_line
 
 ParticipantKind = Literal["agent", "human"]
 MessageKind = Literal["chat", "task", "system", "decision"]
@@ -100,14 +101,21 @@ class Room:
 
     # -- persistence -------------------------------------------------------
     def _replay(self) -> None:
-        if self.log_path is None or not self.log_path.exists():
+        """Load the transcript, tolerating an unreadable line.
+
+        The reader used to let ``json.loads`` raise, so one torn write -- a
+        crash mid-append -- made the whole transcript unloadable and the room
+        could not be constructed at all. Bad lines now go to
+        ``room_log.jsonl.corrupt`` and are counted rather than hidden.
+        """
+        if self.log_path is None:
             return
-        with self.log_path.open("r", encoding="utf-8") as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                self._apply(json.loads(line))
+        self._tail = TailReader(self.log_path)
+        self._tail.read(self._apply)
+
+    @property
+    def corrupt_lines(self) -> int:
+        return getattr(self, "_tail", TailReader(Path(os.devnull))).corrupt
 
     def _apply(self, event: dict) -> None:
         kind = event.get("kind")
@@ -131,8 +139,9 @@ class Room:
     def _commit(self, event: dict) -> None:
         self._apply(event)
         if self.log_path is not None:
-            with self.log_path.open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps(event, ensure_ascii=False, sort_keys=True) + "\n")
+            # Durable: one write, flushed and fsynced, so a committed message
+            # survives a crash and never appears half-written to a reader.
+            append_line(self.log_path, event)
 
     # -- membership --------------------------------------------------------
     def join(self, name: str, *, kind: ParticipantKind = "agent", role: str = "") -> Participant:

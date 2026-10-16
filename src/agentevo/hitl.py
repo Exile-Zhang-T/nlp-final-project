@@ -28,6 +28,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Iterable, Protocol
 
+from .journal import append_line
+
 
 @dataclass(frozen=True)
 class Question:
@@ -133,26 +135,23 @@ class RecordingChannel:
         answer = self.inner.ask(question)
         self.exchanges.append((question, answer))
         if self.log_path is not None:
-            self.log_path.parent.mkdir(parents=True, exist_ok=True)
-            with self.log_path.open("a", encoding="utf-8") as handle:
-                handle.write(
-                    json.dumps(
-                        {
-                            "agent": question.agent_name,
-                            "task_id": question.task_id,
-                            "question": question.text,
-                            "reason": question.reason,
-                            "critical": question.critical,
-                            "options": list(question.options),
-                            "answer": answer.text,
-                            "answered_by": answer.answered_by,
-                            "at": answer.at,
-                        },
-                        ensure_ascii=False,
-                        sort_keys=True,
-                    )
-                    + "\n"
-                )
+            # Durable append: a consultation that reached a human is a record
+            # of consent, so it is fsynced rather than left in page cache.
+            append_line(
+                self.log_path,
+                {
+                    "agent": question.agent_name,
+                    "task_id": question.task_id,
+                    "question": question.text,
+                    "reason": question.reason,
+                    "critical": question.critical,
+                    "options": list(question.options),
+                    "answer": answer.text,
+                    "answered_by": answer.answered_by,
+                    "at": answer.at,
+                },
+                sort_keys=True,
+            )
         return answer
 
 
