@@ -53,11 +53,19 @@ def _recall(root: Path, payload: dict) -> dict:
     query = str(payload.get("query") or family)
     k = int(payload.get("k") or 3)
     recalled = memory.retrieve(query, k=k, task_family=family or None)
-    # Credit the retrieval: this is the data the pruning rule runs on, so a
-    # recall that is never followed by feedback would leave every lesson
-    # permanently "untried".
-    for item in recalled:
-        memory.record_feedback(item.ref_id, success=True, store=item.store)
+    # Retrieval deliberately records nothing.
+    #
+    # The first version credited each recalled item with success=True, on the
+    # reasoning that the pruning rule needs usage data. That was a false claim
+    # in a system whose whole point is not making them: being *offered* is not
+    # evidence of being *useful*, and crediting every retrieval as a win would
+    # make every lesson look good forever -- defeating exactly the pruning this
+    # project calls its most valuable part. It also crashed on skills, which go
+    # through a different counter (see the feedback op below).
+    #
+    # Credit is applied at `record` time instead, where the outcome is actually
+    # known: the caller passes back the ids it was given, with whether the
+    # attempt worked.
     return {
         "recalled": [
             {
@@ -72,6 +80,35 @@ def _recall(root: Path, payload: dict) -> dict:
         ],
         "rendered": memory.render_for_prompt(recalled),
     }
+
+
+def _apply_credit(memory: MemoryFederation, credit: list, *, success: bool) -> dict:
+    """Credit or blame the experience that was in play for an attempt.
+
+    ``kind`` decides which counter moves: lessons and skills are tracked
+    separately, and calling the lesson API for a skill raises ``UnknownLesson``
+    -- which is how the end-to-end test found this, after a skill had been
+    distilled into the shared store.
+    """
+    applied, missing = 0, []
+    for entry in credit or []:
+        if not isinstance(entry, dict):
+            continue
+        ref = str(entry.get("id") or "")
+        if not ref:
+            continue
+        store = str(entry.get("store") or "own")
+        try:
+            if str(entry.get("kind")) == "skill":
+                memory.record_skill_outcome(ref, success=success, store=store)
+            else:
+                memory.record_feedback(ref, success=success, store=store)
+            applied += 1
+        except Exception as exc:
+            # A lesson retired between recall and record is normal, not fatal.
+            # Reported rather than swallowed, so a wrong id is visible.
+            missing.append({"id": ref, "error": f"{type(exc).__name__}: {exc}"})
+    return {"credited": applied, "uncredited": missing}
 
 
 def _record(root: Path, payload: dict) -> dict:
@@ -93,7 +130,27 @@ def _record(root: Path, payload: dict) -> dict:
             tool_calls=[{"tool": name, "args": {}, "ok": True} for name in tools],
         )
     )
-    return {"episode_id": episode.episode_id}
+    result = {"episode_id": episode.episode_id}
+    result.update(
+        _apply_credit(memory, payload.get("credit") or [], success=outcome == "success")
+    )
+    return result
+
+
+def _feedback(root: Path, payload: dict) -> dict:
+    """Explicit report that a specific piece of experience did or did not help."""
+    memory = federation_for(root, payload.get("agent", ""))
+    return _apply_credit(
+        memory,
+        [
+            {
+                "id": payload.get("id"),
+                "kind": payload.get("kind"),
+                "store": payload.get("store"),
+            }
+        ],
+        success=bool(payload.get("success")),
+    )
 
 
 def _distill(root: Path, payload: dict) -> dict:
@@ -157,6 +214,7 @@ OPERATIONS = {
     "record": _record,
     "distill": _distill,
     "stats": _stats,
+    "feedback": _feedback,
 }
 
 

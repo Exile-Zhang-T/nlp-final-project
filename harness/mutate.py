@@ -377,6 +377,30 @@ MUTATIONS: tuple[Mutation, ...] = (
             "caveat, which is exactly when the caveat is needed"
         ),
     ),
+    Mutation(
+        name="bridge-credits-a-skill-through-the-lesson-counter",
+        path="src/agentevo/bridge.py",
+        old='            if str(entry.get("kind")) == "skill":\n',
+        new="            if False:\n",
+        breaks=(
+            "a recalled skill is credited through the lesson API, which raises "
+            "UnknownLesson -- the crash an end-to-end dsh session found"
+        ),
+    ),
+    Mutation(
+        name="bridge-credits-on-retrieval",
+        path="src/agentevo/bridge.py",
+        old="    recalled = memory.retrieve(query, k=k, task_family=family or None)\n",
+        new=(
+            "    recalled = memory.retrieve(query, k=k, task_family=family or None)\n"
+            "    for _item in recalled:\n"
+            "        memory.record_feedback(_item.ref_id, success=True, store=_item.store)\n"
+        ),
+        breaks=(
+            "retrieval claims success for advice it only offered, which makes "
+            "every lesson look good forever and leaves pruning nothing to act on"
+        ),
+    ),
 )
 
 

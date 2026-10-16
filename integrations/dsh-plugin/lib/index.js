@@ -128,6 +128,9 @@ export function apply(ctx, config = {}) {
   //     and re-recalling per message would spend context on the same answer.
   const primed = new Set();
   const recalledText = new Map();
+  // What was offered, so the outcome of the attempt can be credited back to it.
+  // Offering is not evidence; finishing is.
+  const recalledIds = new Map();
   if (settings.autoRecall) {
     ctx.on("session/event", (subject, event) => {
       if (process.env.AGENTEVO_DEBUG) {
@@ -152,7 +155,17 @@ export function apply(ctx, config = {}) {
               `[agentevo] recall done for ${key}: ${JSON.stringify(result).slice(0, 240)}`,
             );
           }
-          if (result?.rendered) recalledText.set(key, result.rendered);
+          if (result?.rendered) {
+            recalledText.set(key, result.rendered);
+            recalledIds.set(
+              key,
+              (result.recalled ?? []).map((item) => ({
+                id: item.id,
+                kind: item.kind,
+                store: item.store,
+              })),
+            );
+          }
         })
         .catch((error) => {
           if (process.env.AGENTEVO_DEBUG) {
@@ -190,9 +203,11 @@ export function apply(ctx, config = {}) {
         "`agentevo_recall` with a short family name and the task description; " +
         "when you finish something, call `agentevo_record` with how it went, " +
         "and call `agentevo_distill` once a family has been attempted a few " +
-        "times. Experience that is relevant may also appear above under " +
-        "'Relevant experience from past tasks' -- prefer it over guessing, but " +
-        "say so if it contradicts what you observe.",
+        "times. If a specific recalled item turned out to be wrong, call " +
+        "`agentevo_feedback` with its id and `success: false` -- that is the " +
+        "only way bad advice ever gets retired. Experience that is relevant may " +
+        "also appear above under 'Relevant experience from past tasks'; prefer " +
+        "it over guessing, but say so if it contradicts what you observe.",
     });
   }
 
@@ -293,7 +308,8 @@ export function apply(ctx, config = {}) {
         episode_id: { type: "string" },
       },
     }),
-    async execute(args) {
+    async execute(args, exec) {
+      const key = keyOf(exec?.agent?.session ?? exec?.agent);
       return callTool(bridge, "record", {
         family: args.family,
         task: args.task,
@@ -301,6 +317,60 @@ export function apply(ctx, config = {}) {
         agent: args.agent ?? "",
         detail: args.detail ?? "",
         tools: args.tools ?? [],
+        // Whatever this session was offered gets credited with this outcome.
+        // Without it, usage never accumulates from the dsh side and the
+        // pruning rule has nothing to act on.
+        credit: recalledIds.get(key) ?? [],
+      });
+    },
+  });
+
+  ctx.tools.register({
+    name: "agentevo_feedback",
+    description:
+      "Report whether one specific piece of recalled experience turned out to " +
+      "be right. Use it when you can tell -- it is the only signal the team " +
+      "has for retiring advice that does not work.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        id: {
+          type: "string",
+          description: "The lesson/skill id from a previous agentevo_recall.",
+        },
+        kind: {
+          type: "string",
+          enum: ["lesson", "skill"],
+          description: "Which kind of entry it was.",
+        },
+        success: {
+          type: "boolean",
+          description: "True if following it helped, false if it misled you.",
+        },
+        store: {
+          type: "string",
+          description: "The store it came from, as recall reported it.",
+        },
+        agent: { type: "string", description: "Whose memory to credit." },
+      },
+      required: ["id", "success"],
+    },
+    output: output({
+      type: "object",
+      properties: {
+        ok: { type: "boolean" },
+        credited: { type: "number" },
+        uncredited: { type: "array" },
+      },
+    }),
+    async execute(args) {
+      return callTool(bridge, "feedback", {
+        id: args.id,
+        kind: args.kind ?? "lesson",
+        success: args.success,
+        store: args.store ?? "own",
+        agent: args.agent ?? "",
       });
     },
   });

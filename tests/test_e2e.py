@@ -969,3 +969,163 @@ def test_the_bridge_and_the_mcp_server_share_one_store(tmp_path: Path) -> None:
         "the MCP server's default store moved; the bridge and the plugin must "
         "follow it or dsh ends up with two unrelated memories"
     )
+
+
+def test_recall_writes_nothing(tmp_path: Path) -> None:
+    """Retrieval must be free of side effects.
+
+    The first bridge credited every recalled item with success=True, reasoning
+    that the pruning rule needs usage data. That is a false claim -- being
+    offered is not evidence of being useful -- and in a system whose stated
+    value is not making false claims, it would have made every lesson look good
+    forever, which is the opposite of what pruning is for.
+    """
+    root = tmp_path / "memory"
+    for task, outcome, tools in (
+        ("a", "success", ["x"]),
+        ("b", "failure", ["y"]),
+        ("c", "success", ["x"]),
+    ):
+        _bridge(
+            {
+                "op": "record",
+                "family": "f",
+                "task": task,
+                "outcome": outcome,
+                "agent": "r",
+                "tools": tools,
+            },
+            root,
+        )
+    _bridge({"op": "distill", "family": "f", "agent": "r"}, root)
+
+    def snapshot() -> dict:
+        return {
+            str(path.relative_to(root)): path.read_text()
+            for path in sorted(root.rglob("*"))
+            if path.is_file()
+        }
+
+    before = snapshot()
+    recalled = _bridge(
+        {"op": "recall", "family": "f", "query": "do f", "agent": "r"}, root
+    )
+    assert recalled["recalled"], "the fixture should have something to recall"
+    assert snapshot() == before, "recall must not touch the store"
+
+
+def test_a_skill_is_credited_through_the_skill_counter(tmp_path: Path) -> None:
+    """The end-to-end crash.
+
+    Distillation produces both a lesson and a skill. Crediting a recalled item
+    through the lesson API raises ``UnknownLesson`` for a skill, which is how
+    this was found: a dsh session recalled a skill and the tool call failed with
+    the skill id in the error.
+    """
+    root = tmp_path / "memory"
+    for task, outcome, tools in (
+        ("a", "success", ["x"]),
+        ("b", "failure", ["y"]),
+        ("c", "success", ["x"]),
+    ):
+        _bridge(
+            {
+                "op": "record",
+                "family": "f",
+                "task": task,
+                "outcome": outcome,
+                "agent": "r",
+                "tools": tools,
+            },
+            root,
+        )
+    _bridge({"op": "distill", "family": "f", "agent": "r"}, root)
+
+    recalled = _bridge(
+        {"op": "recall", "family": "f", "query": "do f", "agent": "r"}, root
+    )
+    kinds = {item["kind"] for item in recalled["recalled"]}
+    assert kinds == {"lesson", "skill"}, kinds
+
+    skill = next(item for item in recalled["recalled"] if item["kind"] == "skill")
+    result = _bridge(
+        {
+            "op": "feedback",
+            "id": skill["id"],
+            "kind": "skill",
+            "success": False,
+            "store": skill["store"],
+            "agent": "r",
+        },
+        root,
+    )
+    assert result["credited"] == 1, result
+
+    # AGENTEVO_ROOT is the root; each agent's store is <root>/memory/<agent>.
+    skill_log = (root / "memory" / "r" / "skill_feedback.jsonl").read_text()
+    assert skill["id"] in skill_log and "false" in skill_log
+
+
+def test_an_outcome_credits_what_the_attempt_was_offered(tmp_path: Path) -> None:
+    """Credit arrives with the outcome, not with the offering."""
+    root = tmp_path / "memory"
+    for task, outcome, tools in (
+        ("a", "success", ["x"]),
+        ("b", "failure", ["y"]),
+        ("c", "success", ["x"]),
+    ):
+        _bridge(
+            {
+                "op": "record",
+                "family": "f",
+                "task": task,
+                "outcome": outcome,
+                "agent": "r",
+                "tools": tools,
+            },
+            root,
+        )
+    _bridge({"op": "distill", "family": "f", "agent": "r"}, root)
+    recalled = _bridge(
+        {"op": "recall", "family": "f", "query": "do f", "agent": "r"}, root
+    )
+    lesson = next(i for i in recalled["recalled"] if i["kind"] == "lesson")
+
+    result = _bridge(
+        {
+            "op": "record",
+            "family": "f",
+            "task": "d",
+            "outcome": "failure",
+            "agent": "r",
+            "credit": [
+                {
+                    "id": lesson["id"],
+                    "kind": lesson["kind"],
+                    "store": lesson["store"],
+                }
+            ],
+        },
+        root,
+    )
+    assert result["credited"] == 1, result
+    assert result["uncredited"] == []
+    log = (root / "memory" / "r" / "lesson_feedback.jsonl").read_text()
+    assert lesson["id"] in log
+
+
+def test_a_stale_id_is_reported_not_swallowed(tmp_path: Path) -> None:
+    """An id that no longer exists is a fact about the caller, not noise."""
+    result = _bridge(
+        {
+            "op": "record",
+            "family": "f",
+            "task": "t",
+            "outcome": "success",
+            "agent": "r",
+            "credit": [{"id": "ls-9999", "kind": "lesson", "store": "own"}],
+        },
+        tmp_path / "memory",
+    )
+    assert result["credited"] == 0
+    assert result["uncredited"][0]["id"] == "ls-9999"
