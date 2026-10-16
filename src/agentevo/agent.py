@@ -459,6 +459,7 @@ class Agent:
             allow_network=self.allow_network,
             allow_git_push=self.allow_git_push,
             ask_human=ask_human if self.human is not None else None,
+            human_available=bool(getattr(self.human, "available", True)),
             broadcast=broadcast if self.room is not None else None,
             direct_message=direct_message if self.team is not None else None,
             repo_root=self.repo_root,
@@ -506,6 +507,20 @@ class Agent:
                         error=(
                             "refused without running: this action needs human "
                             "approval and no human channel is attached"
+                        ),
+                    ),
+                    asked,
+                )
+            if not ctx.human_available:
+                return (
+                    ToolInvocation(
+                        tool,
+                        args,
+                        False,
+                        error=(
+                            "refused without running: this action needs human "
+                            "approval, but the attached channel reports that "
+                            "nobody is listening"
                         ),
                     ),
                     asked,

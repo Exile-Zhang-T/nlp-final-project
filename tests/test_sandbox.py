@@ -225,13 +225,45 @@ def test_seatbelt_profile_denies_the_tree_then_reallows_the_workspace(
     assert ws.resolve().as_posix() in profile
 
 
-def test_seatbelt_ignores_a_deny_root_that_does_not_contain_the_workspace(
+def test_seatbelt_denies_a_root_that_does_not_contain_the_workspace(
     ws: Path, tmp_path: Path
 ) -> None:
+    """This assertion is the **reverse** of the one that used to be here.
+
+    The old test required the rule to be *dropped* when the workspace was not
+    underneath the denied tree, on the theory that such a rule "hides nothing
+    the agent could reach anyway". That reasoning is wrong for a blacklist --
+    everything not named stays reachable -- and it made the default profile
+    contain zero deny rules for any workspace in a temp directory, which is the
+    demo and every pytest run. The rule is now emitted unconditionally, and the
+    workspace re-allow below it is what keeps the profile usable.
+    """
     unrelated = tmp_path / "elsewhere"
     unrelated.mkdir()
     profile = SeatbeltSandbox(deny_roots=(unrelated,)).profile(ws)
-    assert "deny file-read*" not in profile
+    assert unrelated.resolve().as_posix() in profile
+    assert "(deny file-read*" in profile
+    assert profile.index("(deny file-read*") < profile.index(
+        "(allow file-read* file-write* (subpath"
+    )
+
+
+def test_the_default_seatbelt_profile_is_never_empty(tmp_path: Path) -> None:
+    """The bug that mattered: the default profile, in the default layout.
+
+    A workspace under a temp directory is outside both default deny roots, so
+    the profile used to come out as ``allow default`` plus a workspace
+    re-allow -- no isolation whatsoever, while the docs called this backend a
+    kernel-enforced blacklist. The demo ships exactly this layout.
+    """
+    workspace = tmp_path / "outside-home-and-cwd"
+    workspace.mkdir()
+    profile = SeatbeltSandbox().profile(workspace)
+    assert "(deny file-read*" in profile, (
+        "a temp-dir workspace must still be protected; an empty blacklist is "
+        "not a boundary"
+    )
+    assert "(allow default)" in profile, "the blacklist shape must not change"
 
 
 @pytest.mark.skipif(
@@ -290,6 +322,36 @@ def test_docker_isolates_the_host_filesystem(ws: Path) -> None:
     )
     assert "NOT-VISIBLE" in result.stdout or "No such file" in result.stdout
     assert os.path.expanduser("~") not in result.stdout
+
+
+@pytest.mark.skipif(
+    not (DockerSandbox().available() and DockerSandbox().image_present()),
+    reason="docker daemon or image unavailable",
+)
+def test_a_timed_out_container_really_stops(ws: Path) -> None:
+    """A timeout must stop the *work*, not just the client that started it.
+
+    Regression: ``_run_with_timeout`` killed the process group of ``docker
+    run``, which is a client attached to a container. SIGKILLing it detaches
+    the client and leaves the container running until its own command exits, so
+    the harness reported ``timed_out=True`` while the command kept mutating the
+    mounted workspace. Measured before the fix: the process was still up after
+    the call returned, and its file appeared in the workspace 35 seconds later.
+    """
+    import time
+
+    sandbox = DockerSandbox(startup_grace_sec=1.0)
+    marker = ws / "survived-the-timeout.txt"
+    result = sandbox.run(
+        ["sh", "-c", f"sleep 5 && echo SURVIVED > /workspace/{marker.name}"],
+        workspace_root=ws,
+        timeout=1,
+    )
+    assert result.timed_out is True
+    time.sleep(7)  # comfortably past the inner `sleep 5`
+    assert not marker.exists(), (
+        "a command the harness declared dead kept writing to the workspace"
+    )
 
 
 @pytest.mark.skipif(

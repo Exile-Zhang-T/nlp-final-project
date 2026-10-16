@@ -175,3 +175,36 @@ def test_written_files_are_always_listed(tmp_path: Path, prefix: str, name: str)
     assert ws.list()
     for listed in ws.list():
         assert (ws.root / listed).resolve().is_relative_to(ws.root.resolve())
+
+
+def test_a_hard_link_is_not_a_way_out_of_the_workspace(tmp_path: Path) -> None:
+    """A second *name* for an outside file must not become a readable file here.
+
+    Regression: the guard checked names -- absolute paths, ``..`` and symlinks
+    were all refused -- but a hard link is not a path, it is another name for
+    the same inode, and creating one needs no access to the target. A sandboxed
+    ``run_command`` could therefore plant ``os.link(answer_key, "leak.txt")``
+    inside the workspace and read the file tools' way straight to the answer
+    key. Measured: the content came back byte-identical, and the link was even
+    listed by ``list()``.
+    """
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    answer_key = outside / "tasks.py"
+    answer_key.write_text("ACCEPTANCE CRITERIA FOR EVERY TASK", encoding="utf-8")
+
+    ws = Workspace("victim", tmp_path / "ws")
+    os.link(answer_key, ws.root / "leak.txt")
+
+    with pytest.raises(WorkspaceEscape):
+        ws.read("leak.txt")
+    assert "leak.txt" not in ws.list(), "a shared inode must not even be listed"
+    assert all(path.name != "leak.txt" for path in ws.walk())
+
+    with pytest.raises(WorkspaceEscape):
+        ws.write("leak.txt", "overwritten")
+    assert answer_key.read_text(encoding="utf-8") == "ACCEPTANCE CRITERIA FOR EVERY TASK"
+
+    # And the guard must not be a wall: an ordinary file still works.
+    ws.write("notes.md", "hello")
+    assert ws.read("notes.md") == "hello"

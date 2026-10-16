@@ -256,6 +256,90 @@ def test_tool_definitions_are_stable() -> None:
 
 
 # ---------------------------------------------------------------------------
+# agent_id is untrusted input
+#
+# This server is the one surface in the project whose caller is *not* the local
+# harness, so it is the one surface that has to validate what it is handed.
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "agent_id",
+    ["../neighbour", "..", ".", "", "  lead  ", "nested/store", "/tmp/somewhere", "a\\b"],
+)
+def test_an_agent_id_that_is_a_path_is_refused(tmp_path: Path, agent_id: str) -> None:
+    """A traversing or absolute id must not be turned into a store path.
+
+    Regression: ``MemoryServer.memory`` joined the id straight onto the root
+    and resolved it. ``../neighbour`` read a peer's lessons, and an absolute id
+    created ``episodes.jsonl`` and ``skills/`` anywhere the process could write.
+    """
+    server = MemoryServer(tmp_path / "memory")
+    reply = call_tool(server, "memory_stats", {"agent_id": agent_id})
+    assert reply.get("isError") is True, reply
+    assert "agent_id" in reply["content"][0]["text"]
+
+
+def test_traversal_cannot_reach_a_neighbour_store(tmp_path: Path) -> None:
+    """The concrete prize: another agent's private lessons."""
+    root = tmp_path / "memory"
+    server = MemoryServer(root)
+    # A real neighbour store, one level up from the server's root.
+    neighbour = tmp_path / "neighbour"
+    neighbour.mkdir()
+    (neighbour / "lessons.jsonl").write_text(
+        json.dumps(
+            {
+                "lesson_id": "ls-0001",
+                "agent_id": "neighbour",
+                "task_family": "note_taking",
+                "statement": "the neighbour's private passphrase is hunter2",
+                "kind": "procedure",
+                "derived_from": [],
+                "created_at": "2026-01-01T00:00:00+00:00",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    reply = call_tool(
+        server,
+        "memory_retrieve",
+        {"agent_id": "../neighbour", "task_description": "passphrase", "k": 5},
+    )
+    assert reply.get("isError") is True, reply
+    assert "hunter2" not in json.dumps(reply)
+
+
+def test_recording_through_a_traversing_id_writes_nothing(tmp_path: Path) -> None:
+    """The write half: no file may appear outside the server's root."""
+    root = tmp_path / "memory"
+    server = MemoryServer(root)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    call_tool(
+        server,
+        "memory_record_episode",
+        {
+            "agent_id": str(outside),
+            "task_id": "t",
+            "task_family": "f",
+            "description": "d",
+            "outcome": "success",
+        },
+    )
+    assert list(outside.iterdir()) == [], "a rejected id must not create a store"
+    # And the root itself was not used as a store either.
+    assert not (root / "episodes.jsonl").exists()
+
+
+def test_a_plain_agent_id_still_works(tmp_path: Path) -> None:
+    """The validation must not be a wall: ordinary names keep working."""
+    server = MemoryServer(tmp_path / "memory")
+    reply = call_tool(server, "memory_stats", {"agent_id": "lead"})
+    assert reply.get("isError") is not True, reply
+    assert '"agent_id": "lead"' in reply["content"][0]["text"]
+
+
+# ---------------------------------------------------------------------------
 # conformance against the official SDK
 # ---------------------------------------------------------------------------
 mcp_sdk = pytest.importorskip(

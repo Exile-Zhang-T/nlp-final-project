@@ -86,13 +86,25 @@ def _section_overall(metrics: Metrics) -> list[str]:
             _aggregate_table(by_label.values(), first_column="Run label"),
             "",
         ]
-    if overall.runs and overall.mean_duration_sec < 0.001:
+    mock_runs = sum(
+        1
+        for record in metrics.records()
+        if (record.backend or "").lower().startswith("mock")
+    )
+    if overall.runs and mock_runs == overall.runs:
         lines += [
-            "> **Timing caveat.** Mean execution time is below one millisecond,",
-            "> which means the runs were served by the in-process mock model.",
-            "> Those timings exercise the plumbing but say nothing about real",
-            "> latency; only a run against the real backend produces meaningful",
-            "> execution times.",
+            "> **Timing caveat.** Every run here was served by the in-process",
+            "> mock model, so these timings exercise the plumbing but say nothing",
+            "> about real latency; only a run against the real backend produces",
+            "> meaningful execution times.",
+            "",
+        ]
+    elif mock_runs:
+        lines += [
+            f"> **Timing caveat.** {mock_runs} of {overall.runs} runs were served",
+            "> by the in-process mock model, so the mean execution time mixes real",
+            "> latency with near-zero mock latency and should not be read as",
+            "> either.",
             "",
         ]
     return lines

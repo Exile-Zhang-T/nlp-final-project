@@ -4,8 +4,8 @@ Each row is a deliberate defect injected into a private copy of the
 source tree. A row that is *killed* is a behaviour the suite defends;
 a row that *survives* is a behaviour nothing checks.
 
-- Mutations: 24
-- Killed: 24
+- Mutations: 31
+- Killed: 31
 - Survived: 0
 - Unusable anchors: 0
 
@@ -37,6 +37,13 @@ Mutation score: **100.0%**.
 | `approval-gate-fails-open` | `src/agentevo/agent.py` | ✅ killed | once the question budget is spent the approval step is skipped and an irreversible command runs with no human in the loop |
 | `message-id-allocated-outside-the-lock` | `src/agentevo/team.py` | ✅ killed | every concurrent sender produces msg-0001, so the replay collapses distinct messages into one and the payloads are lost |
 | `task-id-allocated-outside-the-lock` | `src/agentevo/team.py` | ✅ killed | every concurrent creator produces task-1, so distinct tasks collapse into one |
+| `seatbelt-denies-only-when-nested` | `src/agentevo/sandbox.py` | ✅ killed | the profile is empty again for a workspace in a temp directory -- the demo and every pytest run -- so the blacklist stops existing |
+| `workspace-hardlink-guard` | `src/agentevo/workspace.py` | ✅ killed | a hard link planted with run_command is read straight through the file tools again, which is the answer-key escape in one step |
+| `mcp-agent-id-traversal` | `src/agentevo/mcp_server.py` | ✅ killed | an MCP client can name ../another-agent and read a peer's memory, or an absolute path and write a store anywhere on the host |
+| `memory-lesson-id-outside-the-lock` | `src/agentevo/memory.py` | ✅ killed | two processes over one store both produce ls-0001, so a lesson is dropped at replay and feedback lands on the wrong statement |
+| `docker-timeout-leaves-the-container-running` | `src/agentevo/sandbox.py` | ✅ killed | a timed-out command keeps running inside the container and keeps writing to the mounted workspace after the call returned |
+| `ask-user-invents-a-human` | `src/agentevo/tools.py` | ✅ killed | an unattended ask_user reports ok with a canned 'human answered' line, and the run counts a consultation that never happened |
+| `report-timing-caveat-on-duration` | `src/agentevo/report.py` | ✅ killed | a mock report that really spawned processes loses its timing caveat, which is exactly when the caveat is needed |
 
 ## Survivors
 

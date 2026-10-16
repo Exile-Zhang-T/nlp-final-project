@@ -53,9 +53,10 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, Protocol, Sequence
+from typing import Callable, Iterable, Protocol, Sequence
 
 from .errors import SandboxError
 
@@ -152,8 +153,14 @@ def _run_with_timeout(
     cwd: Path,
     env: dict[str, str],
     timeout: float,
+    on_timeout: Callable[[], None] | None = None,
 ) -> tuple[int, bytes, bytes, float, bool]:
-    """Run ``argv``, killing the whole process group if it overruns."""
+    """Run ``argv``, killing the whole process group if it overruns.
+
+    ``on_timeout`` runs after the process group is killed. It exists for
+    backends whose real work happens *behind* the process that was started:
+    see :meth:`DockerSandbox._kill_container`.
+    """
     started = time.monotonic()
     process = subprocess.Popen(  # noqa: S603 - argv is validated by the caller
         list(argv),
@@ -173,6 +180,8 @@ def _run_with_timeout(
             os.killpg(os.getpgid(process.pid), signal.SIGKILL)
         except (ProcessLookupError, PermissionError):  # pragma: no cover
             process.kill()
+        if on_timeout is not None:
+            on_timeout()
         stdout, stderr = process.communicate()
     return process.returncode, stdout, stderr, time.monotonic() - started, timed_out
 
@@ -278,8 +287,8 @@ class SeatbeltSandbox:
     #: Directories to hide. The defaults are the two trees that matter in
     #: practice: the user's home (where the repository and its scratch space
     #: normally live) and the working directory the scenario was launched from.
-    #: Either can be a no-op if the workspace is not underneath it; the profile
-    #: never weakens what the caller asked for.
+    #: Both are denied whether or not the workspace happens to sit inside them;
+    #: the workspace is re-allowed on top, so the rules compose.
     deny_roots: tuple[Path, ...] = field(
         default_factory=lambda: (Path.home(), Path.cwd())
     )
@@ -302,12 +311,17 @@ class SeatbeltSandbox:
                 # Never emit a rule for "/" -- that silently turns this
                 # blacklist into a whitelist and breaks the interpreter.
                 continue
-            # Only worth denying a tree that actually contains the workspace;
-            # otherwise the rule hides nothing the agent could reach anyway.
-            if root.is_relative_to(resolved):
-                rules.append(
-                    f"(deny file-read* file-write* (subpath {_seatbelt_quote(resolved)}))"
-                )
+            # Emit the rule whether or not the workspace sits inside this tree.
+            # Emitting it only when the workspace was *under* the denied root
+            # was a silent hole, not an optimisation: for a workspace in a temp
+            # directory -- the demo, every pytest run -- neither default root is
+            # an ancestor, so the profile contained no `deny` rule at all and
+            # the "kernel-enforced blacklist" was empty. The workspace re-allow
+            # below is additive, so denying an ancestor costs nothing even when
+            # the workspace lives elsewhere.
+            rules.append(
+                f"(deny file-read* file-write* (subpath {_seatbelt_quote(resolved)}))"
+            )
         rules.append(
             f"(allow file-read* file-write* (subpath {_seatbelt_quote(root)}))"
         )
@@ -381,6 +395,10 @@ class DockerSandbox:
     cpu_limit: str = "1.0"
     pids_limit: int = 128
     read_only_root: bool = True
+    #: Seconds added to the caller's timeout before the *client* is killed, to
+    #: leave room for container start-up. Exposed so the timeout behaviour can
+    #: be tested without waiting twenty seconds for it.
+    startup_grace_sec: float = 20.0
 
     def available(self) -> bool:
         return shutil.which("docker") is not None and self._daemon_reachable()
@@ -411,13 +429,19 @@ class DockerSandbox:
         *,
         workspace_root: Path,
         env: dict[str, str] | None = None,
+        name: str | None = None,
     ) -> list[str]:
-        """Assemble the ``docker run`` invocation. Pure, so it is testable."""
+        """Assemble the ``docker run`` invocation. Pure, so it is testable.
+
+        ``name`` is supplied by :meth:`run` so a timed-out container can be
+        stopped by name; it is left out when not asked for, keeping this
+        function deterministic for the argv tests.
+        """
         root = _require_workspace_root(workspace_root)
-        command = [
-            "docker",
-            "run",
-            "--rm",
+        command = ["docker", "run", "--rm"]
+        if name is not None:
+            command += ["--name", name]
+        command += [
             "--interactive",
             "--network",
             "bridge" if self.network_enabled else "none",
@@ -460,14 +484,20 @@ class DockerSandbox:
                 f"container backend"
             )
 
-        full = self.build_argv(argv, workspace_root=workspace_root, env=env)
+        # A name is what makes the timeout enforceable: the process we start is
+        # the docker *client*, so killing it does not stop the container.
+        name = f"agentevo-{uuid.uuid4().hex[:12]}"
+        full = self.build_argv(
+            argv, workspace_root=workspace_root, env=env, name=name
+        )
         # The container is given a generous timeout; the inner command's own
         # timeout is the caller's business for now.
         exit_code, out, err, duration, timed_out = _run_with_timeout(
             full,
             cwd=_require_workspace_root(workspace_root),
             env=_scrub_env(None, home=_require_workspace_root(workspace_root)),
-            timeout=_clamp_timeout(timeout) + 20.0,
+            timeout=_clamp_timeout(timeout) + self.startup_grace_sec,
+            on_timeout=lambda: self._kill_container(name),
         )
         stdout, cut_a = _decode(out)
         stderr, cut_b = _decode(err)
@@ -482,6 +512,26 @@ class DockerSandbox:
             truncated=cut_a or cut_b,
             argv=tuple(str(part) for part in argv),
         )
+
+    def _kill_container(self, name: str) -> None:
+        """Stop the container that a timed-out ``docker run`` left behind.
+
+        ``_run_with_timeout`` kills the process group of the command it started,
+        and what it starts here is the docker *client*. Sending it SIGKILL
+        detaches the client; the container keeps running until its own command
+        finishes. Measured: after a call reported ``timed_out=True`` the
+        container was still up, and the file it was about to write appeared in
+        the mounted workspace 35 seconds later -- so the harness reported a
+        command dead while it was still mutating the workspace underneath the
+        next agent step.
+        """
+        for action in (["docker", "kill", name], ["docker", "rm", "--force", name]):
+            try:
+                subprocess.run(  # noqa: S603
+                    action, capture_output=True, timeout=20
+                )
+            except (OSError, subprocess.TimeoutExpired):  # pragma: no cover - env
+                continue
 
 
 # ---------------------------------------------------------------------------

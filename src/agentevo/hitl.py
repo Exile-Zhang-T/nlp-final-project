@@ -67,6 +67,13 @@ class UnavailableChannel:
     """Nobody is attached. Refuse clearly instead of blocking forever."""
 
     name = "unavailable"
+    #: Read by the tool registry and the agent loop. An "attached" channel that
+    #: nobody is listening on is not a human in the loop, and must not be
+    #: reported to the model as one: this channel used to answer
+    #: ``ask_user`` successfully with the text "no human is available; proceed
+    #: only if the action is reversible", so the model was told a person had
+    #: answered and the run counted a consultation that never happened.
+    available = False
 
     def ask(self, question: Question) -> Answer:
         return Answer(
@@ -116,6 +123,11 @@ class RecordingChannel:
     log_path: Path | None = None
     name: str = "recording"
     exchanges: list[tuple[Question, Answer]] = field(default_factory=list)
+
+    @property
+    def available(self) -> bool:
+        """A wrapper is only as available as the channel it wraps."""
+        return bool(getattr(self.inner, "available", True))
 
     def ask(self, question: Question) -> Answer:
         answer = self.inner.ask(question)

@@ -397,3 +397,79 @@ def test_the_floor_is_the_same_whichever_accessor_was_used(tmp_path: Path) -> No
     fetched = memory.get_lesson(fresh.lesson_id)
     assert fetched.status == "deprecated"
     assert [item for item in memory.prune()] == [fetched]
+
+
+def test_ids_stay_unique_when_processes_share_one_store(tmp_path: Path) -> None:
+    """Two writers over one store must not be handed the same lesson id.
+
+    Regression: ids came from an unlocked in-memory counter, so four processes
+    that each projected an empty log all produced ``ls-0001``. The log kept all
+    four events but the replay keeps the last per id, so three statements
+    vanished -- and feedback naming a lost id was replayed onto whichever
+    lesson survived, computing one lesson's weight from another's outcomes.
+    """
+    import subprocess
+    import sys
+    import textwrap
+
+    root = tmp_path / "shared"
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    script = textwrap.dedent(
+        f"""
+        import sys, time
+        sys.path.insert(0, {src!r})
+        from agentevo.memory import AgentMemory
+        store = AgentMemory("team", {str(root)!r})
+        time.sleep(0.4)          # everyone loads the same empty view first
+        lesson = store.add_lesson("statement from " + sys.argv[1],
+                                  task_family="note_taking")
+        print(lesson.lesson_id)
+        """
+    )
+    procs = [
+        subprocess.Popen(
+            [sys.executable, "-c", script, f"proc{index}"],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for index in range(4)
+    ]
+    ids = [proc.communicate(timeout=60)[0].strip() for proc in procs]
+
+    assert all(ids), f"every writer must report its id: {ids}"
+    assert len(set(ids)) == 4, f"lesson ids collided: {ids}"
+
+    reloaded = AgentMemory("team", root)
+    assert [lesson.lesson_id for lesson in reloaded.lessons()] == sorted(ids)
+    assert len({lesson.statement for lesson in reloaded.lessons()}) == 4, (
+        "no writer's experience may be dropped by an id clash"
+    )
+
+
+def test_feedback_survives_a_reload_and_names_the_right_lesson(
+    tmp_path: Path,
+) -> None:
+    """Feedback is credited to the lesson it names, after a fresh load too.
+
+    Guards the derived-state design: counters are replayed from the feedback
+    log rather than stored, so they have to survive the rebuild that every
+    write performs.
+    """
+    memory = AgentMemory("a", tmp_path / "a")
+    first = memory.add_lesson("first piece of advice", task_family="writing")
+    second = memory.add_lesson("second piece of advice", task_family="writing")
+
+    for _ in range(4):
+        memory.record_feedback(first.lesson_id, success=True)
+    memory.record_feedback(second.lesson_id, success=False)
+
+    # The object the caller already holds is updated in place, not detached.
+    assert first.used_count == 4 and first.success_count == 4
+    assert second.used_count == 1 and second.success_count == 0
+
+    reloaded = AgentMemory("a", tmp_path / "a")
+    assert reloaded.get_lesson(first.lesson_id).success_count == 4
+    assert reloaded.get_lesson(second.lesson_id).success_count == 0
+    assert reloaded.get_lesson(first.lesson_id).weight > reloaded.get_lesson(
+        second.lesson_id
+    ).weight

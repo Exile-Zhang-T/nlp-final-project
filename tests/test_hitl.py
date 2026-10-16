@@ -237,8 +237,56 @@ def test_an_unattended_irreversible_command_is_refused_not_run(
     )
 
     assert result.invocations[0].ok is False
-    assert "declined" in (result.invocations[0].error or "")
+    # The refusal is now accurate about *why*: this channel is attached but
+    # nobody is listening, which is a different fact from "the human said no".
+    assert "nobody is listening" in (result.invocations[0].error or "")
     assert marker.exists(), "the file must still be there"
+
+
+def test_ask_user_does_not_invent_a_human_when_nobody_is_listening(
+    tmp_path: Path,
+) -> None:
+    """An unattended question is a failure, not a canned answer.
+
+    Regression: the default harness channel is ``UnavailableChannel``, which
+    ``ask_user`` reported as ``ok=True`` with the text "human answered: no human
+    is available; proceed only if the action is reversible". The model was told
+    a human had spoken, the word "proceed" was in the answer, and the run
+    counted a consultation that never happened -- while the approval gate read
+    the identical string as a *decline*. Two halves of the same feature
+    disagreed about what that reply meant.
+    """
+    from agentevo.agent import Agent
+    from agentevo.hitl import UnavailableChannel
+    from agentevo.llm import ScriptedLLM
+    from agentevo.sandbox import SubprocessSandbox
+    from agentevo.workspace import Workspace
+
+    workspace = Workspace("tester", tmp_path / "ws")
+    replies = [
+        json.dumps(
+            {"thought": "ask", "tool": "ask_user", "args": {"question": "which?"}}
+        ),
+        json.dumps({"thought": "done", "final": "done"}),
+    ]
+    agent = Agent(
+        "tester",
+        ScriptedLLM(replies),
+        workspace,
+        human=UnavailableChannel(),
+        sandbox=SubprocessSandbox(),
+    )
+    result = agent.run(
+        task_id="t",
+        task_family="f",
+        description="d",
+        verify=lambda ws: (True, 1.0, "ok"),
+    )
+
+    assert result.invocations[0].ok is False
+    assert "human answered" not in result.invocations[0].output
+    assert "nobody is listening" in (result.invocations[0].error or "")
+    assert result.human_questions == 0, "an unanswered question is not a consultation"
 
 
 def test_a_human_can_approve_the_same_command(tmp_path: Path) -> None:

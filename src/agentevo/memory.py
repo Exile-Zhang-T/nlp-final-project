@@ -19,10 +19,11 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable, Literal
+from typing import Iterable, Iterator, Literal
 
 from .errors import UnknownLesson
 
@@ -259,23 +260,73 @@ class AgentMemory:
         self._skill_seq = 0
         self._reload()
 
+    # -- concurrent writers ------------------------------------------------
+    @contextmanager
+    def _write_lock(self) -> Iterator[None]:
+        """Serialise a write against other *processes* sharing this store.
+
+        The ids in this store (``ep-00001``, ``ls-0001``, ``sk-0001``) are
+        derived from the log, so the decision has to sit in the same critical
+        section as the append. Two processes that each project an empty log
+        both compute ``ls-0001``; the replay keeps the last event per id, so one
+        lesson vanishes -- and any feedback naming the lost id is then replayed
+        onto the survivor, which is exactly the desynchronisation the derived
+        design claims to make impossible.
+
+        Measured before this existed: four processes over one store were all
+        handed ``ls-0001``, four events landed on disk, and a fresh load saw one
+        lesson -- three statements silently gone.
+
+        ``flock`` is advisory and POSIX-only; where it is unavailable the
+        guarantee is process-local, which is what it was before. Readers do not
+        take the lock: an append is a single ``write`` of one line, so a reader
+        sees the store either wholly before or wholly after it.
+        """
+        try:
+            import fcntl
+        except ImportError:  # pragma: no cover - Windows
+            yield
+            return
+        lock_path = self.root / ".memory.lock"
+        with lock_path.open("a+") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
     # -- loading -----------------------------------------------------------
     def _reload(self) -> None:
-        self._episodes.clear()
-        self._lessons.clear()
-        self._skills.clear()
+        """Rebuild the projection from the files, preserving object identity.
+
+        Rebuilding rather than patching is what stops a stale view from
+        surviving a write by another process. But callers legitimately hold
+        references across a write -- the evolver returns the lessons it created,
+        and a test asserts on a lesson it was handed -- so an id we already know
+        about is *updated in place* rather than replaced. Values are rebuilt;
+        objects are not.
+        """
+        previous_episodes = {e.episode_id: e for e in self._episodes}
+        previous_lessons = dict(self._lessons)
+        previous_skills = dict(self._skills)
+
+        self._episodes = []
+        self._lessons = {}
+        self._skills = {}
         self._skill_feedback.clear()
         self._episode_seq = 0
         self._lesson_seq = 0
         self._skill_seq = 0
 
         for data in _read_jsonl(self.episodes_path):
-            episode = Episode.from_dict(data)
+            fresh = Episode.from_dict(data)
+            episode = _reuse(previous_episodes, fresh.episode_id, fresh)
             self._episodes.append(episode)
             self._episode_seq = max(self._episode_seq, _suffix(episode.episode_id))
 
         for data in _read_jsonl(self.lessons_path):
-            lesson = Lesson(**data)
+            fresh = Lesson(**data)
+            lesson = _reuse(previous_lessons, fresh.lesson_id, fresh)
             self._lessons[lesson.lesson_id] = lesson
             self._lesson_seq = max(self._lesson_seq, _suffix(lesson.lesson_id))
 
@@ -293,7 +344,8 @@ class AgentMemory:
                 lesson.merge_count += len(data.get("episode_ids", ()))
 
         for path in sorted((self.root / "skills").glob("*.md")):
-            skill = _parse_skill(path)
+            fresh = _parse_skill(path)
+            skill = _reuse(previous_skills, fresh.skill_id, fresh)
             self._skills[skill.skill_id] = skill
             self._skill_seq = max(self._skill_seq, _suffix(skill.skill_id))
 
@@ -308,11 +360,13 @@ class AgentMemory:
 
     # -- episodes ----------------------------------------------------------
     def record_episode(self, episode: Episode) -> Episode:
-        self._episode_seq += 1
-        if not episode.episode_id:
-            episode.episode_id = f"ep-{self._episode_seq:05d}"
-        self._episodes.append(episode)
-        _append_jsonl(self.episodes_path, episode.as_dict())
+        with self._write_lock():
+            self._reload()
+            self._episode_seq += 1
+            if not episode.episode_id:
+                episode.episode_id = f"ep-{self._episode_seq:05d}"
+            self._episodes.append(episode)
+            _append_jsonl(self.episodes_path, episode.as_dict())
         return episode
 
     def episodes(self) -> list[Episode]:
@@ -333,17 +387,19 @@ class AgentMemory:
         kind: str = "procedure",
         derived_from: Iterable[str] = (),
     ) -> Lesson:
-        self._lesson_seq += 1
-        lesson = Lesson(
-            lesson_id=f"ls-{self._lesson_seq:04d}",
-            agent_id=self.agent_id,
-            task_family=task_family,
-            statement=statement.strip(),
-            kind=kind,
-            derived_from=list(derived_from),
-        )
-        self._lessons[lesson.lesson_id] = lesson
-        _append_jsonl(self.lessons_path, lesson.as_dict())
+        with self._write_lock():
+            self._reload()
+            self._lesson_seq += 1
+            lesson = Lesson(
+                lesson_id=f"ls-{self._lesson_seq:04d}",
+                agent_id=self.agent_id,
+                task_family=task_family,
+                statement=statement.strip(),
+                kind=kind,
+                derived_from=list(derived_from),
+            )
+            self._lessons[lesson.lesson_id] = lesson
+            _append_jsonl(self.lessons_path, lesson.as_dict())
         self._apply_floor(lesson)
         return lesson
 
@@ -405,13 +461,15 @@ class AgentMemory:
         a single store or a :class:`MemoryFederation`; a lone store has nowhere
         else to route to and ignores it.
         """
-        lesson = self.get_lesson(lesson_id)
-        lesson.used_count += 1
-        if success:
-            lesson.success_count += 1
-        _append_jsonl(
-            self.feedback_path, {"lesson_id": lesson_id, "success": bool(success)}
-        )
+        with self._write_lock():
+            self._reload()
+            lesson = self.get_lesson(lesson_id)
+            lesson.used_count += 1
+            if success:
+                lesson.success_count += 1
+            _append_jsonl(
+                self.feedback_path, {"lesson_id": lesson_id, "success": bool(success)}
+            )
         return lesson
 
     def record_merge(self, lesson_id: str, episode_ids: Iterable[str]) -> Lesson:
@@ -421,10 +479,14 @@ class AgentMemory:
         than storing near-duplicates (which would crowd the top-k retrieval
         slots), the caller merges them and records the added evidence here.
         """
-        lesson = self.get_lesson(lesson_id)
-        ids = [str(item) for item in episode_ids]
-        lesson.merge_count += len(ids)
-        _append_jsonl(self.merge_path, {"lesson_id": lesson_id, "episode_ids": ids})
+        with self._write_lock():
+            self._reload()
+            lesson = self.get_lesson(lesson_id)
+            ids = [str(item) for item in episode_ids]
+            lesson.merge_count += len(ids)
+            _append_jsonl(
+                self.merge_path, {"lesson_id": lesson_id, "episode_ids": ids}
+            )
         return lesson
 
     # -- skills ------------------------------------------------------------
@@ -436,17 +498,19 @@ class AgentMemory:
         body: str,
         agent_roles: Iterable[str] = (),
     ) -> Skill:
-        self._skill_seq += 1
-        skill = Skill(
-            skill_id=f"sk-{self._skill_seq:04d}",
-            name=name,
-            task_family=task_family,
-            body=body.strip(),
-            agent_roles=list(agent_roles),
-        )
-        self._skills[skill.skill_id] = skill
-        path = self.root / "skills" / f"{skill.skill_id}-{_slug(name)}.md"
-        path.write_text(_render_skill(skill), encoding="utf-8")
+        with self._write_lock():
+            self._reload()
+            self._skill_seq += 1
+            skill = Skill(
+                skill_id=f"sk-{self._skill_seq:04d}",
+                name=name,
+                task_family=task_family,
+                body=body.strip(),
+                agent_roles=list(agent_roles),
+            )
+            self._skills[skill.skill_id] = skill
+            path = self.root / "skills" / f"{skill.skill_id}-{_slug(name)}.md"
+            path.write_text(_render_skill(skill), encoding="utf-8")
         self._apply_floor(skill)
         return skill
 
@@ -462,18 +526,23 @@ class AgentMemory:
         self, skill_id: str, *, success: bool, store: str = "own"
     ) -> Skill:
         """As :meth:`record_feedback`, for skills."""
-        skill = self._skills.get(skill_id)
-        if skill is None:
-            raise UnknownLesson(f"no skill {skill_id!r} for agent {self.agent_id!r}")
-        outcomes = self._skill_feedback.setdefault(skill_id, [])
-        outcomes.append(bool(success))
-        skill.use_count = len(outcomes)
-        skill.success_count = sum(1 for outcome in outcomes if outcome)
-        _append_jsonl(
-            self.skill_feedback_path, {"skill_id": skill_id, "success": bool(success)}
-        )
-        for path in (self.root / "skills").glob(f"{skill_id}-*.md"):
-            path.write_text(_render_skill(skill), encoding="utf-8")
+        with self._write_lock():
+            self._reload()
+            skill = self._skills.get(skill_id)
+            if skill is None:
+                raise UnknownLesson(
+                    f"no skill {skill_id!r} for agent {self.agent_id!r}"
+                )
+            outcomes = self._skill_feedback.setdefault(skill_id, [])
+            outcomes.append(bool(success))
+            skill.use_count = len(outcomes)
+            skill.success_count = sum(1 for outcome in outcomes if outcome)
+            _append_jsonl(
+                self.skill_feedback_path,
+                {"skill_id": skill_id, "success": bool(success)},
+            )
+            for path in (self.root / "skills").glob(f"{skill_id}-*.md"):
+                path.write_text(_render_skill(skill), encoding="utf-8")
         return skill
 
     # -- retrieval ---------------------------------------------------------
@@ -799,6 +868,20 @@ def _suffix(identifier: str) -> int:
         return int(identifier.rsplit("-", 1)[-1])
     except (ValueError, IndexError):  # pragma: no cover - defensive
         return 0
+
+
+def _reuse(existing: dict, key: str, fresh):
+    """Update the object we already handed out instead of replacing it.
+
+    A caller that received a ``Lesson`` keeps a live view of it across later
+    writes; replacing the object would leave that caller holding a detached
+    snapshot whose counters never move again.
+    """
+    current = existing.get(key)
+    if current is None:
+        return fresh
+    current.__dict__.update(fresh.__dict__)
+    return current
 
 
 def _slug(text: str) -> str:

@@ -230,10 +230,10 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         name="seatbelt-deny-rule-dropped",
         path="src/agentevo/sandbox.py",
-        old="""                rules.append(
-                    f"(deny file-read* file-write* (subpath {_seatbelt_quote(resolved)}))"
-                )""",
-        new="                pass",
+        old="""            rules.append(
+                f"(deny file-read* file-write* (subpath {_seatbelt_quote(resolved)}))"
+            )""",
+        new="            pass",
         breaks=(
             "the DEFAULT backend stops hiding the repository, so the escape that "
             "prompted it comes back"
@@ -294,6 +294,82 @@ MUTATIONS: tuple[Mutation, ...] = (
         breaks=(
             "every concurrent creator produces task-1, so distinct tasks "
             "collapse into one"
+        ),
+    ),
+    Mutation(
+        name="seatbelt-denies-only-when-nested",
+        path="src/agentevo/sandbox.py",
+        old="            rules.append(\n",
+        new=(
+            "            if root.is_relative_to(resolved):\n"
+            "                rules.append(\n"
+        ),
+        breaks=(
+            "the profile is empty again for a workspace in a temp directory -- "
+            "the demo and every pytest run -- so the blacklist stops existing"
+        ),
+    ),
+    Mutation(
+        name="workspace-hardlink-guard",
+        path="src/agentevo/workspace.py",
+        old="        if links > 1:\n",
+        new="        if links > 1 and False:\n",
+        breaks=(
+            "a hard link planted with run_command is read straight through the "
+            "file tools again, which is the answer-key escape in one step"
+        ),
+    ),
+    Mutation(
+        name="mcp-agent-id-traversal",
+        path="src/agentevo/mcp_server.py",
+        old="            self._cache[key] = AgentMemory(key, self._store_path(key))",
+        new="            self._cache[key] = AgentMemory(key, self.root / key)",
+        breaks=(
+            "an MCP client can name ../another-agent and read a peer's memory, "
+            "or an absolute path and write a store anywhere on the host"
+        ),
+    ),
+    Mutation(
+        name="memory-lesson-id-outside-the-lock",
+        path="src/agentevo/memory.py",
+        old="            self._lesson_seq += 1",
+        new="            self._lesson_seq = 1",
+        breaks=(
+            "two processes over one store both produce ls-0001, so a lesson is "
+            "dropped at replay and feedback lands on the wrong statement"
+        ),
+    ),
+    Mutation(
+        name="docker-timeout-leaves-the-container-running",
+        path="src/agentevo/sandbox.py",
+        old="            on_timeout=lambda: self._kill_container(name),",
+        new="            on_timeout=None,",
+        breaks=(
+            "a timed-out command keeps running inside the container and keeps "
+            "writing to the mounted workspace after the call returned"
+        ),
+    ),
+    Mutation(
+        name="ask-user-invents-a-human",
+        path="src/agentevo/tools.py",
+        old="        if policy.needs_human and not ctx.human_available:",
+        new="        if False:",
+        breaks=(
+            "an unattended ask_user reports ok with a canned 'human answered' "
+            "line, and the run counts a consultation that never happened"
+        ),
+    ),
+    Mutation(
+        name="report-timing-caveat-on-duration",
+        path="src/agentevo/report.py",
+        old="    if overall.runs and mock_runs == overall.runs:\n",
+        new=(
+            "    if overall.runs and mock_runs == overall.runs "
+            "and overall.mean_duration_sec < 0.001:\n"
+        ),
+        breaks=(
+            "a mock report that really spawned processes loses its timing "
+            "caveat, which is exactly when the caveat is needed"
         ),
     ),
 )

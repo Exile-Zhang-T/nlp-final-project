@@ -138,9 +138,38 @@ class MemoryServer:
         self._cache: dict[str, AgentMemory] = {}
 
     def memory(self, agent_id: str) -> AgentMemory:
-        if agent_id not in self._cache:
-            self._cache[agent_id] = AgentMemory(agent_id, self.root / agent_id)
-        return self._cache[agent_id]
+        """The store for one agent, refusing ids that leave the root.
+
+        ``agent_id`` is untrusted input from a *remote* client, and it used to
+        be joined to the root and resolved with no check at all. Measured
+        consequences of that: ``{"agent_id": "../other"}`` returned a peer
+        agent's lessons, an absolute id such as ``/tmp/somewhere`` created
+        ``episodes.jsonl`` and ``skills/`` anywhere the server process could
+        write, and ``../../../../Users/<name>`` was accepted as a store. The
+        MCP surface is the one place in this project where the caller is not
+        the local harness, so it is the one place that has to validate.
+        """
+        key = str(agent_id)
+        if key not in self._cache:
+            self._cache[key] = AgentMemory(key, self._store_path(key))
+        return self._cache[key]
+
+    def _store_path(self, agent_id: str) -> Path:
+        """Resolve ``agent_id`` to a directory strictly inside the root."""
+        if not agent_id or agent_id != agent_id.strip():
+            raise ValueError(f"agent_id must be a non-empty plain name: {agent_id!r}")
+        if agent_id in {".", ".."} or "/" in agent_id or "\\" in agent_id:
+            raise ValueError(
+                f"agent_id must not be a path or contain a separator: {agent_id!r}"
+            )
+        candidate = (self.root / agent_id).resolve()
+        # Defence in depth: even if a separator slipped through, the resolved
+        # path still has to be a child of the root.
+        if candidate == self.root or not candidate.is_relative_to(self.root):
+            raise ValueError(
+                f"agent_id {agent_id!r} resolves outside the memory root"
+            )
+        return candidate
 
     # -- tool implementations ---------------------------------------------
     def memory_retrieve(self, args: dict) -> str:

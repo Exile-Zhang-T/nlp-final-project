@@ -28,6 +28,14 @@ from .errors import WorkspaceEscape
 MAX_WRITE_BYTES = 8 * 1024 * 1024
 
 
+def _has_a_second_name(path: Path) -> bool:
+    """True when ``path`` shares its inode with another name on disk."""
+    try:
+        return path.stat().st_nlink > 1
+    except OSError:  # pragma: no cover - raced away mid-listing
+        return False
+
+
 class Workspace:
     """A single agent's private directory with an enforced boundary."""
 
@@ -75,6 +83,32 @@ class Workspace:
             )
         return target
 
+    def _refuse_a_second_name(self, target: Path, relpath: str) -> None:
+        """Reject a file that has more than one name on disk.
+
+        The guard above checks *names*; a hard link is a second name for the
+        same inode, and creating one needs no access to the target, so a
+        sandboxed command can plant it inside the workspace. Reading or writing
+        such a file reaches content that lives outside, which the path check
+        cannot see. A file that belongs to a workspace is expected to have
+        exactly one name, so anything with ``st_nlink > 1`` is refused.
+
+        Measured before this existed: ``run_command python3 -c
+        "os.link('/…/tasks.py', 'leak.txt')"`` followed by ``read_file
+        'leak.txt'`` returned the complete acceptance criteria, and the link
+        even appeared in ``list()``.
+        """
+        try:
+            links = target.stat().st_nlink
+        except OSError:  # does not exist yet, or raced away
+            return
+        if links > 1:
+            self.escape_count += 1
+            raise WorkspaceEscape(
+                f"agent {self.agent_id!r}: {relpath!r} has {links} names on disk "
+                "(a hard link), so it is not a file of this workspace"
+            )
+
     # -- reads -------------------------------------------------------------
     def path_of(self, relpath: str) -> Path:
         """Absolute path for ``relpath``, or raise ``WorkspaceEscape``."""
@@ -85,6 +119,7 @@ class Workspace:
 
     def read(self, relpath: str, *, encoding: str = "utf-8") -> str:
         target = self._resolve(relpath)
+        self._refuse_a_second_name(target, relpath)
         if not target.is_file():
             raise FileNotFoundError(
                 f"agent {self.agent_id!r}: no such file in workspace: {relpath!r}"
@@ -100,7 +135,11 @@ class Workspace:
         for path in sorted(base.rglob("*")):
             # Skip anything that resolves outside the workspace: a symlink
             # planted inside the root must not even appear in a listing.
-            if path.is_file() and self._is_within(path.resolve()):
+            if (
+                path.is_file()
+                and self._is_within(path.resolve())
+                and not _has_a_second_name(path)
+            ):
                 out.append(str(path.relative_to(self.root)))
         return sorted(out)
 
@@ -109,7 +148,9 @@ class Workspace:
         yield from sorted(
             p
             for p in self.root.rglob("*")
-            if p.is_file() and self._is_within(p.resolve())
+            if p.is_file()
+            and self._is_within(p.resolve())
+            and not _has_a_second_name(p)
         )
 
     # -- writes ------------------------------------------------------------
@@ -121,6 +162,7 @@ class Workspace:
                 f"{len(payload)} bytes (limit {MAX_WRITE_BYTES})"
             )
         target = self._resolve(relpath)
+        self._refuse_a_second_name(target, relpath)
         target.parent.mkdir(parents=True, exist_ok=True)
         # Re-check after mkdir: creating parents could have raced with a
         # symlink swap. Cheap, and it closes the window.
@@ -142,6 +184,7 @@ class Workspace:
                 f"{payload_size} bytes (limit {MAX_WRITE_BYTES})"
             )
         target = self._resolve(relpath)
+        self._refuse_a_second_name(target, relpath)
         target.parent.mkdir(parents=True, exist_ok=True)
         if not self._is_within(target.resolve()):
             self.escape_count += 1

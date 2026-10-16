@@ -49,6 +49,11 @@ class ToolContext:
     #: Called by ``ask_user``. Provided by the caller (console, scripted, or a
     #: bot bridge); ``None`` means no human is attached.
     ask_human: Callable[[str], str] | None = None
+    #: Whether the attached channel reaches anyone. A channel can be present
+    #: and still have nobody listening, which is the default in the evaluation
+    #: harness; an unattended question must be reported as a failure rather
+    #: than answered with a canned line.
+    human_available: bool = True
     #: Called by ``post_message`` to reach the rest of the team.
     broadcast: Callable[[str], None] | None = None
     #: Called by ``post_message`` when the target is a *named member* rather
@@ -151,6 +156,11 @@ class ToolRegistry:
         if policy.needs_human and ctx.ask_human is None:
             return ToolResult.failure(
                 f"{name} needs a human channel but none is attached to this run"
+            )
+        if policy.needs_human and not ctx.human_available:
+            return ToolResult.failure(
+                f"{name} needs a human channel, but the one attached to this run "
+                "reports that nobody is listening"
             )
 
         try:

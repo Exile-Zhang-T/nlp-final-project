@@ -68,6 +68,13 @@ Absolute paths, `..` traversal, and symlink escapes raise `WorkspaceEscape` and
 increment a per-workspace counter, which the report uses to show the guard
 actually fired.
 
+Containment is a check on *names*, so a hard link needs its own rule: it is a
+second name for the same inode, and creating one needs no access to the target,
+which let a `run_command` plant a link to the answer key inside the workspace
+and then read it back through the file tools. A file whose `st_nlink` exceeds 1
+is therefore refused by `read`/`write`/`append` and hidden from
+`list`/`walk` — a workspace file is expected to have exactly one name.
+
 The guard is intentionally *not* kernel-level: it defends against a
 cooperative agent that misuses its tools, not against arbitrary hostile code.
 Upgrading means replacing `_resolve` with a container-backed backend; the
@@ -154,11 +161,16 @@ are replayed from the feedback log, and `status` is computed from them:
 
 ```
 weight = (success_count + 1) / (used_count + 2)      # Bayesian smoothing
-status = "deprecated" if used_count >= 5 and weight < 0.4 else "active"
+floor  = clamp(3, family_attempts, 5)                # evidence this family can supply
+status = "deprecated" if used_count >= floor and weight < 0.4 else "active"
 ```
 
 Derivation rather than storage removes any possibility of the counters and the
-files disagreeing.
+files disagreeing. The retirement floor adapts to the family's sample size:
+a fixed five was unreachable for a family attempted only four times, so bad
+advice on the families with the least evidence to spare was the advice that
+could never be retired. Three is the bottom because two failures are
+indistinguishable from a coin.
 
 **Retrieval** ranks active memory by `cosine_similarity × weight` over a
 hand-written TF-IDF vectoriser, scoped to the task family. Candidates with zero
@@ -256,7 +268,7 @@ metrics → report.md
 
 ## 6. Testing
 
-418 automated tests, run with `python -m pytest tests/ -p no:cacheprovider`.
+435 automated tests, run with `python -m pytest tests/ -p no:cacheprovider`.
 
 Five layers, matching the plan:
 
@@ -273,7 +285,7 @@ Five layers, matching the plan:
 3. **Integration** — team + memory + workspace + orchestrator acting together,
    and a second group covering HITL, the room, and the sandbox inside the agent
    loop.
-4. **End-to-end** — the full 26-task dev set, determinism across two runs, and
+4. **End-to-end** — the full 40-task dev set, determinism across two runs, and
    the ablation direction.
 5. **Failure injection** — unparsable model replies, unknown tools, missing
    files, sandbox escapes, step-budget exhaustion, blocked and contended
@@ -301,6 +313,10 @@ are exactly the class the suite is meant to catch:
 |---|---|---|
 | `run_command` walks around the path guard on hosts without `sandbox-exec` | A real-model agent read the answer key out of `src/agentevo/tasks.py` | macOS now defaults to the Seatbelt profile; **Linux still falls back to `subprocess`**, so add a `bwrap` backend there |
 | The Seatbelt profile is a blacklist | It blocks the escape that happened but not every host path | Enumerate interpreter and library paths into a whitelist, or use the container |
+| ~~The Seatbelt profile silently denied nothing for a temp-dir workspace~~ | The rule was emitted only when the workspace sat *inside* a denied tree, so the demo (which uses `mkdtemp`) and every pytest run got a profile with zero `deny` rules — `allow default` plus a workspace re-allow. The evaluation harness was unaffected: `.eval-work` is under both home and the launch directory, which is why the recorded rounds were protected | **Fixed** — the rule is emitted unconditionally and the workspace re-allow composes on top. Guarded by the `seatbelt-denies-only-when-nested` mutation |
+| A hard link is not a path | The guard checked names, and a second name for an outside inode defeated it in one step | **Fixed** — files with `st_nlink > 1` are refused and hidden (see §3.1). Guarded by the `workspace-hardlink-guard` mutation |
+| A timed-out container kept running | `_run_with_timeout` killed the `docker` *client*, which merely detached; the command kept writing to the mounted workspace after the harness reported it dead | **Fixed** — the container is named and `docker kill`/`rm -f` run on timeout. Guarded by the `docker-timeout-leaves-the-container-running` mutation |
+| The MCP surface trusts its caller | `agent_id` came from a remote client and was joined to the store root unvalidated: `../peer` read another agent's memory, an absolute path created a store anywhere | **Fixed** — an id must be a plain name that resolves strictly inside the root |
 | The group chat is an uncontrolled transfer channel | Agent A's broadcast reaches agent B's prompt, so an ablation that only toggles memory does not isolate distilled memory | `room_in_prompt=False` exists; make the safe value the default, and add the same switch for the mailbox |
 | The step budget is a global constant | A family whose pass rate sits on the budget boundary makes the experiment measure the budget. This produced a spurious −22.5 pt result in round 4 | Raise the budget, or have the harness warn when a family's runs exhaust it |
 | A capability can pass its tests without being reachable | The durable mailbox was implemented and fully tested for two rounds while no agent could send or read a private message, and `post_message`'s target was only a label | Each claimed capability needs an end-to-end path starting from a model tool call; library-only is "not wired", not "done" |
@@ -309,8 +325,8 @@ are exactly the class the suite is meant to catch:
 | Agents run sequentially in the harness | The task board's CAS was only ever exercised by a synthetic six-process test. A second review found the *create* path had the same class of bug the CAS fixed: `send`/`add_task` allocated `msg-NNNN`/`task-N` outside the lock, so six concurrent writers collided and five payloads were lost. Fixed -- ids are now allocated inside the lock, and the cross-process test covers creates as well as claims | Add a thread/process pool and run the harness under it |
 | No cross-workspace merge | Several agents cannot co-edit one document | Add an aggregation step that collects artefacts by task id |
 | Routing does not learn | Memory improves *how*, not *who* | Let `lessons` inform owner selection |
-| The prune threshold never fires on rare families | A family attempted fewer than five times can never retire bad advice | Make the minimum sample size adaptive per family |
+| ~~The prune threshold never fires on rare families~~ | A family attempted fewer than five times could never retire bad advice | **Done** — the floor adapts to the family's sample size (`evidence_floor`, 3–5). It is guarded by the `adaptive-retirement-floor` mutation, and §3.4 above documents the rule |
 | Dev-set criteria are structural, not semantic | A well-formatted but wrong answer passes | Add an optional semantic check layer |
-| Mutation testing is hand-written (24 mutations, all killed) | It covers behaviours I thought to attack, not the ones I did not | Attach an automatic generator (mutmut / cosmic-ray) and triage the equivalent mutants |
+| Mutation testing is hand-written (31 mutations, all killed) | It covers behaviours I thought to attack, not the ones I did not | Attach an automatic generator (mutmut / cosmic-ray) and triage the equivalent mutants |
 | Independent review did not happen | Self-review has systematic blind spots | Re-run the reviewer agents when task delivery works; see `docs/审查说明书.md` §9 |
 | No dsh plugin integration yet | The system is standalone | Wrap `Evolver` / `AgentMemory` behind dsh tools |
