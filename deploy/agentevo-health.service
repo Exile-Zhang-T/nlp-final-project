@@ -1,0 +1,41 @@
+# Periodic health check for the agentevo store.
+#
+#   sudo cp deploy/agentevo-health.service deploy/agentevo-health.timer \
+#           /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now agentevo-health.timer
+#   systemctl list-timers agentevo-health.timer
+#   journalctl -u agentevo-health.service -n 50
+#
+# Replace __USER__ and __CHECKOUT__ (and the conda path) before installing.
+# Type=oneshot because the check is a short-lived process: keeping a resident
+# daemon alive would reintroduce the lifecycle problem this project avoids.
+#
+# The two exit codes worth distinguishing are both non-zero:
+#   2 - the store is damaged      -> run `python -m agentevo.doctor`
+#   3 - the settings cannot be read -> fix the environment, not the data
+[Unit]
+Description=agentevo store health check
+Documentation=file:__CHECKOUT__/deploy/README.md
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__CHECKOUT__
+Environment=PYTHONPATH=__CHECKOUT__/src
+Environment=AGENTEVO_ROOT=/home/__USER__/.agentevo
+Environment=AGENTEVO_LOG_LEVEL=warning
+ExecStart=/home/__USER__/miniconda3/envs/agentevo/bin/python -m agentevo.health
+TimeoutStartSec=60
+
+# The check only reads, except when a repair is asked for, which this unit
+# never does. Dropping the obvious privileges costs nothing and removes a way
+# for a compromised run to matter.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/__USER__/.agentevo
+
+[Install]
+WantedBy=default.target

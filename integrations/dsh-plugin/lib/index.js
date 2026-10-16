@@ -43,6 +43,65 @@ export const name = "agentevo";
 export const inject = ["tools", "systemPrompt"];
 
 /**
+ * The dsh runtime this plugin was last verified against.
+ *
+ * dsh is at `0.2.0-rc.2`, which is a release candidate: the surfaces below can
+ * change between builds, and when they do the first symptom is the one this
+ * file's header describes -- `1 entry did not activate` with no explanation.
+ * Recording the version turns "it broke" into "it broke after an upgrade from
+ * the version that was tested", which is a diagnosis rather than a guess.
+ */
+export const VERIFIED_DSH = "0.2.0-rc.2";
+
+/**
+ * Every host surface this plugin touches, in one list.
+ *
+ * Not documentation: `apply` probes each entry before using it, and the test
+ * suite reads this list back out of the source and fails if the code touches
+ * anything that is not on it. The failure mode being prevented is silent --
+ * a plugin that reaches into one extra `ctx.something` works until the build
+ * that removes it, and then fails with no message that names the thing.
+ *
+ * Each entry is `[path, label]`, where `path` is resolved against the host
+ * context and `label` is what the diagnostic tells the operator to look for.
+ */
+export const HOST_API = [
+  ["on", "session events (session/event)"],
+  ["tools.register", "the tool registry"],
+  ["systemPrompt.variable", "prompt variables"],
+  ["systemPrompt.section", "prompt sections"],
+];
+
+/** Resolve a dotted path against an object, without throwing. */
+function resolvePath(root, path) {
+  let node = root;
+  for (const part of path.split(".")) {
+    if (node == null) return undefined;
+    node = node[part];
+  }
+  return node;
+}
+
+/**
+ * Which of the host surfaces above are actually present.
+ *
+ * Returns `{ ok, missing: [{ path, label }] }`. Never throws: a probe that
+ * throws is a probe that cannot report what it found.
+ */
+export function probeHost(ctx) {
+  const missing = [];
+  for (const [path, label] of HOST_API) {
+    const value = resolvePath(ctx, path);
+    if (path === "on" || path.endsWith(".register") || path.endsWith(".variable") || path.endsWith(".section")) {
+      if (typeof value !== "function") missing.push({ path, label });
+    } else if (value === undefined) {
+      missing.push({ path, label });
+    }
+  }
+  return { ok: missing.length === 0, missing };
+}
+
+/**
  * Defaults for the loader config.
  *
  * Deliberately *not* exported as `Config`. Cordis validates a plugin's config
@@ -106,6 +165,32 @@ export function apply(ctx, config = {}) {
     coreRoot: settings.coreRoot ?? "",
     python: settings.python ?? "",
   });
+
+  // Probe before touching anything. dsh is a release candidate, and the
+  // failure this prevents is the worst kind: a host API that moved, a plugin
+  // that half-registers, and a message that names neither the API nor the
+  // consequence. Every branch below is guarded, so a partial host yields a
+  // partial plugin *plus* a sentence explaining which part is missing.
+  const compat = probeHost(ctx);
+  const eventsAvailable = typeof resolvePath(ctx, "on") === "function";
+  const toolsAvailable = typeof resolvePath(ctx, "tools.register") === "function";
+  const promptAvailable =
+    typeof resolvePath(ctx, "systemPrompt.variable") === "function" &&
+    typeof resolvePath(ctx, "systemPrompt.section") === "function";
+
+  if (!compat.ok) {
+    // Deliberately not gated on AGENTEVO_DEBUG: a degraded plugin has to say
+    // so without being asked, or the symptom is "the experience section is
+    // missing" and the cause is invisible.
+    const missing = compat.missing.map((item) => `${item.path} (${item.label})`);
+    console.warn(
+      `[agentevo] this dsh build does not look like ${VERIFIED_DSH}: missing ${missing.join(", ")}. ` +
+        `Running with tools=${toolsAvailable ? "on" : "off"}, ` +
+        `prompt-injection=${promptAvailable ? "on" : "off"}. ` +
+        "The same tools are also available over MCP, which does not depend on these host APIs.",
+    );
+  }
+
   const topK = Number(settings.topK) > 0 ? Number(settings.topK) : DEFAULTS.topK;
   const order = Number.isFinite(Number(settings.sectionOrder))
     ? Number(settings.sectionOrder)
@@ -131,7 +216,7 @@ export function apply(ctx, config = {}) {
   // What was offered, so the outcome of the attempt can be credited back to it.
   // Offering is not evidence; finishing is.
   const recalledIds = new Map();
-  if (settings.autoRecall) {
+  if (settings.autoRecall && eventsAvailable) {
     ctx.on("session/event", (subject, event) => {
       if (process.env.AGENTEVO_DEBUG) {
         console.error(`[agentevo] event=${event?.type} key=${keyOf(subject)}`);
@@ -173,7 +258,9 @@ export function apply(ctx, config = {}) {
           }
         });
     });
+  }
 
+  if (settings.autoRecall && promptAvailable) {
     ctx.systemPrompt.variable("agentevo_memory", (context) => {
       const subject = context?.agent?.session ?? context?.agent ?? context?.scope;
       if (process.env.AGENTEVO_DEBUG) {
@@ -209,6 +296,12 @@ export function apply(ctx, config = {}) {
         "also appear above under 'Relevant experience from past tasks'; prefer " +
         "it over guessing, but say so if it contradicts what you observe.",
     });
+  }
+
+  if (!toolsAvailable) {
+    // Nothing to register into. The prompt sections above are the whole
+    // plugin on such a host; the recall tools remain reachable over MCP.
+    return () => bridge.dispose();
   }
 
   ctx.tools.register({

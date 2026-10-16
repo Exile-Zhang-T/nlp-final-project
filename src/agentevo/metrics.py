@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import json
 import statistics
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Literal
 
-from .journal import append_line
+from .journal import append_line, read_records
 
 Outcome = Literal["success", "partial", "failure"]
 
@@ -189,18 +190,24 @@ class Metrics:
                 # aborted run a no-op for the log.
                 self._pending_reset = True
         self._records: list[RunRecord] = []
+        #: Guards the lazily-applied reset against a concurrent first record.
+        #: Two agents finishing at once could otherwise both decide to truncate
+        #: the log, and the second truncation would delete the first one's
+        #: evidence -- the exact loss the deferred reset exists to avoid.
+        self._lock = threading.Lock()
 
     # -- recording ---------------------------------------------------------
     def record(self, record: RunRecord) -> RunRecord:
-        if self._pending_reset and self.path is not None:
-            self.path.write_text("", encoding="utf-8")
-            self._pending_reset = False
-        self._records.append(record)
-        if self.path is not None:
-            # Durable: the run log is the evidence a report is built from, so a
-            # completed record is on disk rather than in page cache.
-            append_line(self.path, record.as_dict())
-        return record
+        with self._lock:
+            if self._pending_reset and self.path is not None:
+                self.path.write_text("", encoding="utf-8")
+                self._pending_reset = False
+            self._records.append(record)
+            if self.path is not None:
+                # Durable: the run log is the evidence a report is built from,
+                # so a completed record is on disk rather than in page cache.
+                append_line(self.path, record.as_dict())
+            return record
 
     def records(self) -> list[RunRecord]:
         return list(self._records)
@@ -314,23 +321,15 @@ class Metrics:
 
     @classmethod
     def from_jsonl(cls, path: str | Path) -> "Metrics":
-        """Load a previously written run log, without touching the file."""
+        """Load a previously written run log, without touching the file.
+
+        Strict, and version-aware: see :func:`agentevo.journal.read_records`.
+        A run log is the evidence a report is built from, so a line it cannot
+        interpret has to stop the report rather than quietly shrink it -- and a
+        record from a newer build counts as "cannot interpret", not as "skip".
+        """
         metrics = cls()
         source = Path(path)
-        if not source.exists():
-            return metrics
-        for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                metrics._records.append(RunRecord.from_dict(json.loads(line)))
-            except json.JSONDecodeError as exc:
-                # Fail loudly rather than skip: a report is a derived view, and
-                # a quietly short report is worse than no report. The message
-                # points at the tool that can say what is wrong.
-                raise ValueError(
-                    f"{source.name} line {number} is not readable JSON ({exc}). "
-                    "Run `python -m agentevo.doctor --root <dir>` to inspect it."
-                ) from exc
+        for payload in read_records(source):
+            metrics._records.append(RunRecord.from_dict(payload))
         return metrics

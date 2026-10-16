@@ -21,20 +21,93 @@ is a fact an operator needs rather than noise to filter.
 The reader also only ever consumes **complete lines**: a trailing partial line
 is left for the next read. That is what makes tail-following safe when another
 process is mid-append.
+
+Every record carries the format version it was written in (see
+``schema.py``). The reader upgrades older records on the way in and refuses
+records from a newer build instead of guessing at them -- a payload with an
+unknown field used to raise ``TypeError`` from inside the read callback, which
+put it out of reach of the quarantine below and took the whole store down.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterator
+
+from .schema import (
+    SCHEMA_KEY,
+    SCHEMA_VERSION,
+    UnsupportedSchema,
+    declared_version,
+    normalize,
+    stamp,
+)
 
 
 def corrupt_path(path: Path) -> Path:
     """Where unreadable lines from ``path`` are preserved."""
     return path.with_name(path.name + ".corrupt")
+
+
+_APPEND_LOCKS: dict[str, threading.RLock] = {}
+_APPEND_LOCKS_GUARD = threading.Lock()
+"""One lock object per log path, so threads in this process queue up.
+
+Keyed by path and never reclaimed: a store has a handful of logs, and a lock
+registry that silently replaces a live lock is worse than a dictionary that
+grows by a few entries per test.
+"""
+
+
+def _thread_lock(path: Path) -> threading.RLock:
+    key = str(path)
+    with _APPEND_LOCKS_GUARD:
+        lock = _APPEND_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _APPEND_LOCKS[key] = lock
+        return lock
+
+
+@contextmanager
+def _append_exclusive(path: Path) -> Iterator[None]:
+    """Serialise one append against every other writer of the same file.
+
+    Two layers, because there are two kinds of writer:
+
+    * **Threads** in this process share the ``RLock`` from :func:`_thread_lock`.
+      Reentrant, because repairing a torn tail appends to the sidecar while the
+      original lock is held.
+    * **Processes** take an ``flock`` on a sidecar. ``O_APPEND`` makes the
+      *offset* update atomic, but not the data write -- and a fifth of the
+      records in this project's own run logs are larger than 4 KB, which is
+      exactly the size where two concurrent appends can interleave into one
+      unreadable line.
+
+    The sidecar is deliberately **not** the store-level lock that ``Team``
+    holds across its read-modify-write: taking the same file twice from one
+    process would deadlock, and the ordering everywhere else is store-lock
+    outer, append-lock inner.
+    """
+    lock_path = path.with_name(path.name + ".append.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with _thread_lock(path):
+        try:
+            import fcntl
+        except ImportError:  # pragma: no cover - Windows
+            yield
+            return
+        with lock_path.open("a+") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def append_line(
@@ -43,22 +116,30 @@ def append_line(
     *,
     fsync: bool = True,
     sort_keys: bool = True,
+    mark_version: bool = True,
 ) -> int:
     """Append one JSON object as a line; return the bytes written.
 
     ``fsync`` can be turned off for bulk writes where a lost tail is
     acceptable, but it is on by default: this is a store of record, and the
-     cost is one syscall per append rather than per byte.
+    cost is one syscall per append rather than per byte.
+
+    ``mark_version`` adds the format envelope. It is off only for the
+    ``.corrupt`` sidecar, which is a diagnostic dump rather than a record: it
+    is read by a human or by the doctor, never replayed as data.
     """
-    line = json.dumps(payload, ensure_ascii=False, sort_keys=sort_keys) + "\n"
+    body = stamp(payload) if mark_version else payload
+    line = json.dumps(body, ensure_ascii=False, sort_keys=sort_keys) + "\n"
     data = line.encode("utf-8")
     path.parent.mkdir(parents=True, exist_ok=True)
-    heal_torn_tail(path)
-    with path.open("ab") as handle:
-        handle.write(data)  # one call: the whole line or nothing
-        handle.flush()
-        if fsync:
-            os.fsync(handle.fileno())
+    with _append_exclusive(path):
+        # Healing has to be inside the lock: it decides where the record goes.
+        heal_torn_tail(path)
+        with path.open("ab") as handle:
+            handle.write(data)  # one call: the whole line or nothing
+            handle.flush()
+            if fsync:
+                os.fsync(handle.fileno())
     return len(data)
 
 
@@ -125,6 +206,7 @@ def heal_torn_tail(path: Path) -> int:
         },
         fsync=False,
         sort_keys=False,
+        mark_version=False,
     )
     with path.open("wb") as handle:
         handle.write(keep)
@@ -143,6 +225,14 @@ class TailReader:
     path: Path
     offset: int = 0
     corrupt: int = 0
+    unsupported: int = 0
+    """Records skipped because they were written by a newer build.
+
+    Counted separately from ``corrupt``: these lines are perfectly well formed,
+    and what they mean is that this build is too old for the store. The doctor
+    turns that into a non-zero exit rather than letting it look like data loss.
+    """
+
     replaced: bool = False
     """Set when the file is shorter than the offset, i.e. it was rewritten.
 
@@ -197,7 +287,18 @@ class TailReader:
                 except json.JSONDecodeError as exc:
                     self._quarantine(position - len(raw), text, exc)
                     continue
-                on_line(payload)
+                version = declared_version(payload)
+                if version > SCHEMA_VERSION:
+                    # Well formed, but in a format this build cannot interpret.
+                    # Skipping keeps the agent usable; the count is what stops
+                    # it being silent.
+                    self.unsupported += 1
+                    continue
+                upgraded = normalize(payload)
+                if upgraded is None:  # pragma: no cover - guarded by the check above
+                    self.unsupported += 1
+                    continue
+                on_line(upgraded)
                 applied += 1
         self.offset = position
         return applied
@@ -213,12 +314,14 @@ class TailReader:
                 "raw": text[:2000],
             },
             sort_keys=False,
+            mark_version=False,
         )
 
     def reset(self) -> None:
         self.offset = 0
         self.replaced = False
         self._identity = None
+        self.unsupported = 0
 
 
 @dataclass
@@ -231,16 +334,30 @@ class CorruptLine:
     raw: str = ""
 
 
-def scan(path: Path) -> tuple[list[dict], list[CorruptLine]]:
+@dataclass
+class UnsupportedLine:
+    """One record from a newer build, as reported by the doctor."""
+
+    source: str
+    offset: int
+    version: int
+
+
+def scan(path: Path) -> tuple[list[dict], list[CorruptLine], list[UnsupportedLine]]:
     """Read a whole file, separating good records from unreadable lines.
 
     Used by the doctor, which reports rather than repairs unless asked: an
     operator should see what would be dropped before it is dropped.
+
+    Returns ``(good, unreadable, unsupported)``. ``good`` holds records already
+    upgraded to the current version, so the doctor can rewrite them without
+    knowing anything about the migration chain itself.
     """
     good: list[dict] = []
     bad: list[CorruptLine] = []
+    unsupported: list[UnsupportedLine] = []
     if not path.exists():
-        return good, bad
+        return good, bad, unsupported
     with path.open("rb") as handle:
         position = 0
         for raw in handle:
@@ -248,7 +365,7 @@ def scan(path: Path) -> tuple[list[dict], list[CorruptLine]]:
             text = raw.decode("utf-8", errors="replace").strip()
             if text:
                 try:
-                    good.append(json.loads(text))
+                    payload = json.loads(text)
                 except json.JSONDecodeError as exc:
                     bad.append(
                         CorruptLine(
@@ -258,6 +375,17 @@ def scan(path: Path) -> tuple[list[dict], list[CorruptLine]]:
                             raw=text[:200],
                         )
                     )
+                else:
+                    version = declared_version(payload)
+                    upgraded = normalize(payload)
+                    if upgraded is None:
+                        unsupported.append(
+                            UnsupportedLine(
+                                source=path.name, offset=position, version=version
+                            )
+                        )
+                    else:
+                        good.append(upgraded)
             elif not complete:
                 bad.append(
                     CorruptLine(
@@ -268,7 +396,91 @@ def scan(path: Path) -> tuple[list[dict], list[CorruptLine]]:
                     )
                 )
             position += len(raw)
-    return good, bad
+    return good, bad, unsupported
+
+
+def format_version_of(path: Path) -> int:
+    """The highest format version any record in ``path`` declares.
+
+    Reported by the doctor so an operator can see "this store is at v2" without
+    reading the files. An empty or missing log reports the current version:
+    there is nothing in it to migrate, and reporting the legacy version would
+    make ``--migrate`` claim work it did not do, on every run, forever.
+    """
+    if not path.exists():
+        return SCHEMA_VERSION
+    newest: int | None = None
+    with path.open("rb") as handle:
+        for raw in handle:
+            text = raw.decode("utf-8", errors="replace").strip()
+            if not text:
+                continue
+            try:
+                payload = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(payload, dict):
+                version = declared_version(payload)
+                newest = version if newest is None else max(newest, version)
+    return SCHEMA_VERSION if newest is None else newest
+
+
+def read_records(path: Path) -> list[dict]:
+    """Read a log strictly, for reporting rather than for replay.
+
+    The opposite of :class:`TailReader` on purpose. Replay must survive
+    damage, because an agent that cannot start is worse than an agent with a
+    short memory. A *report* must not: a quietly shortened table of results is
+    worse than no table, because it looks like an answer. So an unreadable
+    line raises here, with the line number and the command that explains it.
+
+    Records from a newer build raise for the same reason rather than being
+    skipped -- a report that silently omits the newest runs would understate
+    exactly the runs someone just made.
+    """
+    records: list[dict] = []
+    if not path.exists():
+        return records
+    for number, line in enumerate(
+        path.read_text(encoding="utf-8").splitlines(), 1
+    ):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            payload = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"{path.name} line {number} is not readable JSON ({exc}). "
+                f"Run `python -m agentevo.doctor --root {path.parent}` to "
+                "inspect it."
+            ) from exc
+        if not isinstance(payload, dict):
+            raise ValueError(f"{path.name} line {number} is not a JSON object")
+        upgraded = normalize(payload)
+        if upgraded is None:
+            raise UnsupportedSchema(declared_version(payload))
+        records.append(upgraded)
+    return records
+
+
+def rewrite(path: Path, records: list[dict]) -> None:
+    """Replace a log with already-upgraded records, atomically.
+
+    Lives here rather than in the doctor because the writer has to know the
+    envelope: the records came back from :func:`scan` with it stripped, and a
+    rewrite that forgot to put it back would silently downgrade the store to
+    v1 on every repair.
+    """
+    tmp = path.with_name(path.name + ".rewriting")
+    with tmp.open("w", encoding="utf-8") as handle:
+        for record in records:
+            handle.write(
+                json.dumps(stamp(record), ensure_ascii=False, sort_keys=True) + "\n"
+            )
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp, path)
 
 
 def iter_logs(root: Path) -> Iterator[Path]:
@@ -277,3 +489,20 @@ def iter_logs(root: Path) -> Iterator[Path]:
         if path.name.endswith(".corrupt"):
             continue
         yield path
+
+
+__all__ = [
+    "CorruptLine",
+    "SCHEMA_KEY",
+    "SCHEMA_VERSION",
+    "TailReader",
+    "UnsupportedLine",
+    "append_line",
+    "corrupt_path",
+    "format_version_of",
+    "heal_torn_tail",
+    "iter_logs",
+    "read_records",
+    "rewrite",
+    "scan",
+]

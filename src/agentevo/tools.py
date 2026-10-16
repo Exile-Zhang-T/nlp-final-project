@@ -61,6 +61,17 @@ class ToolContext:
     #: such as ``accepted`` or ``queued``. ``None`` means this run has no
     #: mailbox, and a direct message is refused rather than silently broadcast.
     direct_message: Callable[[str, str], str] | None = None
+    #: The shared task board, for ``task_board``. Four callables rather than
+    #: the ``Team`` object itself, so a tool never holds the whole team: the
+    #: board is what an agent may influence, and everything else on ``Team``
+    #: (roster, other members' mail) is not.
+    #:
+    #: ``None`` for any of them means that action is refused with a reason,
+    #: rather than silently doing nothing.
+    board_list: Callable[[], str] | None = None
+    board_claim: Callable[[str], str] | None = None
+    board_settle: Callable[[str, bool], str] | None = None
+    board_add: Callable[[str, str, list[str]], str] | None = None
     #: Repository root the git tool may act on. ``None`` disables git writes.
     repo_root: Path | None = None
     #: Search backend injected by the caller; ``None`` disables web search.
@@ -583,6 +594,94 @@ class PostMessageTool:
 # ---------------------------------------------------------------------------
 # default sets
 # ---------------------------------------------------------------------------
+
+class TaskBoardTool:
+    """The shared task board, from inside an agent.
+
+    Requirement 2.1 asks for **autonomous delegation**, and until this existed
+    the board was reachable only by the Lead: an agent could be *given* work but
+    could not see what else was outstanding, could not take a task off the
+    queue, and could not hand one on. That is the same defect this project has
+    now recorded three times -- a capability that exists in the core and has no
+    path an agent can walk: the durable mailbox, the private-message target, and
+    this. The common cause is that tests drove the library directly, so nothing
+    ever asked "can the *model* reach it".
+
+    Four actions, deliberately few:
+
+    * ``list`` -- what is open and what is blocked, so an agent can coordinate.
+    * ``claim`` -- take one of those tasks, if it is still there.
+    * ``complete`` / ``release`` -- settle it, honestly. ``release`` exists
+      because "I could not do this" has to be expressible; otherwise the only
+      way to give a task back is to lie about finishing it.
+    * ``add`` -- hand work on. The task lands open, so anyone may take it,
+      which is what makes this a queue rather than a private todo list.
+
+    A task's *revision* is deliberately not part of this interface. Readers that
+    hold a snapshot need it (the orchestrator does, and uses it); a model
+    saying "I'll take that one" does not, and asking it to round-trip a version
+    number would produce conflicts it cannot tell apart from "someone beat me
+    to it".
+    """
+
+    name = "task_board"
+    summary = (
+        'args: {"action": "list|claim|complete|release|add", '
+        '"task_id": "task-3", "title": "...", "details": "...", '
+        '"depends_on": ["task-1"]} - see and move work on the shared board'
+    )
+    policy = ToolPolicy()
+
+    ACTIONS = ("list", "claim", "complete", "release", "add")
+
+    def run(self, args: dict, ctx: ToolContext) -> ToolResult:
+        action = str(args.get("action", "")).strip().lower() or "list"
+        if action not in self.ACTIONS:
+            return ToolResult.failure(
+                f"unknown action {action!r}; expected one of {list(self.ACTIONS)}"
+            )
+
+        if action == "list":
+            if ctx.board_list is None:
+                return ToolResult.failure("this run has no task board attached")
+            return ToolResult.success(ctx.board_list())
+
+        if action == "add":
+            if ctx.board_add is None:
+                return ToolResult.failure("this run has no task board attached")
+            title = str(args.get("title", "")).strip()
+            if not title:
+                return ToolResult.failure("add needs a 'title'")
+            deps = [str(item) for item in (args.get("depends_on") or [])]
+            try:
+                return ToolResult.success(
+                    ctx.board_add(title, str(args.get("details", "")), deps)
+                )
+            except Exception as exc:  # a refused hand-off must not kill the run
+                return ToolResult.failure(f"could not add the task: {exc}")
+
+        task_id = str(args.get("task_id", "")).strip()
+        if not task_id:
+            return ToolResult.failure(f"{action} needs a 'task_id'")
+
+        if action == "claim":
+            if ctx.board_claim is None:
+                return ToolResult.failure("this run has no task board attached")
+            try:
+                return ToolResult.success(ctx.board_claim(task_id))
+            except Exception as exc:
+                # "Someone else has it" is a normal answer, not a crash: the
+                # model should read it and pick a different task.
+                return ToolResult.failure(f"could not claim {task_id}: {exc}")
+
+        if ctx.board_settle is None:
+            return ToolResult.failure("this run has no task board attached")
+        try:
+            return ToolResult.success(ctx.board_settle(task_id, action == "complete"))
+        except Exception as exc:
+            return ToolResult.failure(f"could not {action} {task_id}: {exc}")
+
+
 def default_tools(*, with_execution: bool = True, with_web: bool = False) -> ToolRegistry:
     """The tool set an ordinary teammate gets.
 
@@ -598,6 +697,7 @@ def default_tools(*, with_execution: bool = True, with_web: bool = False) -> Too
         SearchFilesTool(),
         AskUserTool(),
         PostMessageTool(),
+        TaskBoardTool(),
     ]
     if with_execution:
         tools += [RunCommandTool(), RunPythonTool(), GitTool()]

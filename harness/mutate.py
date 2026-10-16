@@ -408,8 +408,8 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         name="journal-skips-fsync",
         path="src/agentevo/journal.py",
-        old="        if fsync:\n            os.fsync(handle.fileno())",
-        new="        if False:\n            os.fsync(handle.fileno())",
+        old="            if fsync:\n                os.fsync(handle.fileno())",
+        new="            if False:\n                os.fsync(handle.fileno())",
         breaks=(
             "a completed append stays in the page cache, so a machine crash "
             "loses records the caller was told were written"
@@ -446,6 +446,131 @@ MUTATIONS: tuple[Mutation, ...] = (
             "projection keeps records that are no longer on disk"
         ),
     ),
+    # --- the format version: additive changes must not hurt -----------------
+    Mutation(
+        name="schema-keeps-a-derived-field",
+        path="src/agentevo/schema.py",
+        old="    return {key: value for key, value in payload.items() if key not in DERIVED_FIELDS}",
+        new="    return {key: value for key, value in payload.items()}",
+        breaks=(
+            "a stored copy of `weight` or `status` survives into the read model "
+            "and quietly disagrees with the counters it was derived from"
+        ),
+    ),
+    Mutation(
+        name="schema-accepts-a-record-from-the-future",
+        path="src/agentevo/schema.py",
+        old="    if declared_version(payload) > SCHEMA_VERSION:\n        return None",
+        new="    if False:\n        return None",
+        breaks=(
+            "a store written by a newer build is read as though it were this "
+            "one, which is the misreading the version exists to prevent"
+        ),
+    ),
+    Mutation(
+        name="journal-does-not-stamp-the-version",
+        path="src/agentevo/journal.py",
+        old="    body = stamp(payload) if mark_version else payload",
+        new="    body = payload",
+        breaks=(
+            "new records carry no version marker, so the next format change has "
+            "no way to tell them apart from the ones before it"
+        ),
+    ),
+    # --- the parallel path --------------------------------------------------
+    Mutation(
+        name="parallel-ignores-dependencies",
+        path="src/agentevo/orchestrator.py",
+        old="                    if any(dep not in done for dep in step.depends_on):\n                        continue",
+        new="                    if False:\n                        continue",
+        breaks=(
+            "a sub-task starts before the work it depends on has finished, so "
+            "the plan is decoration and the task runs on missing input"
+        ),
+    ),
+    Mutation(
+        name="parallel-gives-every-task-its-own-agent-lock",
+        path="src/agentevo/orchestrator.py",
+        old="                    lock = agent_locks.setdefault(agent.name, threading.Lock())",
+        new="                    lock = threading.Lock()",
+        breaks=(
+            "one agent can be handed two sub-tasks at once, writing both into "
+            "its single workspace and interleaving two histories"
+        ),
+    ),
+    # --- operations ---------------------------------------------------------
+    Mutation(
+        name="config-treats-an-unreadable-flag-as-false",
+        path="src/agentevo/config.py",
+        old="    if value in FALSY:\n        return False\n    raise ConfigError(",
+        new="    if value in FALSY or True:\n        return False\n    raise ConfigError(",
+        breaks=(
+            "a misspelled yes/no setting silently selects the default, which "
+            "is how a live network check went unrun while the tests stayed green"
+        ),
+    ),
+    Mutation(
+        name="log-writes-every-level",
+        path="src/agentevo/log.py",
+        old="        if not self.enabled(level):\n            return",
+        new="        if False:\n            return",
+        breaks=(
+            "the default configuration writes debug output for every run, so "
+            "switching observability on changes the thing being observed"
+        ),
+    ),
+    Mutation(
+        name="health-ignores-records-from-a-newer-build",
+        path="src/agentevo/export.py",
+        old='        "ok": root.exists() and unreadable == 0 and unsupported == 0,',
+        new='        "ok": root.exists() and unreadable == 0,',
+        breaks=(
+            "a store this build cannot fully read reports as healthy, so a "
+            "health check passes on data it is silently ignoring"
+        ),
+    ),
+    # --- the browser plugin, whose failure mode is silence ------------------
+    Mutation(
+        name="dsh-plugin-does-not-probe-the-host",
+        path="integrations/dsh-plugin/lib/index.js",
+        old="  const compat = probeHost(ctx);",
+        new="  const compat = { ok: true, missing: [] };",
+        breaks=(
+            "a host whose API moved activates without a word, and the only "
+            "symptom is a prompt section that is quietly missing"
+        ),
+    ),
+    Mutation(
+        name="dsh-plugin-registers-into-a-missing-registry",
+        path="integrations/dsh-plugin/lib/index.js",
+        old="  if (!toolsAvailable) {",
+        new="  if (false) {",
+        breaks=(
+            "on a host without a tool registry the plugin throws instead of "
+            "degrading, taking the whole session with it"
+        ),
+    ),
+    # --- the board an agent can actually reach ------------------------------
+    Mutation(
+        name="board-claim-ignores-the-existing-owner",
+        path="src/agentevo/team.py",
+        old="        if task.owner is not None and task.owner != member:\n            raise TaskAlreadyClaimed(",
+        new="        if False:\n            raise TaskAlreadyClaimed(",
+        breaks=(
+            "two agents both believe they own one task and both work on it; "
+            "the board stops being a source of truth about who is doing what"
+        ),
+    ),
+    Mutation(
+        name="board-release-marks-the-task-done",
+        path="src/agentevo/agent.py",
+        old="            if complete:\n                task = self.team.complete(",
+        new="            if True:\n                task = self.team.complete(",
+        breaks=(
+            "giving work back is recorded as finishing it, so an unfinished "
+            "task disappears from the board and nobody picks it up"
+        ),
+    ),
 )
 
 
@@ -466,6 +591,11 @@ def _prepare(workdir: Path) -> None:
     # reason that has nothing to do with the mutation -- which is exactly what
     # happened here until the baseline check below was added.
     shutil.copytree(ROOT / "harness", workdir / "harness")
+    # The browser plugin is read by `tests/test_dsh_plugin.py`, which activates
+    # the real JavaScript. It has to be in the copy for the same reason the
+    # harness does -- and for the same reason, a mutation inside it has to be
+    # possible, which means it has to live under the copied tree.
+    shutil.copytree(ROOT / "integrations", workdir / "integrations")
     shutil.copy(ROOT / "pyproject.toml", workdir / "pyproject.toml")
 
 

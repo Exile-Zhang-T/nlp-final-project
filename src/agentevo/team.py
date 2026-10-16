@@ -320,7 +320,7 @@ class Team:
         self,
         *,
         task_id: str,
-        expected_revision: int,
+        expected_revision: int | None,
         build: Callable[[Task], dict],
     ) -> Task:
         """Compare-and-set inside the lock, which is the only place it works.
@@ -332,11 +332,17 @@ class Team:
 
         ``build`` receives the freshly loaded task and returns the event to
         commit, raising whatever the operation considers a refusal.
+
+        ``expected_revision=None`` means "I hold no snapshot; decide from the
+        log". That is not a weaker check, it is the right one for a caller whose
+        intent is conditional on current state rather than on a version it once
+        read -- see :meth:`claim_available`.
         """
         with self._exclusive():
             self._follow()
             task = self.get_task(task_id)
-            self._check_revision(task, expected_revision)
+            if expected_revision is not None:
+                self._check_revision(task, expected_revision)
             event = build(task)
             self._append(event)
             self._follow()
@@ -572,32 +578,54 @@ class Team:
         self._commit_built(build)
         return self.get_task(task_id)
 
-    def claim(self, task_id: str, member: str, *, expected_revision: int) -> Task:
-        def plan(task: Task) -> dict:
-            self.get_member(member)
-            if task.status == "done":
-                raise TaskAlreadyDone(f"{task_id!r} is already done")
-            if task.status == "cancelled":
-                raise TaskAlreadyDone(
-                    f"{task_id!r} was cancelled and cannot be claimed"
-                )
-            if task.owner is not None and task.owner != member:
-                raise TaskAlreadyClaimed(
-                    f"{task_id!r} is owned by {task.owner!r}, not {member!r}"
-                )
-            if not self.dependencies_met(task_id):
-                blocked = [d for d in task.deps if self._tasks[d].status != "done"]
-                raise TaskBlocked(f"{task_id!r} is waiting on {blocked}")
-            return {
-                "kind": "task_update",
-                "task_id": task_id,
-                "status": "in_progress",
-                "owner": member,
-                "revision": task.revision + 1,
-            }
+    def _claim_plan(self, task: Task, task_id: str, member: str) -> dict:
+        self.get_member(member)
+        if task.status == "done":
+            raise TaskAlreadyDone(f"{task_id!r} is already done")
+        if task.status == "cancelled":
+            raise TaskAlreadyDone(f"{task_id!r} was cancelled and cannot be claimed")
+        if task.owner is not None and task.owner != member:
+            raise TaskAlreadyClaimed(
+                f"{task_id!r} is owned by {task.owner!r}, not {member!r}"
+            )
+        if not self.dependencies_met(task_id):
+            blocked = [d for d in task.deps if self._tasks[d].status != "done"]
+            raise TaskBlocked(f"{task_id!r} is waiting on {blocked}")
+        return {
+            "kind": "task_update",
+            "task_id": task_id,
+            "status": "in_progress",
+            "owner": member,
+            "revision": task.revision + 1,
+        }
 
+    def claim(self, task_id: str, member: str, *, expected_revision: int) -> Task:
         return self._commit_checked(
-            task_id=task_id, expected_revision=expected_revision, build=plan
+            task_id=task_id,
+            expected_revision=expected_revision,
+            build=lambda task: self._claim_plan(task, task_id, member),
+        )
+
+    def claim_available(self, task_id: str, member: str) -> Task:
+        """Claim a task if it is still available, without a stale snapshot.
+
+        The orchestrator reads the board and *then* decides, so it must pass the
+        revision it read -- anything else would let two schedulers both "win".
+        An agent calling a tool is in the opposite position: it has no snapshot,
+        and its intent is conditional on the current state ("I'll take that one
+        if nobody has"). Forcing it to read a revision and pass it back turns an
+        ordinary race into a revision conflict the model cannot interpret, and
+        the conflict is indistinguishable from the real answer "someone else
+        has it".
+
+        The checks are the same ones :meth:`claim` makes, and they run inside the
+        lock against the freshly replayed task, so this is not a weaker path --
+        it is the same path with "which version did you read" removed.
+        """
+        return self._commit_checked(
+            task_id=task_id,
+            expected_revision=None,
+            build=lambda task: self._claim_plan(task, task_id, member),
         )
 
     def complete(self, task_id: str, member: str, *, expected_revision: int) -> Task:

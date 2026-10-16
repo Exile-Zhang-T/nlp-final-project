@@ -60,7 +60,7 @@ dsh 会把五个工具暴露成 `mcp__agentevo__memory_retrieve` 等。两条路
 - 容器后端已实现，但**默认不用它**（每条命令起一个容器太慢）；默认是 macOS 的 `sandbox-exec` 路径黑名单，在 Linux 上会退回没有边界的 `subprocess`
 - **agent 仍然是顺序执行的**。任务板本身的并发保护已经测过（8 线程 / 6 进程同时抢一个任务，都恰好 1 个赢家），但**没有任何一条执行路径真的并行跑过 agent**——并行会牵出工作区、记忆、人类通道的并发问题
 - 跨工作区的产物**只汇总不合并**：`--handover` 会把各工作区的产出按任务收集起来并生成清单，但两个 agent 改了同一份文档的两个副本时，它不会自动合并——谁覆盖谁是个语义问题，文件操作回答不了
-- 变异测试是**手写的 37 个变异**（`python harness/mutate.py`，现为 37/37 killed），覆盖的是我想得到的行为，不等于测试没有盲区。**而且它自己曾经长期失效**：脚本只复制 `src/` 和 `tests/`，套件却还依赖 `harness/` 和 `ui/`，副本在收集阶段就报错，于是每个变异都被记成 killed。现在脚本先跑一遍未变异的基线，不绿就拒绝执行——从 `test_calibrate.py` 加入的那轮起、到修好之前，所有"全部 killed"都不可信
+- 变异测试是**手写的 49 个变异**（`python harness/mutate.py`，现为 49/49 killed），覆盖的是我想得到的行为，不等于测试没有盲区。**而且它自己曾经长期失效**：脚本只复制 `src/` 和 `tests/`，套件却还依赖 `harness/` 和 `ui/`，副本在收集阶段就报错，于是每个变异都被记成 killed。现在脚本先跑一遍未变异的基线，不绿就拒绝执行——从 `test_calibrate.py` 加入的那轮起、到修好之前，所有"全部 killed"都不可信
 - 独立 agent 审查只**部分**完成（3 个审查 agent 里只有 1 个收到任务简报）。它查出的 6 条已逐条处置；第二轮人工复查又发现 4 条（真实搜索后端其实是坏的、跨进程新建 id 会撞、审批在配额用完后会放行、一个死参数），也一并修了——见 [独立审查报告](docs/独立审查报告.md)
 
 ## 快速开始
@@ -76,7 +76,7 @@ python demo/run_demo.py
 
 # 2b. 想要界面的话，装 dsh 插件，用 dsh 自己的前端（见 integrations/dsh-plugin/README.md）
 
-# 3. 跑测试套件（455 个用例）
+# 3. 跑测试套件（561 个用例）
 python -m pytest tests/ -p no:cacheprovider
 
 # 4. 跑完整开发集评测并生成报告
@@ -103,6 +103,14 @@ python harness/run_eval.py --limit 12 --handover /tmp/handover --out docs/report
 
 # 6f. 量一下群聊开销怎么随团队规模变化（纯离线，秒级）
 python harness/scaling.py --out docs/scaling.md
+
+# 6g. 体检与运维（第 7 步之前先确认存储是好的）
+python -m agentevo.health --root ~/.agentevo          # 0 健康 / 2 数据坏 / 3 配置错
+python -m agentevo.health --root ~/.agentevo --prometheus   # 给监控抓的格式
+python -m agentevo.doctor --root ~/.agentevo --migrate      # 把旧格式日志升到 v2
+
+# 6h. 验证浏览器插件真的能装载（含残缺宿主的两条降级路径）
+node integrations/dsh-plugin/test/activate.mjs        # 18/18
 
 # 7. 用真实 DeepSeek 模型跑一遍（需要 API key，约 15 分钟）
 export DEEPSEEK_API_KEY=...     # 从不写入仓库
@@ -146,7 +154,7 @@ python harness/run_eval.py --backend deepseek --sandbox docker --ablation \
 src/agentevo/       核心库
   workspace.py        每 agent 独立工作区 + 路径守卫
   sandbox.py          执行沙箱（子进程 / seatbelt / Docker 容器）
-  tools.py            工具注册表 + 11 个工具
+  tools.py            工具注册表 + 12 个工具
   team.py             名册 / 持久邮箱 / 任务板
   room.py             群聊拓扑（共享转录）
   memory.py           三层记忆 + 检索 + 淘汰规则
@@ -159,12 +167,20 @@ src/agentevo/       核心库
   scenario.py         把以上模块装配成可运行系统
   metrics.py          指标记录与聚合
   report.py           Markdown 报告生成
+  schema.py           日志格式版本与迁移
+  config.py           环境变量集中读取与校验
+  log.py              结构化日志（默认不写）
+  trace.py            可嵌套的耗时 span
+  export.py           Prometheus 文本 + health 文档
+  health.py           给 supervisor 调的体检入口
   mock.py             确定性的模型替身
   llm.py              LLM 接口（Scripted / Rule / DeepSeek）
   tasks.py            任务集、判定标准、外部任务集读取
 harness/            评测入口 + 能力诊断 + 变异测试 + 校准 + scaling
 demo/               端到端演示
-tests/              测试套件（455 个用例）
+deploy/             launchd / systemd 单元与运维说明
+integrations/       dsh 插件（含 Node 侧的激活测试）
+tests/              测试套件（561 个用例）
 tasks/dev-set/      开发任务集（40 个核心任务 / 12 个族，另有 9 个"难度仪器"）
 docs/               技术报告、方案书、架构文档、审查说明书、评测报告
 ```

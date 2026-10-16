@@ -39,9 +39,14 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from agentevo.journal import read_records  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -66,14 +71,17 @@ class TaskStat:
 
 
 def _load(paths: list[Path]) -> list[dict]:
+    """Read run logs through the shared, version-aware reader.
+
+    It used to parse the lines itself, which meant the calibration report had
+    no idea that a log might be from a newer build: it would have read such a
+    record happily and mixed it into the same table as the current format.
+    """
     records: list[dict] = []
     for path in paths:
-        for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if line:
-                record = json.loads(line)
-                record["_source"] = path.name
-                records.append(record)
+        for record in read_records(path):
+            record["_source"] = path.name
+            records.append(record)
     return records
 
 

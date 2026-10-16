@@ -1,0 +1,340 @@
+"""An agent can reach the shared task board.
+
+This file exists because of a defect class this project has now recorded three
+times: **a capability that exists in the core and has no path an agent can
+walk**. The durable mailbox was built and tested and no agent could use it; the
+private-message target was a label on a broadcast; and the task board's
+``claim``/``complete``/``release`` were reachable only by the Lead, so a
+teammate could be *given* work but could not look at the queue, take something
+from it, or hand work on. Requirement 2.1 asks for autonomous delegation, and
+half of that was missing.
+
+The reason tests did not catch any of the three is the same each time: they
+drove the library directly. So the assertions here are about the path a *model*
+takes -- the tool, its context, and the result string it would read.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from agentevo.agent import Agent
+from agentevo.errors import TaskAlreadyClaimed, TaskBlocked
+from agentevo.llm import ScriptedLLM
+from agentevo.room import Room
+from agentevo.sandbox import SubprocessSandbox
+from agentevo.team import Team
+from agentevo.tools import (
+    AskUserTool,
+    PostMessageTool,
+    TaskBoardTool,
+    default_tools,
+    tool_inventory,
+)
+from agentevo.workspace import Workspace
+
+
+def _tool(name: str, **args) -> str:
+    return json.dumps({"thought": "t", "tool": name, "args": args})
+
+
+def _final(text: str = "done") -> str:
+    return json.dumps({"thought": "t", "final": text})
+
+
+def _board_and_agent(tmp_path: Path, replies: list[str], *, name: str = "tester"):
+    team = Team(tmp_path / "team.jsonl")
+    for member in ("lead", "tester", "other"):
+        team.add_member(member)
+    room = Room("r", log_path=tmp_path / "room.jsonl")
+    for member in ("lead", "tester", "other"):
+        room.join(member)
+    workspace = Workspace(name, tmp_path / "ws")
+    agent = Agent(
+        name,
+        ScriptedLLM(replies),
+        workspace,
+        sandbox=SubprocessSandbox(),
+        team=team,
+        room=room,
+        tools=default_tools(with_web=False),
+    )
+
+    def verify(ws: Workspace) -> tuple[bool, float, str]:
+        return True, 1.0, "ok"
+
+    return team, agent, verify
+
+
+def _run(agent: Agent, task_id: str, verify) -> tuple[str, object]:
+    result = agent.run(
+        task_id=task_id,
+        task_family="general",
+        description="d",
+        verify=verify,
+    )
+    return result.outcome, result
+
+
+# ---------------------------------------------------------------------------
+# the tool is advertised, and reachable
+# ---------------------------------------------------------------------------
+def test_the_board_tool_is_in_the_default_set() -> None:
+    names = {row["name"] for row in tool_inventory()}
+    assert "task_board" in names
+
+
+def test_every_registered_tool_is_reachable_or_refused_by_its_own_policy(
+    tmp_path: Path,
+) -> None:
+    """The reachability check that was missing for three separate capabilities.
+
+    Every tool that needs something from its surroundings must find it in the
+    context a real agent builds -- **or** the registry must refuse the call
+    because a declared policy says so, in which case the refusal is itself the
+    honest answer. What must never happen is the third case: the tool is
+    advertised, the call is allowed, and the handler dies on a missing channel.
+
+    Without this, "implemented" and "reachable" drift apart silently -- and the
+    drift is invisible to a unit test, because unit tests build the context by
+    hand and therefore never notice that the *agent* does not.
+    """
+    _, agent, _ = _board_and_agent(tmp_path, [])
+    ctx = agent._tool_context("task-1", 0)
+    tools = {tool.name: tool for tool in default_tools(with_web=True).tools()}
+
+    # tool -> (context field it reads, the policy attribute that gates the call)
+    needs = {
+        "ask_user": [("ask_human", "needs_human")],
+        "post_message": [("broadcast", None), ("direct_message", None)],
+        "task_board": [
+            ("board_list", None),
+            ("board_claim", None),
+            ("board_settle", None),
+            ("board_add", None),
+        ],
+        "git": [("repo_root", "requires_repo")],
+        "web_search": [("search", "needs_network")],
+    }
+    for name, fields in needs.items():
+        assert name in tools, f"{name} is registered but missing from the inventory"
+        policy = tools[name].policy
+        for field, gate in fields:
+            present = getattr(ctx, field, None) is not None
+            refused = gate is not None and getattr(policy, gate)
+            assert present or refused, (
+                f"{name} reads ctx.{field}, the agent does not supply it, and no "
+                f"policy refuses the call -- this capability is unreachable"
+            )
+
+
+def test_the_model_can_list_the_board(tmp_path: Path) -> None:
+    """End to end through the loop: a scripted model reads the real board."""
+    team, agent, verify = _board_and_agent(
+        tmp_path, [_tool("task_board", action="list"), _final()]
+    )
+    team.add_task("clean the data", details="csv in, csv out")
+    outcome, result = _run(agent, "task-1", verify)
+    assert outcome == "success"
+    listing = result.invocations[0].output
+    assert "clean the data" in listing
+    assert "unclaimed and ready" in listing
+
+
+def test_the_model_can_claim_a_task(tmp_path: Path) -> None:
+    team, agent, verify = _board_and_agent(
+        tmp_path,
+        [_tool("task_board", action="claim", task_id="task-1"), _final()],
+    )
+    task = team.add_task("write the summary")
+    outcome, _ = _run(agent, "task-1", verify)
+    assert outcome == "success"
+    assert team.get_task(task.task_id).owner == "tester"
+    assert team.get_task(task.task_id).status == "in_progress"
+
+
+def test_claiming_something_someone_else_owns_is_an_answer_not_a_crash(
+    tmp_path: Path,
+) -> None:
+    """The model has to be able to read "someone beat me to it" and move on."""
+    team, agent, verify = _board_and_agent(
+        tmp_path,
+        [_tool("task_board", action="claim", task_id="task-1"), _final()],
+    )
+    task = team.add_task("already taken")
+    team.claim(task.task_id, "other", expected_revision=0)
+
+    outcome, result = _run(agent, "task-1", verify)
+    assert outcome == "success", "a refused claim must not fail the sub-task"
+    call = result.invocations[0]
+    assert call.ok is False
+    assert "could not claim" in (call.error or "")
+
+
+def test_claiming_a_blocked_task_is_refused_with_the_reason(tmp_path: Path) -> None:
+    team, agent, verify = _board_and_agent(
+        tmp_path,
+        [_tool("task_board", action="claim", task_id="task-2"), _final()],
+    )
+    first = team.add_task("first")
+    team.add_task("second", deps=(first.task_id,))
+    outcome, result = _run(agent, "task-2", verify)
+    assert outcome == "success"
+    call = result.invocations[0]
+    assert call.ok is False
+    assert "waiting on" in (call.error or "")
+
+
+def test_the_model_can_hand_work_on(tmp_path: Path) -> None:
+    """Autonomous delegation, the half of 2.1 that had no path at all."""
+    team, agent, verify = _board_and_agent(
+        tmp_path,
+        [
+            _tool(
+                "task_board",
+                action="add",
+                title="write the release note",
+                details="one paragraph",
+            ),
+            _final(),
+        ],
+    )
+    outcome, _ = _run(agent, "task-1", verify)
+    assert outcome == "success"
+    titles = [task.title for task in team.list_tasks()]
+    assert "write the release note" in titles
+    added = next(task for task in team.list_tasks() if task.title == "write the release note")
+    # Open, not assigned: a hand-off goes on the queue, which is what makes it
+    # delegation rather than a private note to itself.
+    assert added.status == "open"
+    assert added.owner is None
+
+
+def test_the_model_can_complete_and_release(tmp_path: Path) -> None:
+    team, agent, verify = _board_and_agent(
+        tmp_path,
+        [
+            _tool("task_board", action="claim", task_id="task-1"),
+            _tool("task_board", action="release", task_id="task-1"),
+            _final(),
+        ],
+    )
+    task = team.add_task("try this")
+    outcome, _ = _run(agent, "task-1", verify)
+    assert outcome == "success"
+    after = team.get_task(task.task_id)
+    # Released, not silently dropped: the task is available again and the log
+    # says who let go of it and at which revision.
+    assert after.status == "open"
+    assert after.owner is None
+
+    team2, agent2, verify2 = _board_and_agent(
+        tmp_path / "second",
+        [
+            _tool("task_board", action="claim", task_id="task-1"),
+            _tool("task_board", action="complete", task_id="task-1"),
+            _final(),
+        ],
+    )
+    done = team2.add_task("finish this")
+    _run(agent2, "task-1", verify2)
+    assert team2.get_task(done.task_id).status == "done"
+
+
+def test_an_unknown_action_is_refused_by_name(tmp_path: Path) -> None:
+    _, agent, _ = _board_and_agent(tmp_path, [])
+    ctx = agent._tool_context("task-1", 0)
+    result = TaskBoardTool().run({"action": "cancel"}, ctx)
+    assert not result.ok
+    assert "unknown action" in (result.error or "")
+    assert "list" in (result.error or "")
+
+
+def test_a_missing_argument_is_refused_rather_than_guessed(tmp_path: Path) -> None:
+    _, agent, _ = _board_and_agent(tmp_path, [])
+    ctx = agent._tool_context("task-1", 0)
+    for args in ({"action": "claim"}, {"action": "add", "title": "  "}):
+        result = TaskBoardTool().run(args, ctx)
+        assert not result.ok, args
+
+
+def test_the_tool_refuses_cleanly_when_there_is_no_board(tmp_path: Path) -> None:
+    agent = Agent(
+        "tester",
+        ScriptedLLM([]),
+        Workspace("tester", tmp_path / "ws"),
+        sandbox=SubprocessSandbox(),
+        tools=default_tools(with_web=False),
+    )
+    ctx = agent._tool_context("task-1", 0)
+    assert ctx.board_list is None
+    result = TaskBoardTool().run({"action": "list"}, ctx)
+    assert not result.ok
+    assert "no task board" in (result.error or "")
+
+
+# ---------------------------------------------------------------------------
+# the board's own semantics did not get weaker to make this work
+# ---------------------------------------------------------------------------
+def test_claim_still_requires_the_revision_it_was_given(tmp_path: Path) -> None:
+    """``claim_available`` must not have replaced the compare-and-set path.
+
+    Callers that hold a snapshot -- the orchestrator does -- depend on a stale
+    revision being refused. Removing that check to make the tool simpler would
+    have traded a real guarantee for convenience.
+    """
+    team = Team(tmp_path / "team.jsonl")
+    for member in ("a", "b"):
+        team.add_member(member)
+    task = team.add_task("t")
+    team.claim(task.task_id, "a", expected_revision=0)
+    with pytest.raises(Exception) as exc:
+        team.claim(task.task_id, "b", expected_revision=0)
+    assert "revision" in str(exc.value).lower()
+
+
+def test_two_claimers_without_a_snapshot_still_produce_one_winner(
+    tmp_path: Path,
+) -> None:
+    """``claim_available`` is safe under contention, not just convenient."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    team = Team(tmp_path / "team.jsonl")
+    for member in ("a", "b", "c", "d"):
+        team.add_member(member)
+    task = team.add_task("contested")
+
+    winners: list[str] = []
+
+    def try_claim(member: str) -> None:
+        try:
+            team.claim_available(task.task_id, member)
+        except (TaskAlreadyClaimed, TaskBlocked):
+            return
+        winners.append(member)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(try_claim, ("a", "b", "c", "d")))
+
+    assert len(winners) == 1, winners
+    assert team.get_task(task.task_id).owner == winners[0]
+
+
+def test_the_new_tool_did_not_take_over_the_others(tmp_path: Path) -> None:
+    """The channel tools still work; adding a tool must not change their wiring."""
+    _, agent, _ = _board_and_agent(tmp_path, [])
+    ctx = agent._tool_context("task-1", 0)
+    registry = default_tools(with_web=False)
+
+    posted = registry.run("post_message", {"content": "hello", "target": "team"}, ctx)
+    assert posted.ok
+    # No human is attached here, so ask_user must be refused *by the registry*
+    # rather than reaching the handler's assertion.
+    asked = registry.run("ask_user", {"question": "?"}, ctx)
+    assert not asked.ok
+    assert "human channel" in (asked.error or "")
+    assert AskUserTool().name == "ask_user"
+    assert PostMessageTool().name == "post_message"

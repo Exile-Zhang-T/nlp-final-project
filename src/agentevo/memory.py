@@ -123,7 +123,22 @@ class Episode:
 
     @classmethod
     def from_dict(cls, data: dict) -> "Episode":
-        return cls(**data)
+        """Rebuild an episode, ignoring fields this build does not know.
+
+        Neither of the two obvious alternatives is acceptable here.
+        ``cls(**data)`` raises ``TypeError`` on one unrecognised key, and that
+        exception is raised from inside the log reader's callback -- past the
+        point where a bad line is quarantined -- so a *newer build's extra
+        field* takes the entire store down on an older one. Measured, not
+        supposed:
+
+            Episode.__init__() got an unexpected keyword argument
+            'a_field_from_a_newer_build'
+
+        Dropping the whole record is the other wrong answer: the fields this
+        build does understand are still true.
+        """
+        return cls(**_known_fields(cls, data))
 
 
 @dataclass
@@ -346,7 +361,7 @@ class AgentMemory:
         self._episode_seq = max(self._episode_seq, _suffix(fresh.episode_id))
 
     def _apply_lesson(self, data: dict) -> None:
-        fresh = Lesson(**data)
+        fresh = Lesson(**_known_fields(Lesson, data))
         lesson = _reuse(self._lessons, fresh.lesson_id, fresh)
         self._lessons[lesson.lesson_id] = lesson
         self._lesson_seq = max(self._lesson_seq, _suffix(lesson.lesson_id))
@@ -747,7 +762,17 @@ class AgentMemory:
             "lessons_deprecated": len(self._lessons) - len(active),
             "skills_total": len(self._skills),
             "families": self.families(),
+            # Both are zero on a healthy store, and both are reported rather
+            # than hidden: "this store lost lines" and "this store was written
+            # by a newer build" are different problems with different fixes.
+            "corrupt_lines": self.corrupt_lines,
+            "unsupported_lines": self.unsupported_lines,
         }
+
+    @property
+    def unsupported_lines(self) -> int:
+        """Records skipped because they declare a format from the future."""
+        return sum(tail.unsupported for tail in self._tails.values())
 
 
 # ---------------------------------------------------------------------------
@@ -946,6 +971,18 @@ def _suffix(identifier: str) -> int:
         return int(identifier.rsplit("-", 1)[-1])
     except (ValueError, IndexError):  # pragma: no cover - defensive
         return 0
+
+
+def _known_fields(cls, payload: dict) -> dict:
+    """Keep the fields ``cls`` declares, and only those.
+
+    Additive schema changes are the safe kind and must not need a version
+    bump, so a reader has to tolerate keys it has never heard of. This is the
+    single place that decides what "known" means, so a new dataclass field
+    cannot be silently dropped from one reconstruction path and not another.
+    """
+    names = cls.__dataclass_fields__
+    return {key: value for key, value in payload.items() if key in names}
 
 
 def _reuse(existing: dict, key: str, fresh):

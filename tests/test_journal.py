@@ -87,11 +87,12 @@ def test_a_torn_tail_is_moved_aside_before_the_next_append(tmp_path: Path) -> No
 
     append_line(path, {"n": 3})
 
-    good, bad = scan(path)
+    good, bad, unsupported = scan(path)
     # The log itself is clean again: the fragment was moved aside *before* the
     # append, which is the whole point. Nothing is lost -- it is in the sidecar.
     assert [row["n"] for row in good] == [1, 3]
     assert bad == []
+    assert unsupported == []
     quarantined = corrupt_path(path).read_text(encoding="utf-8").strip().splitlines()
     assert len(quarantined) == 1
     assert json.loads(quarantined[0])["raw"] == '{"n": 2'

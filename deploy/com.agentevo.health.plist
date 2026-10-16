@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  A periodic health check for the agentevo store.
+
+  Replace __USER__ and __CHECKOUT__ before loading. Test it by hand first --
+  a unit file that has never been run is a guess:
+
+    launchctl load ~/Library/LaunchAgents/com.agentevo.health.plist
+    launchctl start com.agentevo.health
+    tail -20 ~/Library/Logs/agentevo-health.log
+
+  Exit code 2 means the store is damaged; 3 means the configuration cannot be
+  read. Either way it lands in the log and in `launchctl list` as a non-zero
+  status, which is the point: a check nobody reads is not a check.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.agentevo.health</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/env</string>
+    <string>python3</string>
+    <string>-m</string>
+    <string>agentevo.health</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>__CHECKOUT__</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PYTHONPATH</key>
+    <string>__CHECKOUT__/src</string>
+    <key>AGENTEVO_ROOT</key>
+    <string>/Users/__USER__/.agentevo</string>
+    <key>AGENTEVO_LOG_LEVEL</key>
+    <string>warning</string>
+  </dict>
+
+  <key>StartInterval</key>
+  <integer>900</integer>
+  <key>RunAtLoad</key>
+  <true/>
+
+  <!-- Bounded, so a stuck check cannot accumulate processes. -->
+  <key>ExitTimeOut</key>
+  <integer>60</integer>
+
+  <key>StandardOutPath</key>
+  <string>/Users/__USER__/Library/Logs/agentevo-health.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/__USER__/Library/Logs/agentevo-health.log</string>
+
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>LowPriorityIO</key>
+  <true/>
+</dict>
+</plist>

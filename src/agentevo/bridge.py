@@ -19,10 +19,11 @@ makes the memory outlive a dsh session -- the whole point of putting it here.
 from __future__ import annotations
 
 import json
-import os
 import sys
 from pathlib import Path
 
+from .config import Settings
+from . import log
 from .memory import AgentMemory, Episode, MemoryFederation
 
 DEFAULT_ROOT = Path.home() / ".agentevo"
@@ -35,8 +36,14 @@ readable on disk (``memory/lead/episodes.jsonl``)."""
 
 
 def memory_root() -> Path:
-    override = os.environ.get("AGENTEVO_ROOT", "").strip()
-    return Path(override).expanduser() if override else DEFAULT_ROOT
+    """Where the stores live, resolved through the one settings module.
+
+    Kept as a function rather than a module constant because the plugin runs
+    one process per call: whatever the environment says at that moment is the
+    answer, and a value captured at import time would be the wrong one the
+    second time it is used.
+    """
+    return Settings.from_env().root
 
 
 def federation_for(root: Path, agent: str) -> MemoryFederation:
@@ -231,6 +238,12 @@ def handle(payload: dict) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     raw = sys.stdin.read() if not (argv or sys.argv[1:]) else " ".join((argv or sys.argv[1:]))
+    # Best effort, and never fatal: the plugin starts one of these per tool
+    # call, and a bad log setting must not turn "recall" into "no memory".
+    try:
+        log.configure_from_settings(Settings.from_env())
+    except Exception:
+        pass
     try:
         payload = json.loads(raw or "{}")
     except json.JSONDecodeError as exc:

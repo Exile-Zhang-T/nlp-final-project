@@ -9,9 +9,13 @@ Public surface, grouped by concern:
 * execution  : :class:`~agentevo.agent.Agent`, :class:`~agentevo.orchestrator.Orchestrator`
 * models     : :class:`~agentevo.llm.ScriptedLLM`, :class:`~agentevo.llm.RuleLLM`, :class:`~agentevo.llm.DeepSeekLLM`
 * accounting : :class:`~agentevo.metrics.Metrics`
+* operations : :class:`~agentevo.config.Settings`, :class:`~agentevo.log.Logger`,
+  :class:`~agentevo.trace.Tracer`, :func:`~agentevo.export.health`,
+  :func:`~agentevo.export.prometheus`
 """
 
 from .agent import Agent, AgentResult, ToolInvocation
+from .config import ConfigError, Settings
 from .evolution import DistillOutcome, Evolver
 from .hitl import (
     Answer,
@@ -55,6 +59,7 @@ from .tools import (
     RunPythonTool,
     SearchBackend,
     SearchHit,
+    TaskBoardTool,
     Tool,
     ToolContext,
     ToolPolicy,
@@ -64,6 +69,7 @@ from .tools import (
     default_tools,
     tool_inventory,
 )
+from .trace import Span, Tracer
 from .workspace import Workspace, WorkspaceRegistry
 
 __all__ = [
@@ -75,6 +81,7 @@ __all__ = [
     "Answer",
     "ApprovalPolicy",
     "AskUserTool",
+    "ConfigError",
     "ConsoleChannel",
     "DeepSeekLLM",
     "Delivery",
@@ -111,10 +118,13 @@ __all__ = [
     "ScriptedChannel",
     "SearchBackend",
     "SearchHit",
+    "Settings",
     "Skill",
+    "Span",
     "SubprocessSandbox",
     "TASKS",
     "Task",
+    "TaskBoardTool",
     "TaskSpec",
     "Team",
     "ToolInvocation",
@@ -123,6 +133,7 @@ __all__ = [
     "ToolPolicy",
     "ToolRegistry",
     "ToolResult",
+    "Tracer",
     "UnavailableChannel",
     "WebSearchTool",
     "Workspace",

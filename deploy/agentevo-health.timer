@@ -1,0 +1,17 @@
+# Schedule for agentevo-health.service. A timer rather than a cron entry so
+# the schedule and the failure appear in one place: `systemctl list-timers`
+# shows when it last ran, and `journalctl -u agentevo-health` shows what it
+# said.
+[Unit]
+Description=run the agentevo health check every 15 minutes
+Documentation=file:__CHECKOUT__/deploy/README.md
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+# Spread the wake-up so a fleet of machines does not check at the same second.
+RandomizedDelaySec=60
+Unit=agentevo-health.service
+
+[Install]
+WantedBy=timers.target

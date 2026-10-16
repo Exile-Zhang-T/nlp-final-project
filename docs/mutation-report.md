@@ -4,8 +4,8 @@ Each row is a deliberate defect injected into a private copy of the
 source tree. A row that is *killed* is a behaviour the suite defends;
 a row that *survives* is a behaviour nothing checks.
 
-- Mutations: 37
-- Killed: 37
+- Mutations: 47
+- Killed: 47
 - Survived: 0
 - Unusable anchors: 0
 
@@ -50,6 +50,16 @@ Mutation score: **100.0%**.
 | `journal-does-not-heal-a-torn-tail` | `src/agentevo/journal.py` | ✅ killed | the next record is concatenated onto a half-written line and both become unreadable -- measured: the store accepted an episode and still reported the old count |
 | `journal-refuses-to-load-a-bad-line` | `src/agentevo/journal.py` | ✅ killed | one unreadable line makes the whole store unloadable, which is the failure this module exists to prevent |
 | `journal-ignores-file-replacement` | `src/agentevo/journal.py` | ✅ killed | a log replaced by a repair is patched instead of rebuilt, so the projection keeps records that are no longer on disk |
+| `schema-keeps-a-derived-field` | `src/agentevo/schema.py` | ✅ killed | a stored copy of `weight` or `status` survives into the read model and quietly disagrees with the counters it was derived from |
+| `schema-accepts-a-record-from-the-future` | `src/agentevo/schema.py` | ✅ killed | a store written by a newer build is read as though it were this one, which is the misreading the version exists to prevent |
+| `journal-does-not-stamp-the-version` | `src/agentevo/journal.py` | ✅ killed | new records carry no version marker, so the next format change has no way to tell them apart from the ones before it |
+| `parallel-ignores-dependencies` | `src/agentevo/orchestrator.py` | ✅ killed | a sub-task starts before the work it depends on has finished, so the plan is decoration and the task runs on missing input |
+| `parallel-gives-every-task-its-own-agent-lock` | `src/agentevo/orchestrator.py` | ✅ killed | one agent can be handed two sub-tasks at once, writing both into its single workspace and interleaving two histories |
+| `config-treats-an-unreadable-flag-as-false` | `src/agentevo/config.py` | ✅ killed | a misspelled yes/no setting silently selects the default, which is how a live network check went unrun while the tests stayed green |
+| `log-writes-every-level` | `src/agentevo/log.py` | ✅ killed | the default configuration writes debug output for every run, so switching observability on changes the thing being observed |
+| `health-ignores-records-from-a-newer-build` | `src/agentevo/export.py` | ✅ killed | a store this build cannot fully read reports as healthy, so a health check passes on data it is silently ignoring |
+| `dsh-plugin-does-not-probe-the-host` | `integrations/dsh-plugin/lib/index.js` | ✅ killed | a host whose API moved activates without a word, and the only symptom is a prompt section that is quietly missing |
+| `dsh-plugin-registers-into-a-missing-registry` | `integrations/dsh-plugin/lib/index.js` | ✅ killed | on a host without a tool registry the plugin throws instead of degrading, taking the whole session with it |
 
 ## Survivors
 

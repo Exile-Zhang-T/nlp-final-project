@@ -27,7 +27,7 @@ constraint 2.4.
 |---|---|---|
 | 2.1 Direct messaging | `team.py` durable mailbox, reachable from the loop via `post_message(target=<member>)`, drained at the start of each sub-task | ✅ (wired in this round; it was library-only before, and `target` was merely a label) |
 | 2.1 **Multi-agent + human group chat** | `room.py` — one ordered transcript every participant reads | ✅ |
-| 2.1 Autonomous delegation | `orchestrator.py` — the Lead plans, matches capability tags, prefers the teammate with the better record on that family, and broadcasts the assignment | ✅ **Lead-driven.** The task board is reachable only from the orchestrator: no tool exposes `claim`/`release`, so a teammate cannot pick up or hand off work itself. Agents can still talk to each other (room + mailbox); they cannot move tasks between themselves |
+| 2.1 Autonomous delegation | `orchestrator.py` — the Lead plans, matches capability tags, prefers the teammate with the better record on that family, and broadcasts the assignment. **Teammates can delegate too**: the `task_board` tool exposes `list` / `claim` / `complete` / `release` / `add`, so an agent can see the queue, take work from it, give it back, and put new work on it | ✅ Both halves. Until this round only the Lead could reach the board — the same defect class as the mailbox, recorded three times now. A test asserts every registered tool is either reachable from an agent's context or refused by its own declared policy, which is the guard against a fourth recurrence. Remaining limit: a hand-off goes on the queue (`owner=None`), so directed assignment still means `post_message` plus a claim |
 | 2.1 Human-in-the-loop | `hitl.py` (channels + approval policy) + the `ask_user` tool; the `ambiguous_brief` task family cannot be passed without asking | ✅ the gate fails **closed**: if it cannot ask (no channel, or the sub-task's question budget is spent) an action that needs approval is refused rather than run |
 | 2.2 Per-agent memory | `memory.py` — three layers, per-agent directory | ✅ |
 | 2.2 Learning from success/failure | `evolution.py` + the feedback loop in `agent.py` | ✅ (mechanism proven; see the mock caveat below) |
@@ -230,6 +230,26 @@ the headline metrics, the evolution curve (grouped by attempt index and split
 per run label), a per-family breakdown, the ablation comparison, failure modes
 bucketed by cause, and the memory-evolution table.
 
+### 3.8 Operations — `config.py`, `log.py`, `trace.py`, `export.py`, `health.py`
+
+Everything above is about doing the work; this layer is about noticing when it
+stops working. It exists because the only way to find out what a run had done
+was to read the stores afterwards -- and a store is a record meant for replay,
+not a log meant for watching.
+
+| Module | Question it answers | Deliberate limit |
+|---|---|---|
+| `config.py` | what configuration is this process running with? | an unreadable yes/no value raises instead of falling back to the default — a silent default is how a live network check went unrun for several rounds |
+| `log.py` | what happened, in a shape a machine can read? | one JSON object per line, level defaults to `warning`, so an unconfigured process writes almost nothing |
+| `trace.py` | where did the time go? | spans nest and their stack is per thread; a shared stack would make one agent the parent of another's work |
+| `export.py` | what are the numbers right now? | Prometheus text plus one `health` document, dependency-free |
+| `health.py` | is this store usable? | exit `0` healthy, `2` damaged, `3` unreadable configuration — different problems, different owners |
+
+`deploy/` carries the launchd and systemd units and says what is deliberately
+absent: no container image, no metrics HTTP server, no log rotation, and no
+alerting thresholds. This repository does not know what a healthy completion
+rate is for a given task set, and guessing would produce alerts nobody trusts.
+
 ## 4. Data flow
 
 ```
@@ -268,9 +288,13 @@ metrics → report.md
 
 ## 6. Testing
 
-438 automated tests, run with `python -m pytest tests/ -p no:cacheprovider`.
+561 automated tests, run with `python -m pytest tests/ -p no:cacheprovider`.
 
 Five layers, matching the plan:
+
+(A sixth was added later: **mutation testing** — `harness/mutate.py` injects 49
+deliberate defects into a throwaway copy and requires the suite to go red for
+each. It answers "do these tests catch anything", which coverage cannot.)
 
 1. **Unit** — the weight formula, TF-IDF retrieval, DAG validation, CAS
    conflicts, path refusal, reply parsing, every tool body, every sandbox
@@ -322,12 +346,12 @@ are exactly the class the suite is meant to catch:
 | A capability can pass its tests without being reachable | The durable mailbox was implemented and fully tested for two rounds while no agent could send or read a private message, and `post_message`'s target was only a label | Each claimed capability needs an end-to-end path starting from a model tool call; library-only is "not wired", not "done" |
 | Real-model baseline is now 100% at an adequate budget | Ceiling effect: completion rate cannot measure anything on this dev set | Re-calibrate task difficulty against the real model, targeting a 50–70% baseline |
 | Mock model is deterministic by construction | The measured improvement demonstrates the *mechanism*, not that a real model learns | Done, across six rounds — and the honest answer is that only the `team_convention` family, under three simultaneous controls, gives an attributable result |
-| Agents run sequentially in the harness | The task board's CAS was only ever exercised by a synthetic six-process test. A second review found the *create* path had the same class of bug the CAS fixed: `send`/`add_task` allocated `msg-NNNN`/`task-N` outside the lock, so six concurrent writers collided and five payloads were lost. Fixed -- ids are now allocated inside the lock, and the cross-process test covers creates as well as claims | Add a thread/process pool and run the harness under it |
+| ~~Agents could only run sequentially~~ | The task board's CAS was only ever exercised by a synthetic six-process test. A second review found the *create* path had the same class of bug the CAS fixed: `send`/`add_task` allocated `msg-NNNN`/`task-N` outside the lock, so six concurrent writers collided and five payloads were lost. Fixed — ids are now allocated inside the lock, and the cross-process test covers creates as well as claims | **Done** — `Orchestrator.run_specs(parallel=N)` schedules the DAG across a thread pool, one sub-task per agent at a time, and the three single-threaded-only write paths it depended on (`Room`'s sequence allocation, `Metrics`' deferred reset, `append_line`'s byte-level atomicity) were fixed and tested. **Measured cost of it being an experimental variable, not a speed knob:** with `distill_every=1` a four-wide run differed from the sequential one on 1 of 40 tasks and did not reproduce itself, because distillation lands mid-run and later tasks read it. So the default is 0, the harness never passes it, and a test asserts the default stays 0 |
 | No cross-workspace merge | Several agents cannot co-edit one document | Add an aggregation step that collects artefacts by task id |
 | Routing does not learn | Memory improves *how*, not *who* | Let `lessons` inform owner selection |
 | ~~The prune threshold never fires on rare families~~ | A family attempted fewer than five times could never retire bad advice | **Done** — the floor adapts to the family's sample size (`evidence_floor`, 3–5). It is guarded by the `adaptive-retirement-floor` mutation, and §3.4 above documents the rule |
 | Dev-set criteria are structural, not semantic | A well-formatted but wrong answer passes | Add an optional semantic check layer |
-| Mutation testing is hand-written (33 mutations, all killed) | It covers behaviours I thought to attack, not the ones I did not | Attach an automatic generator (mutmut / cosmic-ray) and triage the equivalent mutants |
+| Mutation testing is hand-written (49 mutations, all killed) | It covers behaviours I thought to attack, not the ones I did not | Attach an automatic generator (mutmut / cosmic-ray) and triage the equivalent mutants |
 | ~~Mutation results were trustworthy~~ | The harness copied only `src/` and `tests/`, while the suite also loads `harness/calibrate.py` by path (and, at the time, imported `ui/`). The copy failed at collection, so **every** mutation was reported as killed for an unrelated reason, and nothing checked the starting point | **Fixed** — every tree the suite loads is copied and `check_baseline()` refuses to run against a suite that is already red. The first honest run found one survivor, which exposed both a weak test and an unfaithful mutation (see 技术报告 §16) |
-| Independent review did not happen | Self-review has systematic blind spots | Re-run the reviewer agents when task delivery works; see `docs/审查说明书.md` §9 |
-| No dsh plugin integration yet | The system is standalone | Wrap `Evolver` / `AgentMemory` behind dsh tools |
+| Independent review did not happen | Self-review has systematic blind spots. Sub-agents execute but receive no task text — reproduced twice, most recently with a one-line probe that asked for a fixed reply, which came back "I don't have a task yet" | Re-run the reviewer agents when task delivery works; see `docs/审查说明书.md` §9 and 技术报告 §20b. **No claim in this repository rests on an independent review** |
+| ~~No dsh plugin integration yet~~ | The system was standalone | **Done** — two paths: an MCP server (tools only) and a Cordis plugin (tools plus automatic prompt injection). A release-candidate host is a real risk, so the plugin declares the host surfaces it uses, probes them at activation, degrades with a message naming what is missing, and records the version it was verified against — a drift test compares that against `dsh --version`. Remaining limit: the probe guarantees it will not break *silently*, not that it will heal itself |

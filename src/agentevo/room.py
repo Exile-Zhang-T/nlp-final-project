@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -97,6 +98,12 @@ class Room:
         self._participants: dict[str, Participant] = {}
         self._messages: list[RoomMessage] = []
         self._seq = 0
+        #: Held across "allocate a sequence number -> append -> apply", which
+        #: is the only way the transcript can stay ordered when several agents
+        #: run at once. Without it two threads read the same ``_seq`` and post
+        #: two messages with the same id, and the second ``_apply`` silently
+        #: replaces the first in the transcript while both are on disk.
+        self._lock = threading.RLock()
         self._replay()
 
     # -- persistence -------------------------------------------------------
@@ -137,19 +144,21 @@ class Room:
             raise TeamError(f"unknown room event kind: {kind!r}")
 
     def _commit(self, event: dict) -> None:
-        self._apply(event)
-        if self.log_path is not None:
-            # Durable: one write, flushed and fsynced, so a committed message
-            # survives a crash and never appears half-written to a reader.
-            append_line(self.log_path, event)
+        with self._lock:
+            self._apply(event)
+            if self.log_path is not None:
+                # Durable: one write, flushed and fsynced, so a committed message
+                # survives a crash and never appears half-written to a reader.
+                append_line(self.log_path, event)
 
     # -- membership --------------------------------------------------------
     def join(self, name: str, *, kind: ParticipantKind = "agent", role: str = "") -> Participant:
-        if name in self._participants:
-            return self._participants[name]
-        participant = Participant(name=name, kind=kind, role=role)
-        self._commit({"kind": "participant", "participant": participant.as_dict()})
-        return participant
+        with self._lock:
+            if name in self._participants:
+                return self._participants[name]
+            participant = Participant(name=name, kind=kind, role=role)
+            self._commit({"kind": "participant", "participant": participant.as_dict()})
+            return participant
 
     def participants(self) -> list[Participant]:
         return sorted(self._participants.values(), key=lambda p: (p.kind != "human", p.name))
@@ -171,28 +180,33 @@ class Room:
         *,
         kind: MessageKind = "chat",
     ) -> RoomMessage:
-        if sender not in self._participants:
-            raise TeamError(
-                f"{sender!r} is not in room {self.room_id!r}; call join() first"
+        # Everything that reads a shared counter and writes it back has to be
+        # one critical section. Checking membership and the length limit here
+        # rather than before the lock is not a style choice: two agents that
+        # both saw "under the limit" would both post, and several agents that
+        # all read the same ``_seq`` would all take the same message id.
+        with self._lock:
+            if sender not in self._participants:
+                raise TeamError(
+                    f"{sender!r} is not in room {self.room_id!r}; call join() first"
+                )
+            if len(self._messages) >= self.max_messages:
+                raise TeamError(
+                    f"room {self.room_id!r} reached its {self.max_messages}-message limit"
+                )
+            text = content.strip()
+            if not text:
+                raise TeamError("refusing to post an empty message")
+            self._seq += 1
+            message = RoomMessage(
+                message_id=f"{self.room_id}-m{self._seq:04d}",
+                sender=sender,
+                content=text,
+                kind=kind,
+                sequence=self._seq,
             )
-        if len(self._messages) >= self.max_messages:
-            raise TeamError(
-                f"room {self.room_id!r} reached its {self.max_messages}-message limit"
-            )
-        text = content.strip()
-        if not text:
-            raise TeamError("refusing to post an empty message")
-
-        self._seq += 1
-        message = RoomMessage(
-            message_id=f"{self.room_id}-m{self._seq:04d}",
-            sender=sender,
-            content=text,
-            kind=kind,
-            sequence=self._seq,
-        )
-        self._commit({"kind": "message", **message.as_dict()})
-        return message
+            self._commit({"kind": "message", **message.as_dict()})
+            return message
 
     # -- reading -----------------------------------------------------------
     def transcript(self) -> list[RoomMessage]:

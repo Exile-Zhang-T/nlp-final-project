@@ -26,6 +26,7 @@ from .sandbox import Sandbox, choose_sandbox
 from .tasks import TaskSpec
 from .team import Team
 from .tools import SearchBackend, ToolRegistry, default_tools
+from .trace import Tracer
 from .workspace import WorkspaceRegistry
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -112,6 +113,7 @@ class Scenario:
     sandbox: Sandbox
     room: Room
     human: HumanChannel
+    tracer: Tracer
     use_memory: bool = True
     teammates: tuple[tuple[str, tuple[str, ...]], ...] = DEFAULT_TEAMMATES
     _created_at: float = field(default=0.0, repr=False)
@@ -123,6 +125,8 @@ class Scenario:
         run_label: str = "default",
         goal: str = "",
         distill_every: int = 0,
+        parallel: int = 0,
+        chain_dependencies: bool = False,
     ):
         return self.orchestrator.run_specs(
             list(specs),
@@ -130,6 +134,8 @@ class Scenario:
             use_memory=self.use_memory,
             run_label=run_label,
             distill_every=distill_every,
+            parallel=parallel,
+            chain_dependencies=chain_dependencies,
         )
 
     def memory_stats(self) -> dict:
@@ -243,6 +249,11 @@ def build_scenario(
     if record_human_log:
         channel = RecordingChannel(channel, log_path=base / "human" / "exchanges.jsonl")
 
+    # One tracer for the whole scenario. Spans are cheap and go nowhere unless
+    # logging is switched on, but having the hook in place from the start is
+    # what makes "why was this run slow" answerable without editing code first.
+    tracer = Tracer()
+
     for name, skills in teammate_specs:
         team.add_member(name, role="teammate", skills=skills)
         room.join(name, role="teammate")
@@ -272,6 +283,7 @@ def build_scenario(
             include_room=room_in_prompt,
             include_inbox=inbox_in_prompt,
             team=team,
+            tracer=tracer,
         )
 
     metrics = Metrics(base / "metrics" / "runs.jsonl")
@@ -290,6 +302,7 @@ def build_scenario(
         evolver=evolver,
         metrics=metrics,
         room=room,
+        tracer=tracer,
     )
 
     return Scenario(
@@ -306,6 +319,7 @@ def build_scenario(
         sandbox=resolved_sandbox,
         room=room,
         human=channel,
+        tracer=tracer,
         use_memory=use_memory,
         teammates=teammate_specs,
     )

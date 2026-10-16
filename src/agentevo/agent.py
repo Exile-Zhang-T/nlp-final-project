@@ -20,6 +20,7 @@ retry, so a flaky model degrades the metrics rather than crashing the run.
 from __future__ import annotations
 
 import json
+import contextlib
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Literal
@@ -33,6 +34,7 @@ from .room import Room
 from .sandbox import Sandbox, SubprocessSandbox
 from .team import Team
 from .tools import ToolContext, ToolRegistry, default_tools
+from .trace import Tracer
 from .workspace import Workspace
 
 Outcome = Literal["success", "partial", "failure"]
@@ -179,6 +181,7 @@ class Agent:
         include_room: bool = True,
         include_inbox: bool = True,
         team: Team | None = None,
+        tracer: Tracer | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.name = name
@@ -208,6 +211,7 @@ class Agent:
         # it was sent still receives it when it next wakes.
         self.include_inbox = include_inbox
         self.team = team
+        self.tracer = tracer
         self._clock = clock
 
     # -- public API --------------------------------------------------------
@@ -264,7 +268,8 @@ class Agent:
 
         try:
             for _ in range(self.max_steps):
-                action = self._ask(messages)
+                with self._span("model", task_id=task_id, family=task_family):
+                    action = self._ask(messages)
                 if action is None:
                     retries += 1
                     if retries > self.max_retries:
@@ -286,11 +291,16 @@ class Agent:
                     answer = action.final or ""
                     break
 
-                invocation, asked = self._execute(
-                    action,
+                with self._span(
+                    f"tool:{action.tool or 'final'}",
                     task_id=task_id,
-                    questions_asked=questions_asked,
-                )
+                    agent=self.name,
+                ):
+                    invocation, asked = self._execute(
+                        action,
+                        task_id=task_id,
+                        questions_asked=questions_asked,
+                    )
                 if asked:
                     questions_asked += 1
                 invocations.append(invocation)
@@ -427,6 +437,23 @@ class Agent:
         except MalformedResponse:
             return None
 
+    def _span(self, name: str, **fields):
+        """Time this step, when the scenario is tracing.
+
+        A no-op context manager when there is no tracer, so the default path
+        stays exactly what it was: observability that changes the run it is
+        observing is not observability.
+        """
+        if self.tracer is None:
+            return contextlib.nullcontext()
+        # The agent's own name is the default label, and a call site that has
+        # something more specific to say wins. Passing both was a TypeError the
+        # mock runs surfaced as "40/40 tasks failed" -- which is exactly the
+        # kind of thing a silent except would have hidden, and the reason the
+        # error string is recorded on every run record.
+        fields.setdefault("agent", self.name)
+        return self.tracer.span(name, **fields)
+
     def _tool_context(self, task_id: str, questions_asked: int) -> ToolContext:
         """Build the per-call context, binding the human and team channels."""
 
@@ -452,6 +479,69 @@ class Agent:
                 raise RuntimeError("no mailbox attached to this run")
             return self.team.send(self.name, target, content).status
 
+        # -- the shared board, as an agent sees it -------------------------
+        #
+        # These four are the requirement-2.1 path that did not exist: before
+        # them the board was reachable only by the Lead, so a teammate could be
+        # handed work but could not look at the queue, take something from it,
+        # or pass work on. Everything here is deliberately narrow -- the agent
+        # gets the board, not the team.
+        def board_list() -> str:
+            if self.team is None:
+                raise RuntimeError("no task board attached to this run")
+            tasks = self.team.list_tasks()
+            if not tasks:
+                return "the board is empty"
+            lines = []
+            for task in tasks:
+                blocked = [
+                    dep
+                    for dep in task.deps
+                    if self.team.get_task(dep).status != "done"
+                ]
+                mark = "blocked on " + ", ".join(blocked) if blocked else "ready"
+                owner = task.owner or "unclaimed"
+                lines.append(
+                    f"{task.task_id} [{task.status}] {task.title} "
+                    f"- {owner} - {mark}"
+                )
+            ready = [
+                task.task_id
+                for task in tasks
+                if task.status == "open" and self.team.dependencies_met(task.task_id)
+            ]
+            if ready:
+                lines.append("unclaimed and ready: " + ", ".join(ready))
+            return "\n".join(lines)
+
+        def board_claim(task_id: str) -> str:
+            if self.team is None:
+                raise RuntimeError("no task board attached to this run")
+            task = self.team.claim_available(task_id, self.name)
+            return f"claimed {task.task_id} ({task.title}); it is now {task.status}"
+
+        def board_settle(task_id: str, complete: bool) -> str:
+            if self.team is None:
+                raise RuntimeError("no task board attached to this run")
+            board_task = self.team.get_task(task_id)
+            if complete:
+                task = self.team.complete(
+                    task_id, self.name, expected_revision=board_task.revision
+                )
+                return f"marked {task.task_id} done"
+            task = self.team.release(
+                task_id, self.name, expected_revision=board_task.revision
+            )
+            return f"released {task.task_id} back to the board ({task.status})"
+
+        def board_add(title: str, details: str, deps: list[str]) -> str:
+            if self.team is None:
+                raise RuntimeError("no task board attached to this run")
+            task = self.team.add_task(title, details=details, deps=tuple(deps))
+            return (
+                f"added {task.task_id} ({task.title}); it is open for anyone to claim"
+            )
+
         return ToolContext(
             agent_name=self.name,
             workspace=self.workspace,
@@ -462,6 +552,10 @@ class Agent:
             human_available=bool(getattr(self.human, "available", True)),
             broadcast=broadcast if self.room is not None else None,
             direct_message=direct_message if self.team is not None else None,
+            board_list=board_list if self.team is not None else None,
+            board_claim=board_claim if self.team is not None else None,
+            board_settle=board_settle if self.team is not None else None,
+            board_add=board_add if self.team is not None else None,
             repo_root=self.repo_root,
             search=self.search,
             extra={"task_id": task_id, "questions_asked": questions_asked},

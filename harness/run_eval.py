@@ -35,6 +35,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from agentevo import Metrics, RuleLLM, build_scenario, load_dev_set  # noqa: E402
+from agentevo import log  # noqa: E402
+from agentevo.config import ConfigError, Settings  # noqa: E402
 from agentevo.mock import make_responder, make_search_backend  # noqa: E402
 from agentevo.report import write_report  # noqa: E402
 from agentevo.tasks import load_task_specs  # noqa: E402
@@ -101,6 +103,7 @@ def _run_once(
     inbox_in_prompt: bool = True,
     dev_set: str = "core",
     task_file: Path | None = None,
+    parallel: int = 0,
 ):
     scenario = build_scenario(
         work_dir,
@@ -133,6 +136,7 @@ def _run_once(
         run_label=run_label,
         goal="Complete the development task set",
         distill_every=distill_every,
+        parallel=parallel,
     )
     return scenario, goal
 
@@ -155,8 +159,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--sandbox",
         choices=("guarded", "seatbelt", "subprocess", "docker", "auto"),
-        default="guarded",
-        help="execution isolation backend for tools that run commands",
+        default=None,
+        help=(
+            "execution isolation backend for tools that run commands "
+            "(default: AGENTEVO_SANDBOX, or guarded)"
+        ),
+    )
+    parser.add_argument(
+        "--parallel",
+        type=int,
+        default=0,
+        help=(
+            "run this many sub-tasks at once (default 0 = sequential). This is "
+            "an experimental variable, not a speed setting: it changes when "
+            "memory is distilled, so results are not comparable with the "
+            "sequential ones"
+        ),
     )
     parser.add_argument(
         "--distill-every",
@@ -255,6 +273,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    # The sandbox flag defaults to whatever the environment says, so a
+    # deployment pins it once instead of on every command line. Resolved after
+    # parsing rather than at import time so ``--help`` still works when a
+    # setting is bad.
+    try:
+        settings = Settings.from_env()
+    except ConfigError as exc:
+        print(f"configuration error: {exc}", file=sys.stderr)
+        return 3
+    if args.sandbox is None:
+        args.sandbox = settings.sandbox
+    log.configure_from_settings(settings)
+
     families = tuple(f.strip() for f in args.families.split(",") if f.strip())
 
     if args.rerender:
@@ -321,6 +352,7 @@ def main(argv: list[str] | None = None) -> int:
                 families=families,
                 dev_set=args.dev_set,
                 task_file=args.tasks,
+                parallel=args.parallel,
             )
             on_scenario, on_goal = _run_once(
                 args.work_dir / f"memory-on{suffix}",
@@ -337,6 +369,7 @@ def main(argv: list[str] | None = None) -> int:
                 families=families,
                 dev_set=args.dev_set,
                 task_file=args.tasks,
+                parallel=args.parallel,
             )
             report_metrics.extend(off_scenario.metrics.records())
             report_metrics.extend(on_scenario.metrics.records())
@@ -399,6 +432,7 @@ def main(argv: list[str] | None = None) -> int:
                 inbox_in_prompt=not args.no_inbox,
                 dev_set=args.dev_set,
                 task_file=args.tasks,
+                parallel=args.parallel,
             )
             report_metrics.extend(scenario.metrics.records())
             memory_stats = scenario.memory_stats()
