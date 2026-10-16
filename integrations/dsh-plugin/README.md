@@ -64,6 +64,20 @@ P="/Users/zhangjintong/HKUST/nlp-final-project/integrations/dsh-plugin"
 要等下次启动才生效**；如果它没在跑，直接打开就是新的组合。也可以改用应用里侧边栏的**插件**页
 安装/启用（同样接受本地路径）。
 
+### 想脚本化地用（比如现场演示）
+
+桌面应用那个 profile 命令行启动不了。所以另建一个 CLI 拥有的 profile，它把 dsh 的团队和我们的
+插件组合在一起：
+
+```bash
+python integrations/dsh-plugin/make_demo_profile.py     # 幂等
+dsh --profile demo "Spawn a teammate named 'scribe' and ask it to call agentevo_stats."
+dsh --profile demo --no-open --port 8765                # 或者起 Web UI
+```
+
+它的 bundles 是 `dsh-base` + `dsh-headless` + `dsh-experimental-agent-team-profile` +
+`dsh-plugin-agentevo`——也就是**团队是 dsh 的、记忆是本项目的、前端是 dsh 的**。
+
 重启后可以这样确认它真的加载了：让模型"调用 agentevo_stats 并把原始 JSON 贴出来"。
 如果启动时出现 `dsh: warning: N entry did not activate`，说明没加载成功——那是个需要修的问题，
 不要将就。

@@ -31,11 +31,12 @@ dsh 里已经有一套多智能体团队（Lead + teammate + 持久邮箱 + 共�
 个插件补的：
 
 ```bash
-DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
-"$DSH" plugin --profile web add \
-  /Users/zhangjintong/HKUST/nlp-final-project/integrations/dsh-plugin
-"$DSH" --profile web          # 打开 dsh 自己的界面
-```
+# 演示/脚本化的 profile（dsh 团队 + 本项目记忆，幂等）
+python integrations/dsh-plugin/make_demo_profile.py
+dsh --profile demo "Spawn a teammate named 'scribe' and ask it to call agentevo_stats."
+
+# 桌面应用：插件已装进 desktop profile，下次打开应用即生效
+
 
 装完之后 dsh 里的模型会拿到四个工具（`agentevo_recall` / `record` / `distill` / `stats`），
 并且**在会话开头自动收到与当前任务相关的历史经验**。已验证：模型能逐字引用注入的内容，也能召回
