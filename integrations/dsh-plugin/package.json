@@ -1,0 +1,26 @@
+{
+  "name": "dsh-plugin-agentevo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Evolutionary multi-agent collaboration inside DeepSeek Harness: per-teammate isolated workspaces and memory that survives sessions.",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "cordis.patch.yml"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.0.4"
+  }
+}

@@ -37,7 +37,7 @@ constraint 2.4.
 | 2.3 Writing, testing, executing code | `run_command`, `run_python`, both routed through the sandbox | ✅ |
 | 2.3 Version control | `git` tool (`status`/`log`/`add`/`commit`/`push`, push gated on approval) | ✅ |
 | 2.4 Plain-text only | enforced by the dev set's acceptance criteria and artifact extensions | ✅ |
-| 2.5 Minimal UI | CLI (`demo/run_demo.py`, `harness/run_eval.py`, `harness/diagnostics.py`) plus a local web workbench (`ui/server.py`) that runs a goal from the browser | ✅ the workbench is standard-library only, binds to `127.0.0.1`, and its human channel is scripted — all three stated in the page and in `ui/server.py` |
+| 2.5 Minimal UI | CLI (`demo/run_demo.py`, `harness/run_eval.py`, `harness/diagnostics.py`), and the project's capabilities exposed as a **DeepSeek Harness plugin** so the frontend is dsh's own | ✅ *both* the CLI and dsh's UI render the system. The project no longer ships a hand-rolled web frontend: an early standard-library workbench was retired in favour of dsh's (`integrations/dsh-plugin/`), because maintaining two frontends where one is worse is not a feature |
 | 2.6 DeepSeek or HKGAI only | `llm.py` — DeepSeek over plain HTTP, no OpenAI SDK | ✅ |
 | Evaluation harness (completion rate, execution time) | `metrics.py` + `harness/run_eval.py` + `report.py`, plus tool-call/retry/human-question counters | ✅ |
 | Deliverable 2 (architecture document) | this file, plus `docs/技术报告.md` | ✅ |
@@ -268,7 +268,7 @@ metrics → report.md
 
 ## 6. Testing
 
-453 automated tests, run with `python -m pytest tests/ -p no:cacheprovider`.
+438 automated tests, run with `python -m pytest tests/ -p no:cacheprovider`.
 
 Five layers, matching the plan:
 
@@ -328,6 +328,6 @@ are exactly the class the suite is meant to catch:
 | ~~The prune threshold never fires on rare families~~ | A family attempted fewer than five times could never retire bad advice | **Done** — the floor adapts to the family's sample size (`evidence_floor`, 3–5). It is guarded by the `adaptive-retirement-floor` mutation, and §3.4 above documents the rule |
 | Dev-set criteria are structural, not semantic | A well-formatted but wrong answer passes | Add an optional semantic check layer |
 | Mutation testing is hand-written (33 mutations, all killed) | It covers behaviours I thought to attack, not the ones I did not | Attach an automatic generator (mutmut / cosmic-ray) and triage the equivalent mutants |
-| ~~Mutation results were trustworthy~~ | The harness copied only `src/` and `tests/`, while the suite also loads `harness/calibrate.py` by path and imports `ui/`. The copy failed at collection, so **every** mutation was reported as killed for an unrelated reason, and nothing checked the starting point | **Fixed** — all three trees are copied and `check_baseline()` refuses to run against a suite that is already red. The first honest run found one survivor, which exposed both a weak test and an unfaithful mutation (see 技术报告 §16) |
+| ~~Mutation results were trustworthy~~ | The harness copied only `src/` and `tests/`, while the suite also loads `harness/calibrate.py` by path (and, at the time, imported `ui/`). The copy failed at collection, so **every** mutation was reported as killed for an unrelated reason, and nothing checked the starting point | **Fixed** — every tree the suite loads is copied and `check_baseline()` refuses to run against a suite that is already red. The first honest run found one survivor, which exposed both a weak test and an unfaithful mutation (see 技术报告 §16) |
 | Independent review did not happen | Self-review has systematic blind spots | Re-run the reviewer agents when task delivery works; see `docs/审查说明书.md` §9 |
 | No dsh plugin integration yet | The system is standalone | Wrap `Evolver` / `AgentMemory` behind dsh tools |

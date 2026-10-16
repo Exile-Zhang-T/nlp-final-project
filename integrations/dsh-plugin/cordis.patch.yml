@@ -1,0 +1,18 @@
+# Bundle layer for dsh-plugin-agentevo.
+#
+# A bundle is a package whose package.json declares `dsh.bundle.patch`, and
+# whose patch is a top-level YAML array of loader entries applied after every
+# layer before it. `insert` appends our entries to the running composition.
+#
+# The bridge is a separate entry from the tools so the Python side can be
+# reloaded, inspected or reused on its own -- and so a failure to find the
+# Python core is reported as one named dependency rather than as a broken tool.
+
+- insert:
+    - id: agentevo-bridge
+      name: 'dsh-plugin-agentevo'
+      config:
+        # Absolute path to the Python core, or leave empty to auto-detect the
+        # checkout this package lives in.
+        coreRoot: ''
+        python: ''

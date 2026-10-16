@@ -16,50 +16,49 @@ NLP 期末项目（MAIE5221 / ARIN5202）：一个**与任何 agent 框架解耦
 - **三层记忆**：`episodes.jsonl`（情景）→ 蒸馏 → `lessons.jsonl`（语义）+ `skills/*.md`（程序性），全部纯文本
 - **进化机制**：TF-IDF 检索 → 注入 prompt → 用后回写成功/失败 → 定期蒸馏 → 低效经验按权重淘汰
 - **评测 harness**：自动统计完成率、耗时、工具调用数、重试次数、提问次数、**记忆召回条目数与覆盖率**，并输出报告；支持"开/关记忆"消融对照，以及重复轮次、按任务族过滤、按住群聊通道、切换执行边界等实验控制
-- **本地网页工作台**（`python ui/server.py`）：勾选任务、开关"允许查记忆"、换沙箱，点一次运行就能看着团队干活——左边是团队与任务板，中间是共享群聊和每个子任务的结果（含每次工具调用的真实输出），右边是各 agent 学到了什么、以及这一轮的指标。只用标准库实现，不引入任何依赖
+- **dsh 插件**（`integrations/dsh-plugin/`）：把进化记忆接进 DeepSeek Harness —— 团队在 dsh 自己的界面里讨论，**经验跨会话积累**。一条命令安装，见 [插件说明](integrations/dsh-plugin/README.md)
 
-### 网页工作台长什么样
+### 界面用的是 dsh 自己的前端
 
-```
-┌───────────────────────────────────────────────────────────────────────┐
-│ agentevo   目标[__________]  ☑允许查记忆  沙箱[guarded▾]  [运行]       │
-├──────────────┬────────────────────────────┬───────────────────────────┤
-│ 团队          │ 共享群聊（实时）             │ 记忆                       │
-│  lead        │ [001] lead: goal received   │ researcher  3 次经历        │
-│  engineer    │ [002] lead: delegating …    │  ▸ ls-0001 有效 权重 0.5   │
-│  researcher  │ [004] researcher: done …    │ engineer    1 次经历        │
-│  writer      │                             │                           │
-├──────────────┤                             ├───────────────────────────┤
-│ 任务板        │ 子任务结果                   │ 指标                       │
-│  task-1 done │ ▸ dev-extract-03 success    │ 完成率 50.0% (2/4)         │
-│  task-2 open │   召回 [] · 1 次工具         │ 召回过的运行 1/4           │
-└──────────────┴────────────────────────────┴───────────────────────────┘
-```
-
-默认勾的就是 `data_extraction` 那个族——前两个任务失败、第三个成功并蒸馏出一条经验、第四个**召回它**并直接通过。**开关一次"允许查记忆"，第四步的结果就会变**，这是整个项目的主张，现在点一下就能看见。
-
-**它的边界**（同样的诚实口径）：只绑定 `127.0.0.1`、没有任何认证，是个本机工作台不是服务；人类通道是脚本化的（每问自动答 yes，页面会如实标出来）；一次运行最多 12 个任务——这些都在 `ui/server.py` 顶部写明。
+本项目**不再自己写前端**。早期有一个用标准库搭的网页工作台（`ui/`），已经删掉：dsh 自带一套
+完整的前端（会话、工具调用、子 agent、产物预览），自己再搭一个既重复又更差。需要的话可以从
+git 历史恢复。
 
 ## 与 dsh 集成
 
-记忆与进化已通过 **MCP server** 接进 DeepSeek Harness，并端到端验证：
+dsh 里已经有一套多智能体团队（Lead + teammate + 持久邮箱 + 共享任务板 + 前端 UI，随桌面应用
+装在本机）。它明确写着不支持"每个 teammate 独立工作目录"，也**没有跨会话记忆**——后者正是这
+个插件补的：
+
+```bash
+DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
+"$DSH" plugin --profile web add \
+  /Users/zhangjintong/HKUST/nlp-final-project/integrations/dsh-plugin
+"$DSH" --profile web          # 打开 dsh 自己的界面
+```
+
+装完之后 dsh 里的模型会拿到四个工具（`agentevo_recall` / `record` / `distill` / `stats`），
+并且**在会话开头自动收到与当前任务相关的历史经验**。已验证：模型能逐字引用注入的内容，也能召回
+另一个 agent 学到的经验。设计与踩过的坑见 [插件说明](integrations/dsh-plugin/README.md)。
+
+另一条入口是 **MCP server**（同一份记忆，给任何 MCP 宿主用）：
 
 ```bash
 python integrations/dsh/make_patch.py --out /tmp/agentevo-dsh.yml
 dsh headless --patch /tmp/agentevo-dsh.yml "列出 mcp__agentevo__ 下的工具"
 ```
 
-dsh 会把五个工具暴露成 `mcp__agentevo__memory_retrieve` 等。选 MCP 而非 Cordis 插件的原因、以及"验到了什么程度"的证据，见 [集成说明](integrations/dsh/README.md)。
+dsh 会把五个工具暴露成 `mcp__agentevo__memory_retrieve` 等。两条路**共用 `~/.agentevo` 这一份存储**：从哪个门进来，记忆都是同一份。MCP 侧的证据见 [集成说明](integrations/dsh/README.md)。
 
 ## 现在**不**能做到的（明确边界）
 
-- **只接了工具层，没替换 dsh 的 agent loop**（那需要 Cordis 插件，当前需求不要求）
+- **插件接的是 dsh 的工具层与系统提示词，没有替换 dsh 的 agent loop**。团队编排仍然用 dsh 自带的 agent-team，本项目补的是记忆与进化；要替换循环得改 dsh 自己的 agent 组件，那不是这个插件要做的事
 - **⚠️ 沙箱边界是"够用"而不是"完整"**。默认的 `guarded` 走 macOS `sandbox-exec`，已能挡住真实发生过的逃逸（读源码答案、读别的运行的产物、`git rev-parse`），代价约 7 ms/次；但它是**黑名单**，不在名单里的路径（如 `/etc/passwd`）仍可读。**Linux 上 `guarded` 会退回没有边界的 `subprocess`**——这是已知缺口。要完整边界请用 `--sandbox docker`。相关测试在 `tests/test_sandbox.py`
 - **"学习效果"只在受控条件下被证实了一部分**。干净可归因的结果只有一条：`team_convention` 家族里，两个"学生"任务关记忆 **0/4 通过**、开记忆 **4/4 通过**。至于"记忆让真实模型整体变强"——**未被证实**，因为步数预算给够之后两臂都是 100%，这套任务集测不出来
 - 容器后端已实现，但**默认不用它**（每条命令起一个容器太慢）；默认是 macOS 的 `sandbox-exec` 路径黑名单，在 Linux 上会退回没有边界的 `subprocess`
 - **agent 仍然是顺序执行的**。任务板本身的并发保护已经测过（8 线程 / 6 进程同时抢一个任务，都恰好 1 个赢家），但**没有任何一条执行路径真的并行跑过 agent**——并行会牵出工作区、记忆、人类通道的并发问题
 - 跨工作区的产物**只汇总不合并**：`--handover` 会把各工作区的产出按任务收集起来并生成清单，但两个 agent 改了同一份文档的两个副本时，它不会自动合并——谁覆盖谁是个语义问题，文件操作回答不了
-- 变异测试是**手写的 33 个变异**（`python harness/mutate.py`，现为 33/33 killed），覆盖的是我想得到的行为，不等于测试没有盲区。**而且它自己曾经长期失效**：脚本只复制 `src/` 和 `tests/`，套件却还依赖 `harness/` 和 `ui/`，副本在收集阶段就报错，于是每个变异都被记成 killed。现在脚本先跑一遍未变异的基线，不绿就拒绝执行——从 `test_calibrate.py` 加入的那轮起、到修好之前，所有"全部 killed"都不可信
+- 变异测试是**手写的 31 个变异**（`python harness/mutate.py`，现为 31/31 killed），覆盖的是我想得到的行为，不等于测试没有盲区。**而且它自己曾经长期失效**：脚本只复制 `src/` 和 `tests/`，套件却还依赖 `harness/` 和 `ui/`，副本在收集阶段就报错，于是每个变异都被记成 killed。现在脚本先跑一遍未变异的基线，不绿就拒绝执行——从 `test_calibrate.py` 加入的那轮起、到修好之前，所有"全部 killed"都不可信
 - 独立 agent 审查只**部分**完成（3 个审查 agent 里只有 1 个收到任务简报）。它查出的 6 条已逐条处置；第二轮人工复查又发现 4 条（真实搜索后端其实是坏的、跨进程新建 id 会撞、审批在配额用完后会放行、一个死参数），也一并修了——见 [独立审查报告](docs/独立审查报告.md)
 
 ## 快速开始
@@ -73,10 +72,9 @@ python harness/diagnostics.py
 # 2. 跑一遍演示，看完整故事（离线、确定性）
 python demo/run_demo.py
 
-# 2b. 想要界面的话，开一个本地网页工作台（无需额外依赖）
-python ui/server.py            # 然后打开它打印出来的 http://127.0.0.1:8765/
+# 2b. 想要界面的话，装 dsh 插件，用 dsh 自己的前端（见 integrations/dsh-plugin/README.md）
 
-# 3. 跑测试套件（453 个用例）
+# 3. 跑测试套件（438 个用例）
 python -m pytest tests/ -p no:cacheprovider
 
 # 4. 跑完整开发集评测并生成报告
@@ -151,6 +149,7 @@ src/agentevo/       核心库
   room.py             群聊拓扑（共享转录）
   memory.py           三层记忆 + 检索 + 淘汰规则
   evolution.py        蒸馏与经验合并
+  bridge.py           给 dsh 插件用的 JSON 桥（复用同一份记忆）
   handover.py         把各工作区的产出汇总成一个交付目录 + 清单
   agent.py            单 agent 执行循环
   orchestrator.py     Lead：拆解、委派、汇总
@@ -163,8 +162,7 @@ src/agentevo/       核心库
   tasks.py            任务集、判定标准、外部任务集读取
 harness/            评测入口 + 能力诊断 + 变异测试 + 校准 + scaling
 demo/               端到端演示
-ui/                 本地网页工作台（stdlib http.server + 一张静态页）
-tests/              测试套件（453 个用例）
+tests/              测试套件（438 个用例）
 tasks/dev-set/      开发任务集（40 个核心任务 / 12 个族，另有 9 个"难度仪器"）
 docs/               技术报告、方案书、架构文档、审查说明书、评测报告
 ```

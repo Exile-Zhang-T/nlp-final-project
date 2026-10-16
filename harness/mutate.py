@@ -377,23 +377,6 @@ MUTATIONS: tuple[Mutation, ...] = (
             "caveat, which is exactly when the caveat is needed"
         ),
     ),
-    Mutation(
-        name="ui-accepts-any-task-id",
-        path="ui/server.py",
-        old="            if name not in self._tasks:\n",
-        new="            if False:\n",
-        breaks=(
-            "the page can ask for a task that does not exist; the request is "
-            "accepted and the run dies in the worker instead of at the door"
-        ),
-    ),
-    Mutation(
-        name="ui-run-cap-removed",
-        path="ui/server.py",
-        old="        if len(task_ids) > MAX_TASKS_PER_RUN:\n",
-        new="        if False:\n",
-        breaks="one click can queue the entire development set",
-    ),
 )
 
 
@@ -407,14 +390,12 @@ class Outcome:
 def _prepare(workdir: Path) -> None:
     shutil.copytree(ROOT / "src", workdir / "src")
     shutil.copytree(ROOT / "tests", workdir / "tests")
-    # The suite imports three trees, not one: the package under test (`src/`),
-    # the web workbench (`ui/`, exercised by `tests/test_ui.py`), and the
-    # harness itself (`tests/test_calibrate.py` loads `harness/calibrate.py` by
-    # path). A copy missing any of them fails at *collection*, and every
-    # mutation is then reported as "killed" for a reason that has nothing to do
-    # with the mutation -- which is exactly what happened here until the
-    # baseline check below was added.
-    shutil.copytree(ROOT / "ui", workdir / "ui")
+    # The suite imports two trees, not one: the package under test (`src/`)
+    # and the harness itself (`tests/test_calibrate.py` loads
+    # `harness/calibrate.py` by path). A copy missing either fails at
+    # *collection*, and every mutation is then reported as "killed" for a
+    # reason that has nothing to do with the mutation -- which is exactly what
+    # happened here until the baseline check below was added.
     shutil.copytree(ROOT / "harness", workdir / "harness")
     shutil.copy(ROOT / "pyproject.toml", workdir / "pyproject.toml")
 

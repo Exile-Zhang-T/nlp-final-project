@@ -847,3 +847,125 @@ def test_a_duplicate_task_id_in_an_external_set_is_refused(tmp_path: Path) -> No
     path.write_text(json.dumps([spec, spec]), encoding="utf-8")
     with pytest.raises(ValueError, match="duplicate task_id"):
         load_task_specs(path)
+
+
+# ---------------------------------------------------------------------------
+# the bridge another process uses to reach this memory
+#
+# The dsh plugin spawns `python -m agentevo.bridge` once per call rather than
+# re-implementing three-layer memory in TypeScript. That makes the bridge a
+# contract: its shape is what an external host depends on, so it gets tested
+# here rather than only through the host.
+# ---------------------------------------------------------------------------
+def _bridge(payload: dict, root: Path) -> dict:
+    import os
+    import subprocess
+    import sys
+
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    env = {**os.environ, "AGENTEVO_ROOT": str(root), "PYTHONPATH": src}
+    proc = subprocess.run(
+        [sys.executable, "-m", "agentevo.bridge"],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout)
+
+
+def test_the_bridge_runs_the_whole_evolution_loop(tmp_path: Path) -> None:
+    """record -> distill -> recall, across two different agents."""
+    root = tmp_path / "memory"
+
+    def record(task: str, outcome: str, tools: list[str], agent: str) -> None:
+        result = _bridge(
+            {
+                "op": "record",
+                "family": "literature_review",
+                "task": task,
+                "outcome": outcome,
+                "agent": agent,
+                "tools": tools,
+            },
+            root,
+        )
+        assert "episode_id" in result, result
+
+    record("a", "failure", ["web_search"], "researcher")
+    record("b", "failure", ["web_search"], "researcher")
+    record("c", "success", ["write_file", "web_search"], "researcher")
+
+    distilled = _bridge(
+        {"op": "distill", "family": "literature_review", "agent": "researcher"}, root
+    )
+    assert distilled["created"], distilled
+    assert "write_file" in distilled["created"][0]["statement"]
+
+    # A different agent finds it through the shared store: the team learns, not
+    # just the individual who happened to do the work.
+    recalled = _bridge(
+        {
+            "op": "recall",
+            "family": "literature_review",
+            "query": "review the literature",
+            "agent": "writer",
+        },
+        root,
+    )
+    assert recalled["recalled"], recalled
+    assert "Relevant experience" in recalled["rendered"]
+    assert recalled["recalled"][0]["store"] == "shared"
+
+
+def test_the_bridge_reports_a_bad_request_instead_of_pretending(
+    tmp_path: Path,
+) -> None:
+    """An unknown op or malformed request must not look like empty memory."""
+    assert "error" in _bridge({"op": "nonsense"}, tmp_path / "m")
+    unknown = _bridge({"op": "distill"}, tmp_path / "m")
+    assert unknown["skipped"], "distilling with no family must say why"
+
+    import os
+    import subprocess
+    import sys
+
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    proc = subprocess.run(
+        [sys.executable, "-m", "agentevo.bridge"],
+        input="not json",
+        capture_output=True,
+        text=True,
+        env={**os.environ, "AGENTEVO_ROOT": str(tmp_path / "m"), "PYTHONPATH": src},
+        timeout=60,
+    )
+    assert json.loads(proc.stdout)["error"].startswith("request is not JSON")
+
+
+def test_the_bridge_and_the_mcp_server_share_one_store(tmp_path: Path) -> None:
+    """Two entry points, one memory.
+
+    The MCP integration already writes under $AGENTEVO_ROOT/memory/<agent>.
+    The plugin's bridge has to land in the same place, or dsh would have two
+    unrelated memories depending on which door the model came through.
+    """
+    import agentevo.bridge as bridge_module
+
+    root = tmp_path / "agentevo"
+    memory = bridge_module.federation_for(root, "researcher")
+    assert memory.own.root == root / "memory" / "researcher"
+
+    # And the MCP server's default is the same tree. Read from source rather
+    # than importing a constant that is not exported: the point is that the two
+    # entry points agree, and asserting on the literal is what proves it.
+    import inspect
+
+    from agentevo import mcp_server
+
+    source = inspect.getsource(mcp_server)
+    assert 'Path.home() / ".agentevo" / "memory"' in source, (
+        "the MCP server's default store moved; the bridge and the plugin must "
+        "follow it or dsh ends up with two unrelated memories"
+    )
