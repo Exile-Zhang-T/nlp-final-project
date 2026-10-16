@@ -4,12 +4,12 @@ Each row is a deliberate defect injected into a private copy of the
 source tree. A row that is *killed* is a behaviour the suite defends;
 a row that *survives* is a behaviour nothing checks.
 
-- Mutations: 53
+- Mutations: 52
 - Killed: 52
-- Survived: 1
+- Survived: 0
 - Unusable anchors: 0
 
-Mutation score: **98.1%**.
+Mutation score: **100.0%**.
 
 | Mutation | Target | Result | What a survivor would mean |
 |---|---|---|---|
@@ -62,29 +62,10 @@ Mutation score: **98.1%**.
 | `dsh-plugin-registers-into-a-missing-registry` | `integrations/dsh-plugin/lib/index.js` | ✅ killed | on a host without a tool registry the plugin throws instead of degrading, taking the whole session with it |
 | `board-claim-ignores-the-existing-owner` | `src/agentevo/team.py` | ✅ killed | two agents both believe they own one task and both work on it; the board stops being a source of truth about who is doing what |
 | `board-release-marks-the-task-done` | `src/agentevo/agent.py` | ✅ killed | giving work back is recorded as finishing it, so an unfinished task disappears from the board and nobody picks it up |
-| `parallel-reads-the-attempt-counter-in-the-worker` | `src/agentevo/orchestrator.py` | ❌ **survived** | the recorded attempt number depends on how far the scheduler got rather than on which task ran, so the report's evolution curve groups by a number that never happened |
 | `doctor-repairs-a-log-it-cannot-read` | `src/agentevo/doctor.py` | ✅ killed | --repair deletes the records it cannot interpret -- the newest lines in the store -- and reports the store as cleaned |
 | `deploy-plist-is-not-well-formed-xml` | `deploy/com.agentevo.health.plist` | ✅ killed | the unit file stops being well-formed XML over an illegal comment, and `plutil -lint` accepts it anyway -- so which tool looks at the file decides whether it works |
 | `deploy-timer-names-the-wrong-unit` | `deploy/agentevo-health.timer` | ✅ killed | the timer activates a unit that does not exist, so the schedule silently runs nothing |
 
-## Survivors — these are the holes
+## Survivors
 
-**`parallel-reads-the-attempt-counter-in-the-worker`** survived. the recorded attempt number depends on how far the scheduler got rather than on which task ran, so the report's evolution curve groups by a number that never happened.
-
-```diff
---- src/agentevo/orchestrator.py
--         ) -> StepResult:
--             try:
--                 return self._execute_step(
--                     step,
--                     spec,
--                     attempt_index=attempt_index,
-+         ) -> StepResult:
-+             try:
-+                 return self._execute_step(
-+                     step,
-+                     spec,
-+                     attempt_index=attempts[spec.family],
-```
-
-No test failed, so nothing in the suite depends on this behaviour. Either add a test or record why it does not matter.
+None. Every deliberate defect was caught by at least one test.

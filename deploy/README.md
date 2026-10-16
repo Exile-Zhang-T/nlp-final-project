@@ -19,6 +19,18 @@ instead of seconds, without someone remembering to look.
 | `python -m agentevo.doctor` | what exactly is wrong, and can it be repaired | `0` clean, `2` needs attention, `3` bad configuration |
 | `python -m agentevo.health --prometheus` | the numbers, in a scrapeable form | `0` |
 
+**Run them from the checkout with the package on the path.** The sources live
+under `src/`, so a bare `python -m agentevo.health` fails with
+`No module named 'agentevo'` unless you have installed it:
+
+```bash
+cd <checkout> && PYTHONPATH=src python -m agentevo.health --root ~/.agentevo
+pip install -e .            # ...or install it once and drop the prefix
+```
+
+The unit files below set `PYTHONPATH` for you, which is why they do not need
+the install.
+
 An exit code of `2` versus `3` is deliberate: "the data is damaged" and "the
 settings cannot be read" have different owners, and collapsing them into one
 code makes a supervisor page the wrong person.

@@ -7,7 +7,7 @@ NLP 期末项目（MAIE5221 / ARIN5202）：一个**与任何 agent 框架解耦
 - **团队协作**：Lead + 命名队友；持久邮箱（离线成员消息排队、恢复后送达）；带依赖关系与版本校验（CAS）的共享任务板
 - **群聊 + 私聊两种拓扑**：`post_message` 的 `target="team"` 广播到共享转录，写成员名则走邮箱私聊——**两者互斥，私聊不会退化成广播**。agent 在每条子任务开始时读取并确认收件箱
 - **实验控制**：`--no-room` / `--no-inbox` 可以按住这两条内容通道，`--sandbox docker` 换真实执行边界，`--repeats` 重复整轮，报告会自动警告"召回覆盖率过低"和"某个任务族被步数预算卡住"
-- **存储可靠性**：追加日志**耐久写入**（flush + fsync）、**容错读取**（坏行进 `.corrupt` 并计数、不静默吞）、**写入代价与历史无关**（实测 0.2 ms/次，改前 100→2000 条会从 0.42 涨到 8.81 ms）；`python -m agentevo.doctor` 可体检与修复
+- **存储可靠性**：追加日志**耐久写入**（flush + fsync）、**容错读取**（坏行进 `.corrupt` 并计数、不静默吞）、**写入代价与历史无关**（实测 0.2 ms/次，改前 100→2000 条会从 0.42 涨到 8.81 ms）；`PYTHONPATH=src python -m agentevo.doctor` 可体检与修复
 - **交付汇总**：`--handover DIR` 把一次运行的全部产出物按 task id 分命名空间收集起来并生成 `manifest.md`——每 agent 独立目录是 2.2 的要求，但没有汇总层它就不是交付物
 - **同能力轮转**：多个队友具备同一能力时轮流接手，而不是永远派给第一个；这也是"团队规模"这个变量能真正连上通信开销实验的前提
 - **按能力委派**：Lead 按任务的 family 匹配队友的技能标签派活，并记录全过程
@@ -68,6 +68,11 @@ dsh 会把五个工具暴露成 `mcp__agentevo__memory_retrieve` 等。两条路
 ```bash
 conda activate agentevo     # Python 3.12 + pytest + hypothesis + httpx
 
+# 可选但推荐：让 `python -m agentevo.…` 直接可用。
+# 不装也能跑，但下面每一条都要写成 `PYTHONPATH=src python -m agentevo.…`，
+# 因为 `src/` 布局下解释器默认找不到这个包（pytest 有 conftest 兜着，命令行没有）。
+pip install -e .
+
 # 1. 先看这台机器实际具备哪些能力
 python harness/diagnostics.py
 
@@ -105,9 +110,9 @@ python harness/run_eval.py --limit 12 --handover /tmp/handover --out docs/report
 python harness/scaling.py --out docs/scaling.md
 
 # 6g. 体检与运维（第 7 步之前先确认存储是好的）
-python -m agentevo.health --root ~/.agentevo          # 0 健康 / 2 数据坏 / 3 配置错
-python -m agentevo.health --root ~/.agentevo --prometheus   # 给监控抓的格式
-python -m agentevo.doctor --root ~/.agentevo --migrate      # 把旧格式日志升到 v2
+PYTHONPATH=src python -m agentevo.health --root ~/.agentevo      # 0 健康 / 2 数据坏 / 3 配置错
+PYTHONPATH=src python -m agentevo.health --root ~/.agentevo --prometheus   # 给监控抓的格式
+PYTHONPATH=src python -m agentevo.doctor --root ~/.agentevo --migrate      # 把旧格式日志升到 v2
 
 # 6h. 验证浏览器插件真的能装载（含残缺宿主的两条降级路径）
 node integrations/dsh-plugin/test/activate.mjs        # 18/18
