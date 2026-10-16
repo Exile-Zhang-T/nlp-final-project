@@ -26,6 +26,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping
 
+from .log import LEVELS
+
 TRUTHY = frozenset({"1", "true", "yes", "on"})
 FALSY = frozenset({"", "0", "false", "no", "off"})
 
@@ -67,6 +69,24 @@ def _positive_int(env: Mapping[str, str], name: str, *, default: int) -> int:
     if value < 0:
         raise ConfigError(f"{name}={raw!r} must not be negative")
     return value
+
+
+def _level(env: Mapping[str, str]) -> str:
+    """Validate the log level here, not at the point it is first used.
+
+    ``log.configure`` already refuses an unknown level, but it is called from
+    inside the command that is trying to start -- so the refusal arrived as a
+    traceback with exit code 1, not as the documented "configuration is
+    unreadable" code 3. A setting that is *present and wrong* belongs to the
+    configuration layer, which is the only place that can report it in the
+    vocabulary the exit codes are written in.
+    """
+    raw = env.get("AGENTEVO_LOG_LEVEL", "warning").strip().lower() or "warning"
+    if raw not in LEVELS:
+        raise ConfigError(
+            f"AGENTEVO_LOG_LEVEL={raw!r} is not one of {sorted(LEVELS)}"
+        )
+    return raw
 
 
 @dataclass(frozen=True)
@@ -116,8 +136,7 @@ class Settings:
             checkout=env.get("AGENTEVO_ROOT_CHECKOUT", "").strip(),
             live_search=_flag(env, "AGENTEVO_LIVE_SEARCH", default=False),
             debug=_flag(env, "AGENTEVO_DEBUG", default=False),
-            log_level=(env.get("AGENTEVO_LOG_LEVEL", "warning").strip().lower()
-                       or "warning"),
+            log_level=_level(env),
             log_path=env.get("AGENTEVO_LOG_FILE", "").strip(),
             sandbox=sandbox,
             max_parallel=_positive_int(

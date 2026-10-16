@@ -20,7 +20,6 @@ import pytest
 from agentevo import build_scenario, load_dev_set
 from agentevo.config import ConfigError, Settings
 from agentevo.export import health, prometheus
-from agentevo.journal import append_line
 from agentevo.log import LEVELS, UnknownLevel, configure, get_logger, reset
 from agentevo.memory import AgentMemory, Episode
 from agentevo.metrics import Metrics, RunRecord
@@ -98,6 +97,29 @@ def test_a_negative_or_unparseable_number_is_an_error() -> None:
         Settings.from_env({"AGENTEVO_MAX_PARALLEL": "-1"})
     with pytest.raises(ConfigError, match="AGENTEVO_MAX_PARALLEL"):
         Settings.from_env({"AGENTEVO_MAX_PARALLEL": "many"})
+
+
+def test_an_unknown_log_level_is_a_configuration_error() -> None:
+    """It used to escape as a traceback with exit code 1.
+
+    ``log.configure`` refuses an unknown level, but it is called from inside
+    the command that is starting up -- so the refusal came out as an unhandled
+    exception, not as the "configuration is unreadable" code the contract
+    promises. A setting that is present and wrong belongs to the configuration
+    layer, which is the only place that can report it in the right vocabulary.
+    """
+    with pytest.raises(ConfigError, match="AGENTEVO_LOG_LEVEL"):
+        Settings.from_env({"AGENTEVO_LOG_LEVEL": "bogus"})
+    # Case and whitespace are still forgiving.
+    assert Settings.from_env({"AGENTEVO_LOG_LEVEL": " DEBUG "}).log_level == "debug"
+
+
+def test_the_config_layer_knows_the_same_levels_the_logger_does() -> None:
+    """Two lists of level names would drift; this keeps them one list."""
+    from agentevo.log import LEVELS as logger_levels
+
+    for name in logger_levels:
+        assert Settings.from_env({"AGENTEVO_LOG_LEVEL": name}).log_level == name
 
 
 def test_the_settings_description_never_prints_the_key() -> None:
@@ -242,7 +264,7 @@ def test_a_span_stack_is_per_thread() -> None:
 
     def run(name: str) -> None:
         with tracer.span(f"outer-{name}"):
-            with tracer.span(f"inner-{name}") as unused:
+            with tracer.span(f"inner-{name}"):
                 pass
             parents[name] = tracer.spans[-1].parent
 
@@ -436,6 +458,20 @@ def test_a_bad_setting_exits_three_not_two(tmp_path: Path) -> None:
     assert "configuration error" in result.stderr
 
 
+def test_a_bad_log_level_exits_three_rather_than_crashing(tmp_path: Path) -> None:
+    """The exit-code contract has to cover every unusable setting, not just one."""
+    _populate(tmp_path)
+    result = _run(
+        "agentevo.health",
+        "--root",
+        str(tmp_path),
+        env={"AGENTEVO_LOG_LEVEL": "chatty"},
+    )
+    assert result.returncode == 3, result.stdout + result.stderr
+    assert "configuration error" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
 def test_the_health_command_emits_json_and_prometheus(tmp_path: Path) -> None:
     _populate(tmp_path)
     as_json = _run("agentevo.health", "--root", str(tmp_path), "--json")
@@ -443,6 +479,37 @@ def test_the_health_command_emits_json_and_prometheus(tmp_path: Path) -> None:
     scrape = _run("agentevo.health", "--root", str(tmp_path), "--prometheus")
     assert scrape.returncode == 0
     assert "agentevo_store_records" in scrape.stdout
+
+
+@pytest.mark.parametrize("flag", [[], ["--json"], ["--prometheus"]])
+def test_a_corrupt_run_log_is_reported_not_crashed(
+    tmp_path: Path, flag: list[str]
+) -> None:
+    """A health check that dies with a traceback has told its supervisor nothing.
+
+    ``read_records`` is deliberately strict -- a quietly shortened report is
+    worse than no report -- but "strict" is about the library, and the command
+    line has to turn that strictness into a code a script can act on.
+    """
+    _populate(tmp_path)
+    runs = tmp_path / "metrics" / "runs.jsonl"
+    runs.write_text('{"task_id": "t"}\n{oops\n', encoding="utf-8")
+    result = _run("agentevo.health", "--root", str(tmp_path), "--runs", str(runs), *flag)
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "Traceback" not in result.stderr
+    assert "run log" in result.stderr
+
+
+def test_a_run_log_from_a_newer_build_is_reported_not_crashed(tmp_path: Path) -> None:
+    _populate(tmp_path)
+    runs = tmp_path / "metrics" / "runs.jsonl"
+    runs.write_text(
+        json.dumps({"task_id": "t", "schema": SCHEMA_VERSION + 1}) + "\n",
+        encoding="utf-8",
+    )
+    result = _run("agentevo.health", "--root", str(tmp_path), "--runs", str(runs))
+    assert result.returncode == 2
+    assert "Traceback" not in result.stderr
 
 
 def test_the_doctor_reports_the_effective_configuration(tmp_path: Path) -> None:

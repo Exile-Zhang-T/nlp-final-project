@@ -288,7 +288,7 @@ metrics → report.md
 
 ## 6. Testing
 
-564 automated tests, run with `python -m pytest tests/ -p no:cacheprovider`.
+572 automated tests, run with `python -m pytest tests/ -p no:cacheprovider`.
 
 Five layers, matching the plan:
 

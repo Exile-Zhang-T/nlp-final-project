@@ -35,7 +35,7 @@ import json
 import os
 import threading
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterator
 
@@ -225,6 +225,13 @@ class TailReader:
     path: Path
     offset: int = 0
     corrupt: int = 0
+    """Unreadable lines seen *in the current view of the file*.
+
+    Cleared by :meth:`reset`, because a full reload re-reads every line: leaving
+    it to accumulate would report two unreadable lines for a file that contains
+    one. The incremental path never re-reads, so it never double-counts.
+    """
+
     unsupported: int = 0
     """Records skipped because they were written by a newer build.
 
@@ -321,6 +328,7 @@ class TailReader:
         self.offset = 0
         self.replaced = False
         self._identity = None
+        self.corrupt = 0
         self.unsupported = 0
 
 

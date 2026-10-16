@@ -98,6 +98,25 @@ def test_a_torn_tail_is_moved_aside_before_the_next_append(tmp_path: Path) -> No
     assert json.loads(quarantined[0])["raw"] == '{"n": 2'
 
 
+def test_a_reload_does_not_double_count_the_same_bad_line(tmp_path: Path) -> None:
+    """A full rebuild re-reads every line, so the count must start over.
+
+    ``corrupt`` is what the doctor and the health document report as "unreadable
+    lines", and a *number of lines* that grows every time the file is reloaded
+    is worse than no number: it points at damage that is not there.
+    """
+    (tmp_path / "episodes.jsonl").write_text(
+        '{"episode_id":"ep-00001","agent_id":"a","task_id":"t","task_family":"f",'
+        '"task_description":"d","outcome":"success","score":1.0,"duration_sec":0.0}\n'
+        "{oops\n",
+        encoding="utf-8",
+    )
+    memory = AgentMemory("a", tmp_path)
+    assert memory.corrupt_lines == 1
+    memory._load_all()  # the full-rebuild path
+    assert memory.corrupt_lines == 1, "the same bad line was counted twice"
+
+
 def test_healing_a_clean_file_is_a_no_op(tmp_path: Path) -> None:
     path = tmp_path / "log.jsonl"
     append_line(path, {"n": 1})

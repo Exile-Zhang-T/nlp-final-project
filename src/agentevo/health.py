@@ -99,11 +99,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"no store at {root}", file=sys.stderr)
         return 2
 
-    if args.prometheus:
-        sys.stdout.write(prometheus(root=root, settings=settings, runs=args.runs))
-        return 0
-
-    document = health(root=root, settings=settings, runs=args.runs)
+    # Building either document can fail on the *run log* rather than on the
+    # store: `read_records` is strict on purpose, so a torn line or a record
+    # from a newer build raises instead of quietly shrinking the report. That
+    # is right for the reader and wrong as a crash -- a health check that dies
+    # with a traceback has told its supervisor nothing it can act on.
+    try:
+        if args.prometheus:
+            sys.stdout.write(prometheus(root=root, settings=settings, runs=args.runs))
+            return 0
+        document = health(root=root, settings=settings, runs=args.runs)
+    except ValueError as exc:
+        print(f"the run log cannot be read: {exc}", file=sys.stderr)
+        return 2
     if args.json:
         print(json.dumps(document, ensure_ascii=False, indent=2))
     else:

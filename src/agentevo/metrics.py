@@ -12,7 +12,6 @@ accumulates, and that is the most direct evidence the report can show.
 
 from __future__ import annotations
 
-import json
 import statistics
 import threading
 from dataclasses import dataclass, field
