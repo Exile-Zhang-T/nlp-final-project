@@ -60,8 +60,9 @@ P="/Users/zhangjintong/HKUST/nlp-final-project/integrations/dsh-plugin"
 "dsh": { "profile": { "bundles": [ …, "dsh-plugin-agentevo" ] } }
 ```
 
-**但要重启应用才会生效**：该 profile 的 HMR 配置是 `root: []`（不监视任何目录），所以运行中的
-组合会保留到重启。也可以改用应用里侧边栏的**插件**页安装/启用（同样接受本地路径）。
+**生效时机**：该 profile 的 HMR 配置是 `root: []`（不监视任何目录），所以**如果应用正开着，改动
+要等下次启动才生效**；如果它没在跑，直接打开就是新的组合。也可以改用应用里侧边栏的**插件**页
+安装/启用（同样接受本地路径）。
 
 重启后可以这样确认它真的加载了：让模型"调用 agentevo_stats 并把原始 JSON 贴出来"。
 如果启动时出现 `dsh: warning: N entry did not activate`，说明没加载成功——那是个需要修的问题，
@@ -190,6 +191,17 @@ agentevo-bridge (dsh-plugin-agentevo): failed to import
 - **注入是按文本相似度全局召回的**，没有 dsh 的"任务族"概念。任务族是模型在调用工具时自己起的名字。
 - **`AGENTEVO_DEBUG=1`** 会打印召回细节（事件、key、命中内容），排查时用。
 - 插件记录的是**结果与经验**，不是 dsh 内部的完整工具轨迹；后者 dsh 自己已经有记录。
+
+### 一条提醒：存储里已经有验证时留下的数据
+
+我验证这个插件时是**真跑**的，所以 `~/.agentevo/memory/` 里有几条真实记录（`lead`、`scribe`、
+以及更早 MCP 集成验证留下的 `dsh_check`）。它们是真的经验，不是假数据，但也不是你做的工作。
+想从干净状态开始：
+
+```bash
+python -m agentevo.bridge <<< '{"op":"stats"}'   # 先看有什么
+mv ~/.agentevo ~/.agentevo.bak                   # 或者整个挪走（可恢复）
+```
 
 ---
 
