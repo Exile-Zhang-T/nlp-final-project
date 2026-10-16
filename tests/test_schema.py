@@ -239,6 +239,38 @@ def test_migrate_refuses_to_touch_a_newer_store(tmp_path: Path) -> None:
     assert findings[0].unsupported == 1
 
 
+def test_a_repair_never_deletes_a_record_from_a_newer_build(tmp_path: Path) -> None:
+    """``--repair --migrate`` must not become data loss by accident.
+
+    The rewrite path writes back exactly what ``scan`` returned, and ``scan``
+    does not return records it cannot interpret. So a log holding *both* a torn
+    line and a future record would have the future record quietly removed by a
+    command whose whole purpose is to preserve data -- while the torn line is
+    safely quarantined. The guard has to cover the repair path too, not only
+    the migration path.
+    """
+    path = tmp_path / "log.jsonl"
+    future = json.dumps({"a": 1, SCHEMA_KEY: SCHEMA_VERSION + 3})
+    path.write_text(f'{{"b": 2}}\n{future}\n{{broken\n', encoding="utf-8")
+
+    findings = doctor.examine(tmp_path, repair=True, migrate=True)
+    assert path.read_text(encoding="utf-8").count(future) == 1, (
+        "a record from a newer build was deleted by a repair"
+    )
+    assert findings[0].unsupported == 1
+    assert not findings[0].repaired
+    assert "newer build" in doctor.render(findings, root=tmp_path)
+
+
+def test_a_repair_still_works_when_there_is_no_future_record(tmp_path: Path) -> None:
+    """The guard above must not disable the repair it is guarding."""
+    path = tmp_path / "log.jsonl"
+    path.write_text('{"b": 2}\n{broken\n', encoding="utf-8")
+    findings = doctor.examine(tmp_path, repair=True)
+    assert findings[0].repaired
+    assert len(read_records(path)) == 1
+
+
 def test_the_reporting_reader_refuses_a_newer_record(tmp_path: Path) -> None:
     """Report readers stay strict -- a quietly short table is worse than none."""
     path = tmp_path / "runs.jsonl"

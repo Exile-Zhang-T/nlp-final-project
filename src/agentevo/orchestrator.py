@@ -442,12 +442,17 @@ class Orchestrator:
         agent_locks = {name: threading.Lock() for name in self.agents}
         completed = 0
 
-        def execute(step: PlanStep, spec: TaskSpec, lock: threading.Lock) -> StepResult:
+        def execute(
+            step: PlanStep,
+            spec: TaskSpec,
+            lock: threading.Lock,
+            attempt_index: int,
+        ) -> StepResult:
             try:
                 return self._execute_step(
                     step,
                     spec,
-                    attempt_index=attempts[spec.family],
+                    attempt_index=attempt_index,
                     use_memory=use_memory,
                     run_label=run_label,
                 )
@@ -471,7 +476,16 @@ class Orchestrator:
                     del pending[task_id]
                     spec = spec_of[task_id]
                     attempts[spec.family] = attempts.get(spec.family, 0) + 1
-                    running[pool.submit(execute, step, spec, lock)] = task_id
+                    # The index is read *here*, at submission, and carried into
+                    # the worker. Reading ``attempts[spec.family]`` inside the
+                    # worker instead makes the recorded value depend on what the
+                    # scheduler submitted meanwhile: with four tasks of one
+                    # family in flight, every one of them can end up claiming to
+                    # be attempt 4. That number is not decoration -- the
+                    # report's evolution curve groups by it.
+                    running[
+                        pool.submit(execute, step, spec, lock, attempts[spec.family])
+                    ] = task_id
                     started_any = True
                 if not running:
                     if not started_any:

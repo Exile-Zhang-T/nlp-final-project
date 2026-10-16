@@ -265,6 +265,36 @@ def test_distillation_is_why_the_schedule_matters(tmp_path: Path) -> None:
     assert len(parallel.metrics.records()) == len(specs)
 
 
+def test_the_recorded_attempt_index_belongs_to_the_task_that_ran(
+    tmp_path: Path,
+) -> None:
+    """The attempt number is part of the evidence, not decoration.
+
+    The report's evolution curve groups runs by ``attempt_index`` -- "the third
+    time this family was tried" is the whole basis of the claim that memory
+    compounds. Reading that counter inside the worker instead of carrying it
+    from the submission made it depend on how far the scheduler had got: with
+    four tasks of one family in flight, every one of them could record itself
+    as attempt 4, and the curve would then say something that never happened.
+    """
+    from collections import defaultdict
+
+    scenario, _ = _slow_scenario(tmp_path / "run", delay=0.05)
+    specs = load_dev_set()
+    scenario.run_specs(specs, run_label="par", parallel=4, distill_every=0)
+
+    by_family: dict[str, list[int]] = defaultdict(list)
+    for record in scenario.metrics.records():
+        by_family[record.task_family].append(record.attempt_index)
+
+    assert by_family, "no runs were recorded"
+    for family, indexes in by_family.items():
+        assert sorted(indexes) == list(range(1, len(indexes) + 1)), (
+            f"{family} recorded attempt indexes {sorted(indexes)} for "
+            f"{len(indexes)} runs; each attempt must be numbered once, in order"
+        )
+
+
 def test_parallel_is_off_unless_someone_asks_for_it(tmp_path: Path) -> None:
     """The safety property behind the finding above.
 

@@ -571,6 +571,41 @@ MUTATIONS: tuple[Mutation, ...] = (
             "task disappears from the board and nobody picks it up"
         ),
     ),
+    Mutation(
+        name="parallel-reads-the-attempt-counter-in-the-worker",
+        path="src/agentevo/orchestrator.py",
+        old=(
+            "        ) -> StepResult:\n"
+            "            try:\n"
+            "                return self._execute_step(\n"
+            "                    step,\n"
+            "                    spec,\n"
+            "                    attempt_index=attempt_index,"
+        ),
+        new=(
+            "        ) -> StepResult:\n"
+            "            try:\n"
+            "                return self._execute_step(\n"
+            "                    step,\n"
+            "                    spec,\n"
+            "                    attempt_index=attempts[spec.family],"
+        ),
+        breaks=(
+            "the recorded attempt number depends on how far the scheduler got "
+            "rather than on which task ran, so the report's evolution curve "
+            "groups by a number that never happened"
+        ),
+    ),
+    Mutation(
+        name="doctor-repairs-a-log-it-cannot-read",
+        path="src/agentevo/doctor.py",
+        old="        if unsupported:\n            # Never rewrite a log",
+        new="        if False:\n            # Never rewrite a log",
+        breaks=(
+            "--repair deletes the records it cannot interpret -- the newest "
+            "lines in the store -- and reports the store as cleaned"
+        ),
+    ),
 )
 
 

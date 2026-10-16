@@ -107,6 +107,13 @@ def examine(
         rewrite_needed = repair and len(bad) > 0
         if migrate and not unsupported and finding.version != SCHEMA_VERSION:
             rewrite_needed = True
+        if unsupported:
+            # Never rewrite a log that contains records this build cannot read.
+            # ``rewrite`` writes back only what ``scan`` returned, so those
+            # records would simply be gone -- "repair" would be data loss
+            # dressed as maintenance, and they are the newest lines in the
+            # store. An unreadable line is safe to quarantine; this is not.
+            rewrite_needed = False
         if rewrite_needed:
             if bad:
                 _quarantine(path, bad)
