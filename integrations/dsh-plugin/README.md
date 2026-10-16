@@ -49,8 +49,23 @@ P="/Users/zhangjintong/HKUST/nlp-final-project/integrations/dsh-plugin"
 "$DSH" --profile headless "…" # 一次性任务，用于脚本/验证
 ```
 
-**桌面应用（`DeepSeek Harness.app`）的 `desktop` profile 由应用独占管理**，命令行装不进去。
-那种情况下用应用里侧边栏的**插件**页安装（它同样接受本地路径）。
+### 桌面应用（大多数人用的那个）
+
+`desktop` profile 由应用独占管理：**命令行不能启动它**（`dsh --profile desktop` 会被拒绝），
+但**安装可以**——`dsh plugin --profile desktop add <路径>` 是有效的，我实测过。装完
+`package.json` 里会多出：
+
+```json
+"dependencies": { "dsh-plugin-agentevo": "link:/…/integrations/dsh-plugin" },
+"dsh": { "profile": { "bundles": [ …, "dsh-plugin-agentevo" ] } }
+```
+
+**但要重启应用才会生效**：该 profile 的 HMR 配置是 `root: []`（不监视任何目录），所以运行中的
+组合会保留到重启。也可以改用应用里侧边栏的**插件**页安装/启用（同样接受本地路径）。
+
+重启后可以这样确认它真的加载了：让模型"调用 agentevo_stats 并把原始 JSON 贴出来"。
+如果启动时出现 `dsh: warning: N entry did not activate`，说明没加载成功——那是个需要修的问题，
+不要将就。
 
 ---
 
