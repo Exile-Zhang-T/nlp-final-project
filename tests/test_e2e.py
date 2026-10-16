@@ -381,8 +381,24 @@ def test_report_renders_every_required_section(tmp_path: Path) -> None:
 
 
 def test_report_flags_meaningless_mock_timings(tmp_path: Path) -> None:
+    """The caveat must key on *who ran it*, not on how fast it looked.
+
+    This test used to run only the three cheapest tasks, whose mean duration is
+    under a millisecond -- so it kept passing even when the condition was
+    ``mean_duration_sec < 0.001``, which is the bug: the caveat then vanishes
+    for exactly the mock runs that really spawn a process. A mutation that
+    restores that condition survived until this test was fixed; it now runs a
+    ``code_execution`` task and asserts the timings are non-trivial first, so
+    the assertion can only pass for the right reason.
+    """
     scenario = build_scenario(tmp_path / "run")
-    scenario.run_specs(load_dev_set()[:3], run_label="r", distill_every=1)
+    specs = [spec for spec in load_dev_set() if spec.family == "code_execution"][:1]
+    specs += load_dev_set()[:2]
+    scenario.run_specs(specs, run_label="r", distill_every=1)
+    assert scenario.metrics.overall().mean_duration_sec > 0.001, (
+        "this test is only meaningful with timings above one millisecond; "
+        "without a code_execution task it would pass on the buggy condition"
+    )
     text = render_report(metrics=scenario.metrics)
     assert "Timing caveat" in text
 

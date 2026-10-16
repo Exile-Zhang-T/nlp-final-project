@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agentevo</title>
+<style>
+  :root {
+    --bg: #0f1117; --panel: #161a23; --panel-2: #1b2130; --line: #262d3b;
+    --text: #d7dbe4; --muted: #8b93a5; --accent: #6ea8fe; --ok: #4ade80;
+    --warn: #fbbf24; --bad: #f87171; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.55 -apple-system, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  a { color: var(--accent); }
+  header {
+    position: sticky; top: 0; z-index: 5; background: rgba(15,17,23,.94);
+    backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); padding: 12px 18px;
+  }
+  .title { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+  .title h1 { font-size: 16px; margin: 0; letter-spacing: .02em; }
+  .title .sub { color: var(--muted); font-size: 12px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  input[type=text], select {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 7px; padding: 7px 10px; font: inherit;
+  }
+  input[type=text] { min-width: 260px; }
+  .toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+  button {
+    background: var(--accent); color: #08111f; border: 0; border-radius: 7px;
+    padding: 8px 16px; font: inherit; font-weight: 600; cursor: pointer;
+  }
+  button:disabled { opacity: .5; cursor: default; }
+  button.ghost { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); font-weight: 500; }
+  .bar { height: 3px; background: var(--panel-2); border-radius: 2px; overflow: hidden; margin-top: 10px; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s; }
+  main { display: grid; grid-template-columns: 300px minmax(420px, 1fr) 340px; gap: 14px; padding: 14px 18px 40px; align-items: start; }
+  @media (max-width: 1180px) { main { grid-template-columns: 1fr; } }
+  .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  .card > h2 {
+    font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
+    margin: 0; padding: 11px 14px; border-bottom: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .card > .body { padding: 12px 14px; }
+  .pill {
+    display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 99px;
+    border: 1px solid var(--line); color: var(--muted); font-family: var(--mono);
+  }
+  .pill.ok { color: var(--ok); border-color: #23572f; }
+  .pill.warn { color: var(--warn); border-color: #5a4416; }
+  .pill.bad { color: var(--bad); border-color: #5c2727; }
+  .pill.accent { color: var(--accent); border-color: #2a4676; }
+  .row { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; }
+  .row .k { color: var(--muted); }
+  .row .v { font-family: var(--mono); }
+  .taskchips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    font-family: var(--mono); font-size: 12px; padding: 3px 8px; border-radius: 6px;
+    border: 1px solid var(--line); color: var(--muted); cursor: pointer; user-select: none;
+    background: var(--panel-2);
+  }
+  .chip.on { color: #08111f; background: var(--accent); border-color: var(--accent); }
+  .fam { margin-bottom: 8px; }
+  .fam > .name { font-size: 11px; color: var(--muted); margin-bottom: 4px; display: flex; gap: 8px; align-items: center; }
+  .fam > .name button { font-size: 10px; padding: 1px 6px; }
+  .scroll { max-height: 260px; overflow: auto; }
+  .msg { padding: 6px 0; border-bottom: 1px solid rgba(38,45,59,.5); }
+  .msg:last-child { border-bottom: 0; }
+  .msg .meta { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .msg.system .what { color: var(--muted); }
+  .msg.task .what { color: var(--accent); }
+  .msg.chat .what { color: var(--text); }
+  .msg.decision .what { color: var(--warn); }
+  .msg .sender { color: var(--text); }
+  .stream { font-family: var(--mono); font-size: 12.5px; }
+  .step { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; overflow: hidden; }
+  .step > summary { padding: 9px 12px; cursor: pointer; display: flex; gap: 10px; align-items: center; }
+  .step > summary::-webkit-details-marker { display: none; }
+  .step .inner { padding: 0 12px 12px; border-top: 1px solid var(--line); }
+  .step .name { font-family: var(--mono); }
+  .step .spacer { flex: 1; }
+  .call { font-family: var(--mono); font-size: 12px; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+  .call:last-child { border-bottom: 0; }
+  .call pre {
+    margin: 4px 0 0; padding: 7px 9px; background: #0c0f16; border: 1px solid var(--line);
+    border-radius: 6px; overflow: auto; max-height: 180px; white-space: pre-wrap;
+  }
+  .lesson { border-left: 2px solid var(--line); padding: 5px 0 5px 9px; margin: 6px 0; }
+  .lesson.active { border-left-color: var(--ok); }
+  .lesson.deprecated { border-left-color: var(--bad); opacity: .65; }
+  .lesson .stmt { font-size: 12.5px; }
+  .lesson .meta { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .empty { color: var(--muted); font-style: italic; font-size: 12.5px; }
+  .toolgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 5px; }
+  .flag { color: var(--warn); font-size: 12px; }
+  .hint { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="title">
+    <h1>agentevo</h1>
+    <span class="sub">进化式多智能体协作内核 · 本地工作台</span>
+  </div>
+  <div class="controls">
+    <input type="text" id="goal" placeholder="目标">
+    <label class="toggle"><input type="checkbox" id="memory" checked> 允许查记忆</label>
+    <label class="toggle">沙箱
+      <select id="sandbox"></select>
+    </label>
+    <label class="toggle">蒸馏每
+      <select id="distill">
+        <option value="0">关闭</option>
+        <option value="1" selected>1 个子任务</option>
+        <option value="2">2 个</option>
+        <option value="3">3 个</option>
+      </select>
+    </label>
+    <button id="run">运行</button>
+    <span class="hint" id="status"></span>
+  </div>
+  <div class="bar"><i id="progress"></i></div>
+</header>
+
+<main>
+  <div class="col">
+    <div class="card">
+      <h2>团队 <span class="pill" id="roster-count">0</span></h2>
+      <div class="body" id="roster"><div class="empty">还没开始</div></div>
+    </div>
+    <div class="card">
+      <h2>任务板 <span class="pill" id="board-count">0</span></h2>
+      <div class="body scroll" id="board"><div class="empty">还没开始</div></div>
+    </div>
+    <details class="card">
+      <summary style="padding:11px 14px;cursor:pointer;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.08em;">可选任务</summary>
+      <div class="body scroll" style="max-height:340px" id="picker"><div class="empty">加载中…</div></div>
+    </details>
+  </div>
+
+  <div class="col">
+    <div class="card">
+      <h2>共享群聊 <span class="pill" id="room-count">0</span></h2>
+      <div class="body scroll stream" id="room" style="max-height:420px"><div class="empty">还没开始</div></div>
+    </div>
+    <div class="card">
+      <h2>子任务结果 <span class="pill" id="step-count">0</span></h2>
+      <div class="body" id="steps"><div class="empty">还没开始</div></div>
+    </div>
+    <div class="card">
+      <h2>人类交互（脚本化，自动回答） <span class="pill" id="q-count">0</span></h2>
+      <div class="body" id="questions"><div class="empty">这一轮没人被问到</div></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card">
+      <h2>记忆</h2>
+      <div class="body" id="memory"><div class="empty">还没开始</div></div>
+    </div>
+    <div class="card">
+      <h2>指标</h2>
+      <div class="body" id="metrics"><div class="empty">还没开始</div></div>
+    </div>
+    <div class="card">
+      <h2>能力清单</h2>
+      <div class="body" id="tools"><div class="empty">加载中…</div></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let OPTIONS = null;
+let SELECTED = new Set();
+let POLL = null;
+
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function outcomePill(outcome) {
+  if (!outcome) return '<span class="pill">未运行</span>';
+  const cls = outcome === "success" ? "ok" : outcome === "partial" ? "warn" : "bad";
+  return `<span class="pill ${cls}">${esc(outcome)}</span>`;
+}
+
+async function loadOptions() {
+  const res = await fetch("/api/options");
+  OPTIONS = await res.json();
+  $("goal").value = OPTIONS.defaults.goal;
+  $("memory").checked = OPTIONS.defaults.memory;
+  $("sandbox").innerHTML = OPTIONS.sandboxes.map((s) =>
+    `<option value="${esc(s.name)}"${s.name === OPTIONS.defaults.sandbox ? " selected" : ""}>` +
+    `${esc(s.name)}${s.available ? "" : "（不可用）"}</option>`).join("");
+  $("distill").value = String(OPTIONS.defaults.distill_every);
+  SELECTED = new Set(OPTIONS.defaults.task_ids);
+  renderPicker();
+  renderTools();
+}
+
+function renderPicker() {
+  $("picker").innerHTML = OPTIONS.families.map((fam) => {
+    const chips = fam.tasks.map((t) => {
+      const on = SELECTED.has(t.task_id) ? " on" : "";
+      return `<span class="chip${on}" data-task="${esc(t.task_id)}" title="${esc(t.description)}">${esc(t.task_id)}</span>`;
+    }).join("");
+    return `<div class="fam"><div class="name">${esc(fam.name)}
+      <button class="ghost" data-fam="${esc(fam.name)}" data-mode="all">全选</button>
+      <button class="ghost" data-fam="${esc(fam.name)}" data-mode="none">清空</button>
+      </div><div class="taskchips">${chips}</div></div>`;
+  }).join("");
+
+  $("picker").querySelectorAll(".chip").forEach((chip) => {
+    chip.onclick = () => {
+      const id = chip.dataset.task;
+      if (SELECTED.has(id)) SELECTED.delete(id); else SELECTED.add(id);
+      renderPicker();
+    };
+  });
+  $("picker").querySelectorAll("button[data-fam]").forEach((btn) => {
+    btn.onclick = () => {
+      const fam = OPTIONS.families.find((f) => f.name === btn.dataset.fam);
+      fam.tasks.forEach((t) => btn.dataset.mode === "all"
+        ? SELECTED.add(t.task_id) : SELECTED.delete(t.task_id));
+      renderPicker();
+    };
+  });
+}
+
+function renderTools() {
+  $("tools").innerHTML = OPTIONS.tools.map((t) =>
+    `<div class="row"><span class="k" style="font-family:var(--mono)">${esc(t.name)}</span>` +
+    `<span class="v">${t.needs_network ? "网络" : t.needs_human ? "人类" : ""}</span></div>`).join("");
+}
+
+async function startRun() {
+  if (!SELECTED.size) { $("status").textContent = "先选至少一个任务"; return; }
+  $("run").disabled = true;
+  $("status").textContent = "启动中…";
+  const body = {
+    task_ids: [...SELECTED],
+    memory: $("memory").checked,
+    sandbox: $("sandbox").value,
+    distill_every: Number($("distill").value),
+    goal: $("goal").value,
+  };
+  const res = await fetch("/api/runs", { method: "POST", body: JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) { $("status").textContent = data.error || "启动失败"; $("run").disabled = false; return; }
+  poll(data.run_id);
+}
+
+function poll(runId) {
+  clearInterval(POLL);
+  const tick = async () => {
+    const res = await fetch(`/api/runs/${runId}`);
+    if (!res.ok) { clearInterval(POLL); $("status").textContent = "运行丢失"; $("run").disabled = false; return; }
+    const snap = await res.json();
+    render(snap);
+    if (snap.status !== "running") {
+      clearInterval(POLL);
+      $("run").disabled = false;
+      $("status").textContent = snap.status === "done" ? `完成，用时 ${snap.elapsed}s` : `出错：${snap.error}`;
+    }
+  };
+  tick();
+  POLL = setInterval(tick, 400);
+}
+
+function render(s) {
+  $("progress").style.width = (s.total ? (100 * s.completed / s.total) : 0) + "%";
+  if (s.status === "running") $("status").textContent = `运行中 ${s.completed}/${s.total}`;
+
+  $("roster-count").textContent = s.roster.length;
+  $("roster").innerHTML = s.roster.length ? s.roster.map((m) =>
+    `<div class="row"><span class="k">${esc(m.role)} · <span style="color:var(--text)">${esc(m.name)}</span></span>` +
+    `<span class="pill">${esc(m.status)}</span></div>` +
+    `<div class="hint" style="margin:-2px 0 6px">${esc((m.skills || []).join(", ") || "—")}</div>`).join("")
+    : '<div class="empty">还没开始</div>';
+
+  $("board-count").textContent = s.board.length;
+  $("board").innerHTML = s.board.length ? s.board.map((t) =>
+    `<div class="row"><span class="k" style="font-family:var(--mono)">${esc(t.task_id)}</span>` +
+    `<span>${t.owner ? `<span class="pill">${esc(t.owner)}</span> ` : ""}` +
+    `<span class="pill ${t.status === "done" ? "ok" : t.status === "in_progress" ? "accent" : ""}">${esc(t.status)}</span></span></div>`).join("")
+    : '<div class="empty">还没开始</div>';
+
+  $("room-count").textContent = s.room.length;
+  $("room").innerHTML = s.room.length ? s.room.map((m) =>
+    `<div class="msg ${esc(m.message_kind)}"><span class="meta">[${String(m.sequence).padStart(3, "0")}]</span> ` +
+    `<span class="sender">${esc(m.sender)}</span>` +
+    `${m.message_kind === "chat" ? "" : ` <span class="pill">${esc(m.message_kind)}</span>`}` +
+    `<div class="what">${esc(m.content)}</div></div>`).join("")
+    : '<div class="empty">还没开始</div>';
+
+  $("step-count").textContent = s.steps.length;
+  $("steps").innerHTML = s.steps.length ? s.steps.map((step) => {
+    const recalled = step.recalled.length
+      ? step.recalled.map((r) => `<span class="pill accent">${esc(r.ref_id)} · ${r.score}</span>`).join(" ")
+      : '<span class="hint">没有召回任何经验</span>';
+    const calls = step.invocations.length ? step.invocations.map((c) =>
+      `<div class="call"><span class="pill ${c.ok ? "ok" : "bad"}">${c.ok ? "ok" : "fail"}</span> ` +
+      `<b>${esc(c.tool)}</b> ${esc(JSON.stringify(c.args || {})).slice(0, 160)}` +
+      `${c.error ? `<div class="flag">${esc(c.error)}</div>` : ""}` +
+      `${c.output ? `<pre>${esc(c.output)}</pre>` : ""}</div>`).join("")
+      : '<div class="hint">没有工具调用</div>';
+    return `<details class="step"><summary>
+        <span class="name">${esc(step.task_id)}</span>
+        <span class="pill">${esc(step.owner || "?")}</span>
+        ${outcomePill(step.outcome)}
+        <span class="spacer"></span>
+        <span class="hint">${step.tools} 次工具</span>
+      </summary><div class="inner">
+        <div class="hint" style="margin-bottom:6px">${esc(step.family)} · 看板状态 ${esc(step.status)}</div>
+        <div class="row"><span class="k">召回</span><span class="v">${recalled}</span></div>
+        ${step.error ? `<div class="flag" style="margin-top:6px">${esc(step.error)}</div>` : ""}
+        <div style="margin-top:8px">${calls}</div>
+      </div></details>`;
+  }).join("") : '<div class="empty">还没开始</div>';
+
+  $("q-count").textContent = s.questions.length;
+  $("questions").innerHTML = s.questions.length ? s.questions.map((q) =>
+    `<div class="row"><span class="k">${esc(q.agent)}${q.critical ? "（关键动作）" : ""}</span>` +
+    `<span class="pill">${esc(q.answer)}</span></div><div class="hint" style="margin:-2px 0 8px">${esc(q.text)}</div>`).join("")
+    : '<div class="empty">这一轮没人被问到</div>';
+
+  const mem = Object.entries(s.memory || {});
+  $("memory").innerHTML = mem.length ? mem.map(([name, m]) => {
+    const lessons = m.lessons.length ? m.lessons.map((l) =>
+      `<div class="lesson ${esc(l.status)}">
+        <div class="meta">${esc(l.lesson_id)} · ${esc(l.family)} · ${esc(l.kind)} · 权重 ${l.weight} · 用过 ${l.used} 次成功 ${l.success}</div>
+        <div class="stmt">${esc(l.statement)}</div></div>`).join("")
+      : '<div class="empty">还没有学到东西</div>';
+    return `<div style="margin-bottom:12px">
+      <div class="row"><span class="k">${esc(name)}</span>
+      <span class="v">${m.episodes} 次经历 · ${m.lessons_active} 条有效经验 · ${m.skills_total} 个技能</span></div>
+      ${lessons}</div>`;
+  }).join("") : '<div class="empty">还没开始</div>';
+
+  const k = s.metrics || {};
+  $("metrics").innerHTML = k.runs ? `
+    <div class="row"><span class="k">完成率</span><span class="v">${(100 * k.completion_rate).toFixed(1)}% (${k.successes}/${k.runs})</span></div>
+    <div class="row"><span class="k">平均工具调用</span><span class="v">${k.mean_tool_calls}</span></div>
+    <div class="row"><span class="k">提问次数</span><span class="v">${k.human_questions}</span></div>
+    <div class="row"><span class="k">召回过的运行</span><span class="v">${k.runs_with_recall} / ${k.runs}</span></div>`
+    : '<div class="empty">还没开始</div>';
+}
+
+$("run").onclick = startRun;
+loadOptions();
+</script>
+</body>
+</html>

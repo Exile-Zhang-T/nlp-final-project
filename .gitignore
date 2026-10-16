@@ -12,6 +12,9 @@ dist/
 # metrics here. The committed evidence is docs/report.md, not this.
 .eval-work/
 
+# Web workbench scratch space: one directory per run started from the UI.
+.ui-runs/
+
 # Secrets. The real backend reads DEEPSEEK_API_KEY from the environment; never
 # let a .env file reach the repository.
 .env

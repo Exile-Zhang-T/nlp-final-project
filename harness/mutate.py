@@ -364,13 +364,35 @@ MUTATIONS: tuple[Mutation, ...] = (
         path="src/agentevo/report.py",
         old="    if overall.runs and mock_runs == overall.runs:\n",
         new=(
-            "    if overall.runs and mock_runs == overall.runs "
-            "and overall.mean_duration_sec < 0.001:\n"
+            # Faithful to the original bug: the caveat keyed on the clock, so a
+            # mock report whose real subprocesses push the mean above a
+            # millisecond lost it. Guarding only the first branch was not a
+            # faithful mutation -- the `elif mock_runs:` branch still emitted a
+            # caveat, so it survived for the wrong reason.
+            "    mock_runs = 0 if overall.mean_duration_sec >= 0.001 else mock_runs\n"
+            "    if overall.runs and mock_runs == overall.runs:\n"
         ),
         breaks=(
             "a mock report that really spawned processes loses its timing "
             "caveat, which is exactly when the caveat is needed"
         ),
+    ),
+    Mutation(
+        name="ui-accepts-any-task-id",
+        path="ui/server.py",
+        old="            if name not in self._tasks:\n",
+        new="            if False:\n",
+        breaks=(
+            "the page can ask for a task that does not exist; the request is "
+            "accepted and the run dies in the worker instead of at the door"
+        ),
+    ),
+    Mutation(
+        name="ui-run-cap-removed",
+        path="ui/server.py",
+        old="        if len(task_ids) > MAX_TASKS_PER_RUN:\n",
+        new="        if False:\n",
+        breaks="one click can queue the entire development set",
     ),
 )
 
@@ -385,7 +407,43 @@ class Outcome:
 def _prepare(workdir: Path) -> None:
     shutil.copytree(ROOT / "src", workdir / "src")
     shutil.copytree(ROOT / "tests", workdir / "tests")
+    # The suite imports three trees, not one: the package under test (`src/`),
+    # the web workbench (`ui/`, exercised by `tests/test_ui.py`), and the
+    # harness itself (`tests/test_calibrate.py` loads `harness/calibrate.py` by
+    # path). A copy missing any of them fails at *collection*, and every
+    # mutation is then reported as "killed" for a reason that has nothing to do
+    # with the mutation -- which is exactly what happened here until the
+    # baseline check below was added.
+    shutil.copytree(ROOT / "ui", workdir / "ui")
+    shutil.copytree(ROOT / "harness", workdir / "harness")
     shutil.copy(ROOT / "pyproject.toml", workdir / "pyproject.toml")
+
+
+def check_baseline(*, timeout: float) -> str | None:
+    """Run the *unmutated* copy once. Returns a complaint, or None if it passes.
+
+    Without this the whole exercise can be silently invalid: a suite that is
+    already broken (an import error, a missing file in the copy) fails under
+    every mutation, and every row reads "killed" while proving nothing. A
+    survived mutation is only meaningful if the starting point was green.
+    """
+    with tempfile.TemporaryDirectory(prefix="agentevo-baseline-") as raw:
+        workdir = Path(raw)
+        _prepare(workdir)
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-m", "pytest", "tests/", "-p", "no:cacheprovider", "-q"],
+                cwd=workdir,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            return f"the unmutated suite did not finish within {timeout:.0f}s"
+        if proc.returncode == 0:
+            return None
+        tail = "\n".join(proc.stdout.splitlines()[-12:])
+        return f"the unmutated suite already fails:\n{tail}"
 
 
 def run_mutation(mutation: Mutation, *, timeout: float, follow: bool) -> Outcome:
@@ -513,6 +571,19 @@ def main(argv: list[str] | None = None) -> int:
     if not selected:
         print(f"no mutations match {args.filter!r}", file=sys.stderr)
         return 2
+
+    print("baseline (unmutated copy) ... ", end="", flush=True)
+    complaint = check_baseline(timeout=args.timeout)
+    if complaint is not None:
+        print("FAILED")
+        print(f"  {complaint}", file=sys.stderr)
+        print(
+            "  Refusing to run: every mutation would be counted as 'killed' by a "
+            "suite that is already red.",
+            file=sys.stderr,
+        )
+        return 2
+    print("green")
 
     outcomes: list[Outcome] = []
     for mutation in selected:

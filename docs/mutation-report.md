@@ -4,8 +4,8 @@ Each row is a deliberate defect injected into a private copy of the
 source tree. A row that is *killed* is a behaviour the suite defends;
 a row that *survives* is a behaviour nothing checks.
 
-- Mutations: 31
-- Killed: 31
+- Mutations: 33
+- Killed: 33
 - Survived: 0
 - Unusable anchors: 0
 
@@ -44,6 +44,8 @@ Mutation score: **100.0%**.
 | `docker-timeout-leaves-the-container-running` | `src/agentevo/sandbox.py` | ✅ killed | a timed-out command keeps running inside the container and keeps writing to the mounted workspace after the call returned |
 | `ask-user-invents-a-human` | `src/agentevo/tools.py` | ✅ killed | an unattended ask_user reports ok with a canned 'human answered' line, and the run counts a consultation that never happened |
 | `report-timing-caveat-on-duration` | `src/agentevo/report.py` | ✅ killed | a mock report that really spawned processes loses its timing caveat, which is exactly when the caveat is needed |
+| `ui-accepts-any-task-id` | `ui/server.py` | ✅ killed | the page can ask for a task that does not exist; the request is accepted and the run dies in the worker instead of at the door |
+| `ui-run-cap-removed` | `ui/server.py` | ✅ killed | one click can queue the entire development set |
 
 ## Survivors
 
