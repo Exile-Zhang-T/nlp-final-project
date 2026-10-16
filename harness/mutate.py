@@ -606,6 +606,27 @@ MUTATIONS: tuple[Mutation, ...] = (
             "lines in the store -- and reports the store as cleaned"
         ),
     ),
+    Mutation(
+        name="deploy-plist-is-not-well-formed-xml",
+        path="deploy/com.agentevo.health.plist",
+        old="  A periodic health check for the agentevo store.",
+        new="  A periodic health check -- for the agentevo store.",
+        breaks=(
+            "the unit file stops being well-formed XML over an illegal comment, "
+            "and `plutil -lint` accepts it anyway -- so which tool looks at the "
+            "file decides whether it works"
+        ),
+    ),
+    Mutation(
+        name="deploy-timer-names-the-wrong-unit",
+        path="deploy/agentevo-health.timer",
+        old="Unit=agentevo-health.service",
+        new="Unit=agentevo-health.servce",
+        breaks=(
+            "the timer activates a unit that does not exist, so the schedule "
+            "silently runs nothing"
+        ),
+    ),
 )
 
 
@@ -631,6 +652,11 @@ def _prepare(workdir: Path) -> None:
     # harness does -- and for the same reason, a mutation inside it has to be
     # possible, which means it has to live under the copied tree.
     shutil.copytree(ROOT / "integrations", workdir / "integrations")
+    # `tests/test_deploy.py` parses the unit files by path, so `deploy/` is a
+    # third tree the suite loads. This is the same trap the baseline check was
+    # added for, one directory over: leave it out and every mutation is
+    # "killed" by a collection error that has nothing to do with the mutation.
+    shutil.copytree(ROOT / "deploy", workdir / "deploy")
     shutil.copy(ROOT / "pyproject.toml", workdir / "pyproject.toml")
 
 

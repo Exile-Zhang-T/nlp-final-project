@@ -2,6 +2,8 @@
 # the schedule and the failure appear in one place: `systemctl list-timers`
 # shows when it last ran, and `journalctl -u agentevo-health` shows what it
 # said.
+#
+# Replace __CHECKOUT__ before installing; it points at the deploy README.
 [Unit]
 Description=run the agentevo health check every 15 minutes
 Documentation=file:__CHECKOUT__/deploy/README.md

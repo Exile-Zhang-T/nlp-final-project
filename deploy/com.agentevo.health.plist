@@ -4,8 +4,8 @@
 <!--
   A periodic health check for the agentevo store.
 
-  Replace __USER__ and __CHECKOUT__ before loading. Test it by hand first --
-  a unit file that has never been run is a guess:
+  Replace __USER__ and __CHECKOUT__ before loading. Test it by hand first,
+  because a unit file that has never been run is a guess:
 
     launchctl load ~/Library/LaunchAgents/com.agentevo.health.plist
     launchctl start com.agentevo.health
@@ -14,6 +14,11 @@
   Exit code 2 means the store is damaged; 3 means the configuration cannot be
   read. Either way it lands in the log and in `launchctl list` as a non-zero
   status, which is the point: a check nobody reads is not a check.
+
+  Note for anyone editing this: an XML comment may not contain a double
+  hyphen, which is why the sentences above avoid them. `plutil -lint` accepts
+  the file either way, but a real XML parser does not, and that difference is
+  not something to discover during a demo.
 -->
 <plist version="1.0">
 <dict>

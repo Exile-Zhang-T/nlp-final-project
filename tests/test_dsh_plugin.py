@@ -223,17 +223,29 @@ def test_the_installed_host_matches_the_verified_one() -> None:
     )
 
 
-def test_the_python_side_of_the_plugin_is_reachable() -> None:
+def test_the_python_side_of_the_plugin_is_reachable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The bridge shells out to a module that has to exist.
 
     ``activate.mjs`` exercises this with a good interpreter; this asserts the
     contract directly, so a rename on the Python side fails here rather than as
     an empty tool result in a session.
+
+    ``AGENTEVO_ROOT`` is redirected: without that this test reads -- and, via
+    the shared store it creates, *writes* -- the developer's real store under
+    the home directory. A test suite that mutates the thing it is testing
+    leaves a mark that is invisible until someone goes looking for where those
+    files came from.
     """
     import importlib
 
+    monkeypatch.setenv("AGENTEVO_ROOT", str(tmp_path / "store"))
     module = importlib.import_module("agentevo.bridge")
     assert hasattr(module, "handle")
     assert "recall" in module.OPERATIONS
-    assert module.handle({"op": "stats"})["root"]
+    stats = module.handle({"op": "stats"})
+    assert stats["root"] == str(tmp_path / "store"), (
+        "the bridge ignored AGENTEVO_ROOT, so this test touched the real store"
+    )
     assert "unknown op" in module.handle({"op": "nonsense"})["error"]

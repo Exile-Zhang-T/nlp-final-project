@@ -288,11 +288,11 @@ metrics → report.md
 
 ## 6. Testing
 
-572 automated tests, run with `python -m pytest tests/ -p no:cacheprovider`.
+579 automated tests, run with `python -m pytest tests/ -p no:cacheprovider`.
 
 Five layers, matching the plan:
 
-(A sixth was added later: **mutation testing** — `harness/mutate.py` injects 51
+(A sixth was added later: **mutation testing** — `harness/mutate.py` injects 53
 deliberate defects into a throwaway copy and requires the suite to go red for
 each. It answers "do these tests catch anything", which coverage cannot.)
 
@@ -351,7 +351,7 @@ are exactly the class the suite is meant to catch:
 | Routing does not learn | Memory improves *how*, not *who* | Let `lessons` inform owner selection |
 | ~~The prune threshold never fires on rare families~~ | A family attempted fewer than five times could never retire bad advice | **Done** — the floor adapts to the family's sample size (`evidence_floor`, 3–5). It is guarded by the `adaptive-retirement-floor` mutation, and §3.4 above documents the rule |
 | Dev-set criteria are structural, not semantic | A well-formatted but wrong answer passes | Add an optional semantic check layer |
-| Mutation testing is hand-written (51 mutations, all killed) | It covers behaviours I thought to attack, not the ones I did not | Attach an automatic generator (mutmut / cosmic-ray) and triage the equivalent mutants |
+| Mutation testing is hand-written (53 mutations, all killed) | It covers behaviours I thought to attack, not the ones I did not | Attach an automatic generator (mutmut / cosmic-ray) and triage the equivalent mutants |
 | ~~Mutation results were trustworthy~~ | The harness copied only `src/` and `tests/`, while the suite also loads `harness/calibrate.py` by path (and, at the time, imported `ui/`). The copy failed at collection, so **every** mutation was reported as killed for an unrelated reason, and nothing checked the starting point | **Fixed** — every tree the suite loads is copied and `check_baseline()` refuses to run against a suite that is already red. The first honest run found one survivor, which exposed both a weak test and an unfaithful mutation (see 技术报告 §16) |
 | Independent review did not happen | Self-review has systematic blind spots. Sub-agents execute but receive no task text — reproduced twice, most recently with a one-line probe that asked for a fixed reply, which came back "I don't have a task yet" | Re-run the reviewer agents when task delivery works; see `docs/审查说明书.md` §9 and 技术报告 §20b. **No claim in this repository rests on an independent review** |
 | ~~No dsh plugin integration yet~~ | The system was standalone | **Done** — two paths: an MCP server (tools only) and a Cordis plugin (tools plus automatic prompt injection). A release-candidate host is a real risk, so the plugin declares the host surfaces it uses, probes them at activation, degrades with a message naming what is missing, and records the version it was verified against — a drift test compares that against `dsh --version`. Remaining limit: the probe guarantees it will not break *silently*, not that it will heal itself |
