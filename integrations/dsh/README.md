@@ -87,4 +87,4 @@ python integrations/dsh/make_patch.py --install
 
 - **记忆目录**默认 `~/.agentevo/memory`，一个 agent 一个子目录。用 `--memory-root` 改。
 - dsh 的 stdio 桥会在启动子进程前**剥离看起来像凭据的环境变量**。agentevo 的 MCP server 不需要任何凭据，所以不受影响。
-- dsh 处于开发者预览阶段，本集成测试于 `@deepseek-ai/dsh@0.2.0-rc.2`。接口若变更，`--dump-config` 是最快的排查入口。
+- dsh 处于开发者预览阶段，本集成测试于 `@deepseek-ai/dsh@0.2.0-rc.2`，`0.2.1-rc.2` 上重跑通过。接口若变更，`--dump-config` 是最快的排查入口。

@@ -114,6 +114,40 @@ function check(label, condition, detail = "") {
   }
 }
 
+// --- a host whose service getters throw -----------------------------------
+{
+  const warn = console.warn;
+  const warnings = [];
+  console.warn = (line) => warnings.push(String(line));
+  try {
+    // A dependency-injection container may implement a service as a getter
+    // that throws when it is not ready. Probing must survive that: the point
+    // of the probe is to report what is missing instead of taking the session
+    // down, and an exception here would escape from `apply` -- the exact
+    // failure mode this plugin's header documents.
+    const ctx = {
+      get tools() {
+        throw new Error("service 'tools' is not available in this context");
+      },
+      get systemPrompt() {
+        throw new Error("service 'systemPrompt' is not available");
+      },
+      on: () => {},
+    };
+    const disposer = apply(ctx, {});
+    check("a throwing service getter does not abort apply", typeof disposer === "function");
+    check(
+      "a throwing getter is reported as missing",
+      warnings.length === 1 &&
+        warnings[0].includes("tools.register") &&
+        warnings[0].includes("MCP"),
+      warnings.join(" | "),
+    );
+  } finally {
+    console.warn = warn;
+  }
+}
+
 // --- the contract itself --------------------------------------------------
 {
   check("a verified dsh version is recorded", /^\d+\.\d+\.\d+/.test(VERIFIED_DSH));

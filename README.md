@@ -115,7 +115,7 @@ PYTHONPATH=src python -m agentevo.health --root ~/.agentevo --prometheus   # 给
 PYTHONPATH=src python -m agentevo.doctor --root ~/.agentevo --migrate      # 把旧格式日志升到 v2
 
 # 6h. 验证浏览器插件真的能装载（含残缺宿主的两条降级路径）
-node integrations/dsh-plugin/test/activate.mjs        # 18/18
+node integrations/dsh-plugin/test/activate.mjs        # 20/20
 
 # 7. 用真实 DeepSeek 模型跑一遍（需要 API key，约 15 分钟）
 export DEEPSEEK_API_KEY=...     # 从不写入仓库

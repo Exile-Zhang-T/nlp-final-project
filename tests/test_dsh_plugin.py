@@ -1,6 +1,6 @@
 """The browser plugin's contract with an experimental host.
 
-DeepSeek Harness is at ``0.2.0-rc.2``. A release candidate can move any surface
+DeepSeek Harness is at ``0.2.1-rc.2``. A release candidate can move any surface
 it likes, and the way this plugin finds out is the worst possible one: dsh
 prints ``1 entry did not activate``, or says nothing at all, and the only
 symptom is that a prompt section is quietly missing.

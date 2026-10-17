@@ -45,13 +45,24 @@ export const inject = ["tools", "systemPrompt"];
 /**
  * The dsh runtime this plugin was last verified against.
  *
- * dsh is at `0.2.0-rc.2`, which is a release candidate: the surfaces below can
- * change between builds, and when they do the first symptom is the one this
- * file's header describes -- `1 entry did not activate` with no explanation.
- * Recording the version turns "it broke" into "it broke after an upgrade from
- * the version that was tested", which is a diagnosis rather than a guess.
+ * dsh is a release candidate: the surfaces below can change between builds,
+ * and when they do the first symptom is the one this file's header describes --
+ * `1 entry did not activate` with no explanation. Recording the version turns
+ * "it broke" into "it broke after an upgrade from the version that was
+ * tested", which is a diagnosis rather than a guess.
+ *
+ * **What "verified" means here, precisely**, because it is easy to overclaim:
+ * the plugin mounts in this host without an activation warning, `probeHost`
+ * finds all four surfaces, and `test/activate.mjs` passes all twenty checks
+ * against a stand-in host that implements this contract. It does **not** mean a
+ * live model call was made on this version -- that needs an API key, and the
+ * drift test does not have one. The last live call was on 0.2.0-rc.2.
+ *
+ * `0.2.1-rc.2` was recorded on 2026-10-18, the day the version-drift test first
+ * fired by itself: the host had auto-updated underneath a green tree, which is
+ * exactly the event this constant exists to make visible.
  */
-export const VERIFIED_DSH = "0.2.0-rc.2";
+export const VERIFIED_DSH = "0.2.1-rc.2";
 
 /**
  * Every host surface this plugin touches, in one list.
@@ -72,14 +83,28 @@ export const HOST_API = [
   ["systemPrompt.section", "prompt sections"],
 ];
 
-/** Resolve a dotted path against an object, without throwing. */
+/**
+ * Resolve a dotted path against an object, without throwing.
+ *
+ * The try/catch is not decoration. A host context is a dependency-injection
+ * container, and services there can be implemented as getters that throw when
+ * they are not ready or were replaced. `probeHost`'s whole job is to report
+ * what is missing rather than take the session down, so a probe that throws
+ * would defeat the thing it exists for -- and it would throw from inside
+ * `apply`, which is the "1 entry did not activate" failure this file opens by
+ * describing.
+ */
 function resolvePath(root, path) {
-  let node = root;
-  for (const part of path.split(".")) {
-    if (node == null) return undefined;
-    node = node[part];
+  try {
+    let node = root;
+    for (const part of path.split(".")) {
+      if (node == null) return undefined;
+      node = node[part];
+    }
+    return node;
+  } catch {
+    return undefined;
   }
-  return node;
 }
 
 /**
