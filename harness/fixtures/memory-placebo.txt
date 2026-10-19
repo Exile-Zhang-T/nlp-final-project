@@ -1,0 +1,3 @@
+Relevant experience from past tasks:
+- [Lesson ls-9001] (score 0.420) For note_taking tasks, the workspace contained a source file and the run recorded one or more file operations before it ended.
+- [Lesson ls-9002] (score 0.380) For data_extraction tasks, earlier episodes were stored with timestamps, tool names, and an outcome; the metrics log kept one record per attempt.

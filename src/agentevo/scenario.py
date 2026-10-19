@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Iterable
 
 from .agent import Agent
-from .evolution import Evolver
+from .evolution import DEFAULT_TRIGGER_REPEATS, Evolver
 from .hitl import HumanChannel, RecordingChannel, UnavailableChannel
 from .llm import LLM, RuleLLM
 from .memory import AgentMemory, MemoryFederation
@@ -222,6 +222,7 @@ def build_scenario(
     room_blank: bool = False,
     room_compact: int = 0,
     system_note: str = "",
+    evolver_trigger_repeats: int = DEFAULT_TRIGGER_REPEATS,
     record_human_log: bool = False,
     share_learning: bool = True,
     room_in_prompt: bool = True,
@@ -338,7 +339,11 @@ def build_scenario(
     # Distillation is per-agent: each teammate's episodes become that
     # teammate's own lessons, which is what requirement 2.2 asks for.
     evolvers = {
-        name: Evolver(federation, llm=evolver_llm)
+        name: Evolver(
+            federation,
+            llm=evolver_llm,
+            trigger_repeats=evolver_trigger_repeats,
+        )
         for name, federation in federations.items()
     }
     evolver = EvolverFanout(evolvers)

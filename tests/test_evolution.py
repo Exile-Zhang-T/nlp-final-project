@@ -194,6 +194,13 @@ def test_should_distill_waits_for_the_repeat_threshold(memory: AgentMemory) -> N
     assert evolver.should_distill("f") is True
 
 
+def test_trigger_repeats_is_configurable(memory: AgentMemory) -> None:
+    evolver = Evolver(memory, trigger_repeats=1)
+    memory.record_episode(_episode(1, "f"))
+    assert evolver.should_distill("f") is True
+    assert evolver.distill("f").created_lessons
+
+
 def test_distill_all_covers_every_family(memory: AgentMemory) -> None:
     for index in range(1, 4):
         memory.record_episode(_episode(index, "alpha"))

@@ -690,8 +690,19 @@ class AgentMemory:
         if not pool:
             return []
 
+        # The family is a strong, cheap signal that the description itself may
+        # not contain: "Extract the paper metadata" never says
+        # "data_extraction", so a family-scoped lesson could sit unused until a
+        # later task happened to share a word with it.  Put the family into the
+        # query before the TF-IDF comparison; the lesson still has to clear the
+        # same similarity/weight bar, so unrelated text is not injected.
+        query = (
+            f"{task_family} {task_description}"
+            if task_family is not None
+            else task_description
+        )
         similarities = _cosine_scores(
-            task_description, [text for _, _, text, _ in pool]
+            query, [text for _, _, text, _ in pool]
         )
         recalled: list[Recalled] = []
         for (kind, ref_id, text, weight), similarity in zip(pool, similarities):

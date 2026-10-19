@@ -356,22 +356,55 @@ def _build_dev_set() -> list[TaskSpec]:
 
     # --- repeated family 2: data_extraction (3 attempts) -----------------
     extraction_targets = [
-        ("paper", ("title", "author", "year")),
-        ("dataset", ("name", "size", "license")),
-        ("model", ("name", "parameters", "task")),
-        ("benchmark", ("name", "metric", "split")),
+        (
+            "paper",
+            ("title", "author", "year"),
+            "# Paper: Attention Is All You Need\n\n"
+            "Title: Attention Is All You Need\n"
+            "Author: Ashish Vaswani et al.\n"
+            "Year: 2017\n",
+        ),
+        (
+            "dataset",
+            ("name", "size", "license"),
+            "# Dataset: HotpotQA\n\n"
+            "Name: HotpotQA\n"
+            "Size: 113,000 questions\n"
+            "License: CC BY-SA 4.0\n",
+        ),
+        (
+            "model",
+            ("name", "parameters", "task"),
+            "# Model: BERT-base\n\n"
+            "Name: BERT-base\n"
+            "Parameters: 110 million\n"
+            "Task: masked language modeling\n",
+        ),
+        (
+            "benchmark",
+            ("name", "metric", "split"),
+            "# Benchmark: GLUE\n\n"
+            "Name: GLUE\n"
+            "Metric: average accuracy\n"
+            "Split: validation\n",
+        ),
     ]
-    for index, (subject, fields) in enumerate(extraction_targets, start=1):
+    for index, (subject, fields, source) in enumerate(extraction_targets, start=1):
         specs.append(
             _task(
                 f"dev-extract-{index:02d}",
                 "data_extraction",
-                f"Extract the {subject} metadata into `fields.txt`, one "
-                f"`key: value` pair per line, covering: {', '.join(fields)}.",
+                f"Read `source.md` and extract the {subject} metadata into "
+                f"`fields.txt`, one `key: value` pair per line, covering: "
+                f"{', '.join(fields)}.",
                 "fields.txt",
                 must_contain=tuple(f"{name}:" for name in fields),
                 min_lines=len(fields),
-                notes=f"Repeated family: attempt {index} of {REPETITIONS}",
+                seed_files=(("source.md", source),),
+                notes=(
+                    f"Repeated family: attempt {index} of {REPETITIONS}; "
+                    "requires reading seeded source.md"
+                ),
             )
         )
 

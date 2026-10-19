@@ -116,6 +116,7 @@ def _run_once(
     room_blank: bool = False,
     room_compact: int = 0,
     system_note: str = "",
+    evolver_trigger_repeats: int = 3,
 ):
     scenario = build_scenario(
         work_dir,
@@ -136,6 +137,7 @@ def _run_once(
         room_blank=room_blank,
         room_compact=room_compact,
         system_note=system_note,
+        evolver_trigger_repeats=evolver_trigger_repeats,
         use_memory=use_memory,
         llm_factory=_llm_factory(backend, model),
         sandbox=sandbox,
@@ -293,6 +295,16 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         default=1,
         help="run distillation after this many sub-tasks (0 disables it)",
+    )
+    parser.add_argument(
+        "--distill-after-repeats",
+        type=int,
+        default=3,
+        help=(
+            "minimum episodes in a family before the evolver may create a "
+            "lesson (default 3, the shipped behaviour). A four-attempt family "
+            "with the default can only use its lesson on the last attempt"
+        ),
     )
     parser.add_argument(
         "--max-steps",
@@ -478,6 +490,7 @@ def main(argv: list[str] | None = None) -> int:
                 room_blank=args.blank_room,
                 room_compact=args.compact_room,
                 system_note=args.system_note,
+                evolver_trigger_repeats=args.distill_after_repeats,
                 parallel=args.parallel,
             )
             on_scenario, on_goal = _run_once(
@@ -502,6 +515,7 @@ def main(argv: list[str] | None = None) -> int:
                 room_blank=args.blank_room,
                 room_compact=args.compact_room,
                 system_note=args.system_note,
+                evolver_trigger_repeats=args.distill_after_repeats,
                 parallel=args.parallel,
             )
             report_metrics.extend(off_scenario.metrics.records())
@@ -572,6 +586,7 @@ def main(argv: list[str] | None = None) -> int:
                 room_blank=args.blank_room,
                 room_compact=args.compact_room,
                 system_note=args.system_note,
+                evolver_trigger_repeats=args.distill_after_repeats,
                 parallel=args.parallel,
             )
             report_metrics.extend(scenario.metrics.records())

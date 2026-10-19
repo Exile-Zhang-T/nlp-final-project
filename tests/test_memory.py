@@ -215,6 +215,19 @@ def test_retrieval_returns_nothing_when_nothing_matches(tmp_path: Path) -> None:
     assert memory.retrieve("banana banana", task_family="chunking") == []
 
 
+def test_retrieval_puts_the_family_into_the_query(tmp_path: Path) -> None:
+    memory = AgentMemory("a", tmp_path / "a")
+    memory.add_lesson(
+        "For zzz_family tasks, alpha beta.", task_family="zzz_family"
+    )
+
+    # Neither the description nor the lesson shares a content word; the only
+    # bridge is the family.  Without that bridge a family-scoped lesson is
+    # invisible to every task whose wording differs from the lesson.
+    recalled = memory.retrieve("qqq", task_family="zzz_family")
+    assert [item.text for item in recalled] == ["For zzz_family tasks, alpha beta."]
+
+
 def test_retrieval_excludes_deprecated_lessons(tmp_path: Path) -> None:
     memory = AgentMemory("a", tmp_path / "a")
     lesson = memory.add_lesson("chunk documents first", task_family="chunking")
