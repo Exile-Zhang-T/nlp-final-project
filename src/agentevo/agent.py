@@ -193,6 +193,7 @@ class Agent:
         include_inbox: bool = True,
         team: Team | None = None,
         tracer: Tracer | None = None,
+        room_sham: bool = False,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.name = name
@@ -223,6 +224,14 @@ class Agent:
         self.include_inbox = include_inbox
         self.team = team
         self.tracer = tracer
+        #: Replace the group-chat transcript with one of the same shape and
+        #: length but no content.
+        #:
+        #: The placebo arm for the room ablation. "Turning the room off" changes
+        #: two things at once -- the information and the number of tokens -- so
+        #: a drop in either direction cannot be attributed. A sham transcript
+        #: holds the tokens and the shape fixed and removes only the meaning.
+        self.room_sham = room_sham
         self._clock = clock
 
     # -- public API --------------------------------------------------------
@@ -426,6 +435,8 @@ class Agent:
         system = build_system_prompt(self.tools)
         if self.room is not None and self.include_room:
             view = self.room.render_for(self.name)
+            if self.room_sham:
+                view = _sham_transcript(view)
             if view:
                 system = f"{system}\n{view}\n"
         if inbox:
@@ -745,6 +756,35 @@ def _render_tool_result(invocation: ToolInvocation) -> str:
     if invocation.ok:
         return f"Tool {invocation.tool} succeeded:\n{invocation.output}"
     return f"Tool {invocation.tool} failed: {invocation.error}"
+
+
+_SHAM_SENTENCE = (
+    "routine status line; no new information for this task; continuing. "
+)
+
+
+def _sham_transcript(view: str) -> str:
+    """Same shape, same length, no information.
+
+    Each line keeps its ``[seq] sender:`` prefix -- so the model still sees a
+    transcript of the same size and structure -- and has its content replaced by
+    filler of the same length. The point is to hold the *tokens* constant while
+    removing the *meaning*, which is the only way to tell "the room helped"
+    apart from "having more text helped".
+    """
+    lines = view.splitlines()
+    if not lines:
+        return view
+    out = [lines[0]]
+    for line in lines[1:]:
+        prefix, separator, content = line.partition(": ")
+        if not separator:
+            out.append(line)
+            continue
+        repeats = (len(content) // len(_SHAM_SENTENCE)) + 1
+        filler = (_SHAM_SENTENCE * repeats)[: len(content)]
+        out.append(f"{prefix}: {filler}")
+    return "\n".join(out)
 
 
 def _usage_of(llm) -> tuple[int, int, int]:
