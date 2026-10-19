@@ -38,7 +38,9 @@ about as well, while removing the structure collapses performance to the
 no-transcript baseline. A four-arm memory experiment separates content from
 machinery: real lessons beat a structurally matched placebo by 13.8 points,
 but freezing those lessons and disabling learning does just as well (+1.9,
-p=0.71). We close with a methodological warning: five of our
+p=0.71). A model-written memory reaches 76.2%, while a hand-curated pair of
+the same model's lessons reaches 98.8%; the bottleneck is selection and
+timing, not generation. We close with a methodological warning: five of our
 own earlier conclusions were overturned by repetition, all of them from
 single-run comparisons in a system whose token cost varies by 10–20% run to run
 with a tail reaching 20×. The fifth is the evaluation interface itself: a
@@ -88,7 +90,9 @@ Our instrument is a multi-agent core in which the knobs are real:
 7. A four-arm memory result: real experience beats a structurally matched
    placebo by 13.8 points, while freezing the same lessons and disabling
    learning is statistically indistinguishable from the full loop (+1.9,
-   p=0.71). The content is doing the work, not the evolution (§4.8).
+   p=0.71). The content is doing the work, not the evolution; a curated pair
+   of the same model's lessons reaches 98.8%, locating the bottleneck in
+   selection and timing (§4.8).
 
 ---
 
@@ -142,7 +146,7 @@ Two properties make it usable as an instrument rather than a demo:
   implemented but unreachable.
 * **The store is a record, not a log.** Append-only JSONL with a schema version,
   torn-tail healing, quarantine of unreadable lines, and an operator-facing
-  doctor. Experiments survive crashes; 639 tests and 52 hand-written mutations
+  doctor. Experiments survive crashes; 640 tests and 52 hand-written mutations
   guard the behaviour.
 
 ---
@@ -415,6 +419,18 @@ is not more useful. The extract lesson itself is actionable
 (`read_file -> write_file`, preferred over `list_files -> read_file`); the
 note lesson (`write_file succeeded in 3 of 3 attempts`) is close to a
 tautology.
+
+**A second distiller makes the selection problem sharper.** Replacing the
+tool-sequence template with a model-written condition-action lesson (one per
+pass) raises B to 76.2% (61/80); top-1 retrieval is 75.0%, and automatic
+consolidation of paraphrases is worse at 68.8%. But when we hand-pick two of
+the *same model's* lessons and freeze them in the prompt, the arm reaches
+**98.8% (79/80)**. The per-task trace explains it: the learned arm improves
+from 3/10 on extract-01 to 9/10 on extract-04, while the frozen arm is 10/10
+from the first attempt. The model can write the right lesson; the loop cannot
+yet choose it, compress it, or deliver it early enough. For short task
+sequences, a small curated prior at t=0 is worth more than online
+distillation.
 
 **The practical reading:** memory content is another interface. What helps is
 putting a concrete, correct lesson in front of the model; the machinery that

@@ -81,7 +81,7 @@ python demo/run_demo.py
 
 # 2b. 想要界面的话，装 dsh 插件，用 dsh 自己的前端（见 integrations/dsh-plugin/README.md）
 
-# 3. 跑测试套件（639 个用例）
+# 3. 跑测试套件（640 个用例）
 python -m pytest tests/ -p no:cacheprovider
 
 # 4. 跑完整开发集评测并生成报告
@@ -185,7 +185,7 @@ harness/            评测入口 + 能力诊断 + 变异测试 + 校准 + scalin
 demo/               端到端演示
 deploy/             launchd / systemd 单元与运维说明
 integrations/       dsh 插件（含 Node 侧的激活测试）
-tests/              测试套件（639 个用例）
+tests/              测试套件（640 个用例）
 tasks/dev-set/      开发任务集（40 个核心任务 / 12 个族，另有 9 个"难度仪器"）
 docs/               技术报告、方案书、架构文档、审查说明书、评测报告
 ```

@@ -49,6 +49,13 @@ def load_memory_arms() -> list[dict]:
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 
+def load_memory_model() -> list[dict]:
+    path = DOCS / "evidence-memory-model.runs.jsonl"
+    if not path.exists():
+        raise SystemExit(f"missing evidence file: {path}")
+    return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
+
+
 def rate(rows: list[dict]) -> tuple[int, int, float]:
     ok = sum(1 for row in rows if row["outcome"] == "success")
     return ok, len(rows), (ok / len(rows) if rows else 0.0)
@@ -170,6 +177,20 @@ def main() -> int:
     d = [row for row in memory_arms if row["arm"] == "frozen-real"]
     claim("4.8 memory B-C", rate(b)[2] - rate(c)[2], 0.13750, tolerance=0.008)
     claim("4.8 memory B-D", rate(b)[2] - rate(d)[2], 0.01875, tolerance=0.008)
+
+    # --- 4.8 the model distiller ------------------------------------------
+    model_memory = load_memory_model()
+    for arm, expected in (
+        ("model-learn", 0.76250),
+        ("model-learn-top1", 0.75000),
+        ("model-frozen", 0.98750),
+        ("model-consolidated", 0.68750),
+    ):
+        rows = [row for row in model_memory if row["arm"] == arm]
+        claim(f"4.8 {arm}", rate(rows)[2], expected)
+    learn = [row for row in model_memory if row["arm"] == "model-learn"]
+    frozen = [row for row in model_memory if row["arm"] == "model-frozen"]
+    claim("4.8 model frozen - learn", rate(frozen)[2] - rate(learn)[2], 0.2250, tolerance=0.008)
 
     failures = sum(1 for label, _, _ in CLAIMS if label == "")
     print()
