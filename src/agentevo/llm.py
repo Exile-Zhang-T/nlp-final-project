@@ -173,6 +173,85 @@ class DeepSeekLLM:
         raise LLMError(f"DeepSeek call failed after retries: {last_error}")
 
 
+DEFAULT_LOCAL_BASE_URL = "http://127.0.0.1:1234/v1"
+
+
+@dataclass
+class LocalLLM:
+    """Any OpenAI-compatible local server: LM Studio, Ollama, llama.cpp, vLLM.
+
+    Same wire format as the hosted backend, no SDK, no key. Two reasons this
+    matters beyond "free":
+
+    * **A weaker model is a better instrument.** The hosted model passes every
+      task in the dev set, so nothing can be measured except cost. A 27B local
+      model is likely to fail some of them, which is exactly the headroom the
+      experiments have been missing.
+    * **No per-run bill** means the repeats that the last three corrections
+      demanded become affordable.
+
+    ``max_tokens`` is deliberately generous: Qwen3-class models emit a block of
+    reasoning tokens before the answer, and a tight cap truncates the answer
+    away (measured: 40 tokens produced 35 reasoning tokens and a half sentence).
+    """
+
+    model: str
+    base_url: str = DEFAULT_LOCAL_BASE_URL
+    temperature: float = 0.0
+    timeout: float = 300.0
+    max_retries: int = 2
+    max_tokens: int = 2048
+    usage: Usage = field(default_factory=Usage)
+
+    @property
+    def name(self) -> str:
+        return f"local:{self.model}"
+
+    def complete(self, messages: list[Message]) -> str:
+        import httpx  # lazy: offline unit tests need no network stack
+
+        payload = {
+            "model": self.model,
+            "messages": [{"role": m.role, "content": m.content} for m in messages],
+            "temperature": self.temperature,
+            "max_tokens": self.max_tokens,
+            "stream": False,
+        }
+        url = f"{self.base_url.rstrip('/')}/chat/completions"
+
+        last_error: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                response = httpx.post(url, json=payload, timeout=self.timeout)
+                response.raise_for_status()
+                body = response.json()
+                self.usage.calls += 1
+                usage = body.get("usage") or {}
+                self.usage.prompt_tokens += int(usage.get("prompt_tokens", 0))
+                self.usage.completion_tokens += int(usage.get("completion_tokens", 0))
+                try:
+                    content = body["choices"][0]["message"].get("content")
+                except (KeyError, IndexError, TypeError) as exc:
+                    raise MalformedResponse(
+                        f"unexpected local payload shape: {body!r}"
+                    ) from exc
+                if content is None:
+                    # A thinking model can spend the whole budget on reasoning
+                    # and return no content. That is a model failure, not an
+                    # empty answer, and it must not be parsed as ``{}``.
+                    raise MalformedResponse(
+                        "local model returned no content (budget spent on reasoning?)"
+                    )
+                return content
+            except MalformedResponse:
+                raise
+            except Exception as exc:
+                last_error = exc
+                if attempt >= self.max_retries:
+                    break
+        raise LLMError(f"local model call failed after retries: {last_error}")
+
+
 # ---------------------------------------------------------------------------
 # Action protocol
 # ---------------------------------------------------------------------------

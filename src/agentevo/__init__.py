@@ -27,7 +27,16 @@ from .hitl import (
     ScriptedChannel,
     UnavailableChannel,
 )
-from .llm import Action, DeepSeekLLM, LLM, Message, RuleLLM, ScriptedLLM, parse_action
+from .llm import (
+    Action,
+    DeepSeekLLM,
+    LLM,
+    LocalLLM,
+    Message,
+    RuleLLM,
+    ScriptedLLM,
+    parse_action,
+)
 from .memory import (
     AgentMemory,
     Episode,
@@ -95,6 +104,7 @@ __all__ = [
     "GitTool",
     "HumanChannel",
     "LLM",
+    "LocalLLM",
     "Lesson",
     "Member",
     "Message",

@@ -85,6 +85,10 @@ def _llm_factory(backend: str, model: str):
         from agentevo import DeepSeekLLM
 
         return lambda name: DeepSeekLLM(model=model)
+    if backend == "local":
+        from agentevo import LocalLLM
+
+        return lambda name: LocalLLM(model=model)
     return lambda name: RuleLLM(make_responder(), name=f"mock:{name}")
 
 
@@ -175,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="run twice (memory off vs on) and compare",
     )
-    parser.add_argument("--backend", choices=("mock", "deepseek"), default="mock")
+    parser.add_argument("--backend", choices=("mock", "deepseek", "local"), default="mock")
     parser.add_argument(
         "--model",
         default="deepseek-flash",
