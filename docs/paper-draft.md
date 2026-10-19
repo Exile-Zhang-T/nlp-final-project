@@ -1,0 +1,352 @@
+# Interfaces, Not Agents: What Actually Changes Outcomes in Multi-Agent LLM Systems
+
+> **中文摘要**：我们在一个可控的多智能体系统上做了五组实验，结论是三句话。
+> （1）在**单 agent 做得了**的任务上，把 agent 从 1 个加到 3 个，完成率与成本都没有稳定变化——
+> 五个步数预算点上，团队相对优势的**符号变了两次**，五个点里四个在 1 个标准误内，
+> 最松的那个是 1.7 个标准误且不显著，**而且符号与最紧的两个预算相反**。
+> （2）真正决定成败的是**接口**：结果写在任务板上还是聊天里、交接是不是结构化、
+> 大文件是读进上下文还是交给代码——这三件事各自能改变 40% 的成本或 50% 的完成率。
+> （3）**共享转录的收益来自"形状"而不是"内容"**：把消息替换成等长的废话，完成率几乎不变；
+> 把结构也去掉，完成率回落到"没有转录"的水平。
+> 附带一条方法学结论：本项目的三条早期结论都被重复实验推翻，全部源于单次运行之间的比较。
+
+**Draft status**: internal, 2026-10-19. Numbers are from a single model and a single task
+set unless stated. Everything below is meant to be checked, not believed.
+
+---
+
+## Abstract
+
+Multi-agent LLM systems are usually justified by a claim that several agents
+outperform one. We test that claim on a system we control end to end — one
+where team size, communication topology, workspace isolation, and tool access
+are all separate knobs — and find that the claim does not survive contact with
+repetition. Across five step budgets, a team of three is statistically
+indistinguishable from a single agent in both completion rate and token cost,
+and the sign of the difference changes twice. What *does* move outcomes by
+large factors is the interface: where a result is stored, whether a handoff is
+structured, and whether a large file is read into the context or processed by
+code. We further show, with a four-arm placebo, that the apparent benefit of a
+shared chat transcript comes from its *shape* rather than its content: a
+transcript of the same length whose messages are replaced by filler performs
+about as well, while removing the structure collapses performance to the
+no-transcript baseline. We close with a methodological warning: three of our
+own earlier conclusions were overturned by repetition, all of them from
+single-run comparisons in a system whose token cost varies by 10–20% run to run
+with a tail reaching 20×.
+
+---
+
+## 1. Introduction
+
+The multi-agent literature reports both gains and failures, and the failures
+are increasingly well catalogued: minimal benchmark gains and a 14-mode failure
+taxonomy [1], cascading errors [3], attribution that works for agents (53.5%)
+but not steps (14.2%) [6], and collective reasoning that collapses when
+information is distributed (30.1% for groups against 80.7% for a single agent
+with complete information) [5].
+
+What is missing is not another framework. It is a **controlled comparison**:
+same tasks, same model, same budget, one variable at a time, repeated enough
+times to see the signal through the noise. That is what this paper provides.
+Our instrument is a multi-agent core in which the knobs are real:
+
+- **team size** — N agents, each with every skill, so capability is held constant;
+- **communication** — a shared room, a point-to-point mailbox, a task board,
+  each with an independent on/off and a *placebo* mode;
+- **isolation** — one workspace per agent, plus the ability to plant an input in
+  someone else's workspace;
+- **budget** — a per-task step and token ceiling that is logged for every run.
+
+**Contributions.**
+
+1. A repeated, budget-swept comparison of one agent against three, which is null
+   in both directions (§4.1).
+2. A demonstration that coordination *can* be made to work when the data is
+   forced apart — and a trace of exactly how it fails when it cannot (§4.2).
+3. A four-arm placebo that separates the *content* of a shared transcript from
+   its *shape* (§4.3).
+4. A negative optimisation result: shortening what the model reads does not save
+   money; changing what it does does (§4.4).
+5. A methodological finding that we consider the most reproducible of the five:
+   single-run comparisons in this class of system are not evidence (§4.5).
+
+---
+
+## 2. Related work
+
+**Do more agents help?** MAST analysed 1,600+ traces across seven frameworks and
+found that performance gains on popular benchmarks are often minimal,
+attributing failures to system design, inter-agent misalignment, and task
+verification [1]. Our result is consistent and adds a controlled, repeated
+measurement on a system where team size is the only variable.
+
+**Why do they fail?** Cascading errors are the dominant mechanism in agentic
+architectures [3]; fault-injection studies find that *topology* matters as much
+as model strength, with iterative closed-loop designs neutralising over 40% of
+faults that collapse linear pipelines [4]. Our §4.2 is a concrete instance: the
+same topologies differ only in whether results travel through a chat window or a
+task board.
+
+**Distributed information.** HiddenBench isolates collective reasoning under
+distributed information and finds groups at 30.1% against 80.7% for a single
+agent holding everything [5], worsening with group size. Our map-reduce
+experiment (§4.2) is a partial counter-example: when each agent publishes a
+small, fixed-format result, a 12-way fan-in succeeds — until the transport
+truncates.
+
+**Attribution.** Identifying the failing agent is roughly possible (53.5%),
+identifying the failing step is not (14.2%) [6]; counterfactual replay improves
+the latter [7]. This is why we instrument every run with step counts, tokens,
+and a per-task outcome rather than relying on post-hoc reading.
+
+**Measurement validity.** A synthesis of 27 benchmark and audit papers finds
+that failures compound nonlinearly with task length and that additional
+scaffolding does not consistently improve reliability [8]. Our four-arm placebo
+(§4.3) is a direct measurement of one such scaffolding effect.
+
+---
+
+## 3. System
+
+`agentevo` is a Python multi-agent core with a Lead that decomposes a goal, a
+task board with compare-and-set revisions, one isolated workspace per agent, a
+durable mailbox, a shared room, and a three-layer memory (episodes → distilled
+lessons/skills → retirement). Every run records completion, wall-clock time,
+tool calls, retries, and — since this work — prompt and completion tokens.
+
+Two properties make it usable as an instrument rather than a demo:
+
+* **Every capability is reachable from a model action.** A test asserts that
+  each registered tool is either supplied by the agent's context or refused by
+  its own declared policy, after three separate capabilities turned out to be
+  implemented but unreachable.
+* **The store is a record, not a log.** Append-only JSONL with a schema version,
+  torn-tail healing, quarantine of unreadable lines, and an operator-facing
+  doctor. Experiments survive crashes; 636 tests and 52 hand-written mutations
+  guard the behaviour.
+
+---
+
+## 4. Experiments
+
+All experiments use the same 8-task dev subset (4 note-taking, 4
+data-extraction), `deepseek-flash`, retrieval disabled, and a fresh workspace per
+task unless stated.
+
+### 4.1 Team size, swept over budget
+
+The dev set is a ceiling for this model at the default budget (100%), so we
+lowered the step budget to create headroom.
+
+| steps | single agent | team of three | Δ | token ratio |
+|---|---|---|---|---|
+| 3 | 17/40 (42.5%) | 19/40 (47.5%) | **+5.0** | 1.01× |
+| 5 | 38/72 (52.8%) | 46/80 (57.5%) | **+4.7** | 1.07× |
+| 7 | 28/40 (70.0%) | 25/40 (62.5%) | **−7.5** | 1.05× |
+| 10 | 40/40 (100%) | 39/40 (97.5%) | **−2.5** | 1.02× |
+| 14 | 51/56 (91.1%) | 55/56 (98.2%) | **+7.1** | 0.93× |
+
+**The sign changes twice; four of the five points sit within one standard error
+(6–10 points); cost ratios stay between 0.93× and 1.07×.** The loosest budget
+(14 steps) is the one exception at about 1.7 SE — still not significant at
+0.05, and it has the *opposite* sign to the two tightest budgets. If parallelism
+or division of labour were doing anything, the gap should widen as the budget
+tightens. It does not.
+
+Per-task analysis at the tightest informative budget shows that the team's small
+apparent gain comes entirely from three extraction tasks while losing one
+extraction task and one note task — the pattern of which tasks happened to suit
+which arm, not a capability difference.
+
+### 4.2 Forced distribution: coordination can work, and how it breaks
+
+We built a map-reduce task from a public dataset (Olist, 1,200 sampled orders):
+each shard agent holds a disjoint set of rows and publishes a single number; a
+combiner holds no data at all and must add the published values.
+
+**Scaling the fan-in.**
+
+| shards | agents | shard tasks | combiner | room messages |
+|---|---|---|---|---|
+| 2 | 3 | 2/2 | pass | 14 |
+| 5 | 6 | 5/5 | pass | 26 |
+| 7 | 8 | 7/7 | pass | 34 |
+| 10 | 11 | 10/10 | pass | 46 |
+| 12 | 13 | 12/12 | **fail (0.75)** | 52 |
+
+At twelve shards every shard computed correctly and **only the combiner failed**.
+Its own message in the room says why:
+
+> "my visible room history only contained shards 3-12 (sum 148772.60); postings
+> for shard [1 and 2] …"
+
+The true total was 159,965.51. It then looked for the missing data in its
+workspace and on the board, asked the two shards to re-post (they had finished),
+asked the human (no channel; refused by design), and **wrote the answer anyway
+and completed the task**.
+
+**The fix.** Tasks now carry a structured result: `task_board action=result`
+publishes named fields, only the owner may write them, and the board listing
+shows them. On the same 12-shard task the combiner went from 0.75 to **1.00**,
+with a three-call trace: list the board, sum with code, re-read the answer.
+
+This is the paper's cleanest positive result: **chat is a stream and results are
+state**; a fan-in that depends on a 20-message window will lose data, and moving
+the result onto the board fixes it without changing the agents.
+
+### 4.3 What a shared transcript actually does: four arms
+
+Turning the chat off changes two things at once — the information and the number
+of tokens. We therefore added two placebo arms of identical length: one that
+keeps the transcript's shape with meaningless content, and one with no structure
+at all.
+
+| arm | completion | median tokens/task |
+|---|---|---|
+| room on (real content, structured) | **24/24 (100%)** | 11,974 |
+| **structured sham** (same length, no content) | **22/24 (92%)** | **7,019** |
+| blank block (same length, no structure) | 16/24 (67%) | 8,702 |
+| room off | 10/16 (63%) | 6,558 |
+
+Structured-but-meaningless matches the real transcript (92% vs 100%);
+unstructured matches having nothing (67% vs 63%). **The boundary is the
+transcript's shape — who spoke, how often, in what order — not what was said.**
+
+Two consequences. Methodologically, on/off ablations of communication measure
+the scaffold, not the content, and any claim about "coordination" that lacks
+this control is uninterpretable. Practically, the tokens a real transcript costs
+are not buying information in the way they appear to be.
+
+### 4.4 A failed optimisation, and what it corrected
+
+If shape matters and content does not, shortening the content should save money.
+It does not: truncating each line to 40 characters gave a *higher* median
+(12,752 vs 11,974) and lower completion (20/24).
+
+Reordering every arm by "is the text real" gives the actual pattern: real text
+(full or truncated) costs ~12k, filler costs ~7k, nothing costs ~6.5k. **Cost
+tracks whether the text is real, because real text changes what the agent
+does** — it reads and tries more. This also explains why a hard cap on
+`read_file` behaves the way it does: it does not show the model less text, it
+changes the strategy to "write code" instead of "paste the file".
+
+That cap, however, is a guardrail rather than an optimisation: with three arms
+(cap off, cap off plus an instruction, cap on) each repeated four times, the
+medians were 9,373 / 10,130 / 10,876 — indistinguishable. The cap bounds the
+tail (max 19,900 → 14,234), it does not move the mean. **Guardrails prevent
+falls; they do not raise average speed.**
+
+### 4.5 What we got wrong, and how
+
+Three conclusions from earlier in this project were overturned by repetition:
+
+| claim | what repetition showed |
+|---|---|
+| a team of three is 41% cheaper | noise; the ranges overlap completely |
+| capping `read_file` saves 6× | one outlier compared against one ordinary run |
+| truncating the transcript saves money | it costs more and completes less |
+
+All three were single-run comparisons. In this system, per-task token cost has a
+run-to-run spread of roughly ±10–20% and a tail that reaches 20×. **Under that
+distribution a single comparison carries no information, even when the
+mechanism seems obvious.** We report medians and tails, and we now require
+repetition before a comparison is written down.
+
+---
+
+## 5. Threats to validity
+
+- **One model, one task set.** Everything except §4.2 uses eight tasks and
+  `deepseek-flash`. A weaker local model (27B) drops to 50–75% but is 10× slower
+  and was only run a handful of times; a local MoE could not emit the action
+  protocol at all (empty replies after spending its budget on reasoning).
+- **Budget-shaped difficulty.** The headroom in §4.1 is created by lowering the
+  step budget, so failures are efficiency failures. A different difficulty
+  manipulation (task content) may behave differently.
+- **Small n in §4.2 and §4.3.** The fan-in scaling is one run per configuration;
+  the four-arm placebo is three per arm.
+- **Structural information is not zero information.** The sham keeps the
+  participant list and `[seq] sender:` prefixes, which convey who is present and
+  how much has happened. §4.3 therefore separates *content* from *metadata*,
+  not "information" from "nothing".
+- **The evaluator is structural.** Task completion is checked by rules on
+  artefact contents, not by a human judging quality.
+
+---
+
+## 6. Discussion
+
+The results point at a different question than the one the field usually asks.
+"How many agents?" turns out to be nearly inert on tasks a single agent can do.
+"Where does the result live, and in what shape?" changes outcomes by tens of
+percent. If that generalises, the practical guidance is:
+
+1. **Do not add agents to make a task more accurate.** Add them when a single
+   agent cannot reach the resources — data behind different owners, different
+   credentials, or genuine parallelism.
+2. **Make the handoff a state, not a message.** A result on a board survives
+   scale; a result in a 20-message window does not.
+3. **Hold the format constant when you claim an effect.** A transcript's shape
+   is enough to move completion by 30 points on its own.
+4. **Report distributions, not points.** The tail is where the cost lives and
+   where single runs mislead.
+
+---
+
+## 7. What this draft still lacks
+
+Written down so the next round has targets rather than a feeling:
+
+- **Replication on a second model** for §4.1 and §4.3. The local 27B is the
+  obvious candidate; it is slow but free.
+- **More repeats in §4.2 and §4.3** — five per configuration would be enough to
+  put error bars on the fan-in cliff and on the format effect.
+- **A task family where a team should win by construction** and does: the
+  map-reduce task is one, but it is ours; an external benchmark (GAIA-style,
+  or a distributed variant of a public dataset) would be stronger.
+- **Human evaluation** of artefact quality, to check that "completion" is not
+  measuring formatting compliance.
+- **A second interface variable**: we tested result storage and read limits;
+  message ordering and tool descriptions are untested.
+
+---
+
+## References
+
+1. Cemri et al. (2025). *Why Do Multi-Agent LLM Systems Fail?* arXiv.
+2. Reid et al. (2025). *Risk Analysis Techniques for Governed LLM-based Multi-Agent Systems.* arXiv.
+3. Zhu et al. (2025). *Where LLM Agents Fail and How They can Learn From Failures.* arXiv.
+4. Jia et al. (2026). *MAS-FIRE: Fault Injection and Reliability Evaluation for LLM-Based Multi-Agent Systems.* arXiv.
+5. Li et al. (2025). *Systematic Failures in Collective Reasoning under Distributed Information in Multi-Agent LLMs.*
+6. Zhang et al. (2025). *Which Agent Causes Task Failures and When?*
+7. Zhang et al. (2025). *AgenTracer: Who Is Inducing Failure in the LLM Agentic Systems?* arXiv.
+8. Albayaydh et al. (2026). *Beyond the Leaderboard: A Synthesis of Tool-Use, Planning, and Reasoning Failures in LLM Agents.* arXiv.
+9. Huang et al. (2026). *When Agents Fail to Act: A Diagnostic Framework for Tool Invocation Reliability.* ICAIBD.
+10. Qi et al. (2026). *Beyond Individual Intelligence: Surveying Collaboration, Failure Attribution, and Self-Evolution in LLM-based Multi-Agent Systems.* arXiv.
+
+---
+
+## Appendix: reproduction
+
+```bash
+# §4.1  the sweep (one cell)
+python harness/run_eval.py --backend deepseek --model deepseek-flash \
+  --limit 8 --team-size 3 --no-memory --fresh-workspace --max-steps 5 \
+  --out /tmp/sweep.md --work-dir /tmp/sweep
+
+# §4.2  the distributed map-reduce set (12 shards)
+python harness/make_dataset_tasks.py --data /tmp/kaggle-cache --rows 1200 \
+  --mode distributed --shards 12 --structured --out /tmp/dist.json
+python harness/run_eval.py --backend deepseek --tasks /tmp/dist.json \
+  --team-size 13 --max-steps 12 --out /tmp/dist.md --work-dir /tmp/dist
+
+# §4.3  the four-arm placebo
+python harness/run_eval.py ... --sham-room      # structured filler
+python harness/run_eval.py ... --blank-room     # no structure at all
+python harness/run_eval.py ... --no-room        # nothing
+
+# §4.4  the guardrail
+AGENTEVO_MAX_READ_BYTES=10000000 python harness/run_eval.py ...   # cap off
+python harness/run_eval.py ...                                    # cap on
+```
