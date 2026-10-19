@@ -452,13 +452,21 @@ clear: on short tasks, "memory" is mostly a **planning interface**. Store the
 plan if you like, but do not attribute its effect to the storage.
 
 **Preflight is not universal.** On the external HotpotQA set the grounded plan
-reached **47.5% (19/40)** and the ungrounded one **37.5% (15/40)**. The same 40
-baseline runs scored **52.5% (21/40)**; the full 80-run baseline is 55.0%
-(44/80). Neither preflight variant beat no-plan (grounded −7.5 pp, z≈0.8;
-ungrounded −17.5 pp, z≈1.85), so the dev-set gain did not transfer. Grounding
-the tool policy recovered 10 points over the ungrounded plan (z≈0.9, not
-significant), which locates the failure in the plan's tool advice but does not
-rescue it.
+reached **47.5% (19/40)** and the ungrounded one **37.5% (15/40)**. At the same
+12-step budget the no-plan baseline scored **45.0% (18/40)**, so neither variant
+beat no-plan (grounded +2.5 pp; ungrounded −7.5 pp; both well inside one
+standard error). The dev-set gain did not transfer. (The 55.0% (44/80) baseline
+in the HotpotQA section was collected at a 10-step budget and is not directly
+comparable to these 12-step runs.)
+
+**A router makes the choice usable.** We asked the model to label each family
+as `tool_sequence` or `reasoning` and generated a preflight plan only for the
+former. It routed both dev families to `tool_sequence` and HotpotQA to
+`reasoning`. Same-day controls: dev rises from 70.0% (28/40) to **92.5%**
+(37/40, +22.5 points, about 2.7 SE, p≈0.007), while HotpotQA is 42.5% (17/40)
+without a plan and 37.5% (15/40) with the router skipping the plan (within
+noise). The absolute HotpotQA rate also moved from 55.0% on an earlier day to
+42.5% today, which is why every comparison here uses a same-day control.
 
 **The practical reading:** memory content is another interface. What helps is
 putting a concrete, correct lesson in front of the model; the machinery that

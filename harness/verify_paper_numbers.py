@@ -69,6 +69,12 @@ def load_preflight_hotpot() -> list[dict]:
         raise SystemExit(f"missing evidence file: {path}")
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
+def load_hotpot_baseline12() -> list[dict]:
+    path = DOCS / "evidence-hotpot-baseline12.runs.jsonl"
+    if not path.exists():
+        raise SystemExit(f"missing evidence file: {path}")
+    return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
+
 
 def rate(rows: list[dict]) -> tuple[int, int, float]:
     ok = sum(1 for row in rows if row["outcome"] == "success")
@@ -243,6 +249,20 @@ def main() -> int:
         "4.8 hotpot grounded - ungrounded",
         rate(grounded)[2] - rate(ungrounded)[2],
         0.1000,
+        tolerance=0.008,
+    )
+    hotpot_baseline12 = load_hotpot_baseline12()
+    claim("4.8 hotpot baseline 12-step", rate(hotpot_baseline12)[2], 0.4500)
+    claim(
+        "4.8 hotpot grounded - baseline12",
+        rate(grounded)[2] - rate(hotpot_baseline12)[2],
+        0.0250,
+        tolerance=0.008,
+    )
+    claim(
+        "4.8 hotpot ungrounded - baseline12",
+        rate(ungrounded)[2] - rate(hotpot_baseline12)[2],
+        -0.0750,
         tolerance=0.008,
     )
 

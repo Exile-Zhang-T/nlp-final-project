@@ -75,18 +75,19 @@ v2 的 note 变成：
 
 | 变体 | 完成 |
 |---|---|
-| 无计划（8 题 ×10 次） | 44/80（55.0%） |
-| 无计划（同 5 次，40 个答案任务） | 21/40（52.5%） |
-| preflight 未 grounded | 15/40（37.5%） |
-| preflight grounded | 19/40（47.5%） |
+| 无计划（8 题 ×10 次，10 步） | 44/80（55.0%）* |
+| 无计划（8 题 ×5 次，12 步，同预算） | **18/40（45.0%）** |
+| preflight 未 grounded（12 步） | 15/40（37.5%） |
+| preflight grounded（12 步） | 19/40（47.5%） |
 
-未 grounded 的 planner 看到“documents”但没有文件名，建议用 `run_command` 搜索，
-比 `list_files/read_file` 更差；加上“优先 list_files/read_file，run_command
-只用于执行代码”的 grounding 后升到 47.5%，但仍低于同 40 次的 52.5% 和全 80 次的 55.0%。
-grounded 与 ungrounded 的 +10pp 也不显著（z≈0.9）。
+\* 55.0% 是 10 步预算，不能与下面 40 次 12 步直接比；同预算对照是 18/40=45.0%。
+
+未 grounded 的 planner 看到“documents”但没有文件名，建议用 `run_command` 搜索；
+grounding 后升到 47.5%，但与同预算 no-plan 的 45.0% 差异 +2.5pp（1 SE 内），
+ungrounded 的 −7.5pp 也在 1 SE 内。grounded 与 ungrounded 的 +10pp 同样不显著（z≈0.9）。
 
 **结论：preflight 没有迁移。** 它擅长的是“短任务里的工具顺序”；遇到
-多跳阅读推理，泛化计划没有超过无计划。Dev set 的 96.2% 不能外推成
+多跳阅读推理，泛化计划没有超过同预算无计划。Dev set 的 96.2% 不能外推成
 “所有任务都该 preflight”；n=40 也不足以断言“坏计划一定更糟”。
 
 ## 六、边界
@@ -94,5 +95,25 @@ grounded 与 ungrounded 的 +10pp 也不显著（z≈0.9）。
 - 8 个任务、2 步预算、1 个模型；换成更长的任务，“计划”可能不够，仍然需要记忆。
 - Preflight 的 note 是模型从任务描述生成的，不是人工写的；它没有看答案。
 - 96.2% 是单次实验的点估计；D-model 的 98.8% 仍是上界。
-- HotpotQA 只有 40 个答案任务/变体；37.5/47.5 与 55.0 的差距都在约 1 SE 内，
-  但方向足以否证“preflight 普遍有益”。
+- HotpotQA 只有 40 个答案任务/变体；同预算 no-plan 45.0%、grounded 47.5%、
+  ungrounded 37.5%，差异都在约 1 SE 内，不能据此断言“preflight 普遍有益”。
+
+## 七、Router + 同日对照
+
+上面的 HotpotQA 37.5/47.5 是跨天比较；模型服务会漂移。补了同一天的 no-plan
+对照，并加了一个模型 router：先判断任务族是 `tool_sequence` 还是 `reasoning`，
+只对前者生成 preflight。
+
+| 设置 | 完成 | 说明 |
+|---|---|---|
+| dev no-plan（同日） | 28/40（70.0%） | 对照 |
+| **dev preflight-auto** | **37/40（92.5%）** | 两个族都被分到 `tool_sequence` |
+| HotpotQA no-plan（同日） | 17/40（42.5%） | 对照 |
+| HotpotQA preflight-auto | 15/40（37.5%） | router 分到 `reasoning`，**没有注入 note** |
+
+- Dev：+22.5 点，约 2.7 SE（p≈0.007），是真实增益；
+- HotpotQA：−5 点，约 0.6 SE，说明 router 跳过 preflight 后没有额外伤害；
+- 同一天 no-plan HotpotQA 只有 42.5%，而早先记录是 55.0%——**跨天绝对数不可直接比**，
+  这也是为什么这一轮所有关键对比都补了同日 control。
+
+**结论：router 规则可以上线**——短工具序列任务用 preflight，多跳阅读任务跳过。
