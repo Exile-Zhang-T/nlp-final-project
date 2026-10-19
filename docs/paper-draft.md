@@ -217,18 +217,28 @@ at all.
 | blank block (same length, no structure) | 31/40 (77.5%) | 8,488 |
 | room off | 23/40 (57.5%) | 6,558 |
 
-Read as a ladder, the four arms decompose the effect:
+That ladder suggests structure alone is the driver. It is not: a fifth arm that
+keeps the structure but truncates each body to a single character
+(`--compact-room 1`, 30/40 = 75.0%) lands with the *unstructured* blank block
+rather than with the structured filler. So there are two factors, not one:
 
-| what is present | completion | contribution |
+|  | no structure | structure (`[seq] sender:`) |
 |---|---|---|
-| nothing | 57.5% | — |
-| + a block of text of the right length | 77.5% | **+20.0** |
-| + structure (participants, `[seq] sender:` turns) | 90.0% | **+12.5** |
-| + real content | 91.1% | **+1.1** |
+| **short** | room off — 57.5% | truncated — **75.0%** |
+| **full length** | blank filler — 77.5% | filler — **90.0%**, real content — 91.1% |
 
-**Content is worth about one point. Shape is worth about thirty-two.** The
-apparent benefit of "coordination" is almost entirely the presence and structure
-of a transcript-shaped block; what the messages actually say barely matters.
+| factor | contribution |
+|---|---|
+| structure only (short) | **+17.5** |
+| volume only (unstructured) | **+20.0** |
+| both | **+32.5** |
+| real semantics, on top of both | **+1.1** |
+
+**A full-size, turn-structured block is worth about thirty-two points; the
+meaning of its contents is worth about one.** That is a sharper statement than
+"format matters": it is *format plus volume* that matters, and semantics that
+does not — which is also why an on/off ablation of a communication channel is
+measuring the scaffold.
 
 **Replication on a second model.** On a local 27B (Qwen3.8-27B via an
 OpenAI-compatible server, 8 tasks), real content gave 16/24 (66.7%) and the
