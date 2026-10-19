@@ -314,6 +314,36 @@ the team is just three agents answering different questions. That is the
 topology control, not the coordination one — and the coordination experiment is
 the obvious next step (§7).
 
+### 4.7 Forced distribution, on the same benchmark
+
+Take the same eight questions and split each one's ten documents across three
+agents, four/three/three. A fourth agent holds **no documents at all** and must
+answer from what its teammates published on the task board — a digest field,
+written as a structured result.
+
+| arm | documents | completion |
+|---|---|---|
+| centralized | all ten in one workspace | **44/80 (55.0%)** |
+| **distributed** | 10 ÷ 3 agents, digests only | **21/40 (52.5%)** |
+
+The shard agents did their jobs: 118/120 completed. Two of the forty answer
+tasks were **blocked outright** because a shard had not finished, so its
+dependency never cleared — a cascade, and one that is visible in the log as a
+refused claim rather than a wrong answer.
+
+**Splitting the work and handing it over as structured digests costs 2.5
+points.** Compare that with §4.2, where the same kind of fan-in over a chat
+window lost the combiner most of its inputs at twelve shards. Same distribution,
+two transports, an order of magnitude apart in cost:
+
+| transport of the handoff | what the reader gets | cost |
+|---|---|---|
+| chat window (20 messages) | whatever survived truncation | up to 60% of answers lost |
+| structured result on the board | everything published, in full | 2.5 points vs centralized |
+
+That is the paper's practical claim in one row: **distribution is affordable;
+the transport is what makes it expensive.**
+
 ---
 
 ## 5. Threats to validity
