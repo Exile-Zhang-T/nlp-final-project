@@ -484,6 +484,12 @@ The router sends the failing family (`implicit_standard`) to `reasoning` and
 skips preflight there, so the null is expected by construction on this set;
 80 runs per arm confirm the router boundary, not a universal model law.
 
+**A Kaggle SMS pilot points the same way.** Four objective counting/longest-message
+tasks over 10 SMS documents were routed to `reasoning`; at three steps the
+no-plan arm is 8/12 (66.7%) and the router-skipped arm is 6/12 (50.0%). With
+only 12 runs per arm the difference is not interpretable, but the router did
+not inject a preflight plan into a task family where it did not belong.
+
 **The practical reading:** memory content is another interface. On short
 tool-sequencing tasks, write a per-family plan at t=0 and skip online memory;
 on multi-hop reading tasks, skip preflight and use task-specific reasoning.

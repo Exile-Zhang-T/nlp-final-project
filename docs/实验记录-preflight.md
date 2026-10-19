@@ -137,3 +137,19 @@ headroom，但 router 只对 `constraint_stack` 生成 preflight（`implicit_sta
 这不是小样本噪声，而是明确的模型依赖：preflight 在 flash 的短任务上有增益，
 在 `deepseek-chat` 的 hard set 上完全没有。下一步是把 hard set 的 router
 判定逐族检查，并在更多模型上测。
+
+## 九、Kaggle SMS pilot
+
+从 Kaggle 的 SMS Spam Collection 抽了 10 条短信，做 4 个客观计数/最长消息任务
+（读 `msg_01.md`…`msg_10.md`，输出一行 `Answer:`）。3 步预算、3 次重复
+（12 次/臂）：
+
+| 变体 | 完成 |
+|---|---|
+| no-plan | 8/12（66.7%） |
+| preflight-auto | 6/12（50.0%） |
+
+router 把 `sms_reasoning` 判为 `reasoning`，**没有注入 note**；两臂差异是
+重复间波动（no-plan 75/100/25，preflight 75/0/75），n=12 不能下结论。
+它的价值是第三个外部任务族的 router 行为检查：多消息计数被判为 reasoning，
+没有误用 preflight。

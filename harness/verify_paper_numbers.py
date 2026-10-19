@@ -82,6 +82,13 @@ def load_preflight_chat() -> list[dict]:
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 
+def load_sms_pilot() -> list[dict]:
+    path = DOCS / "evidence-sms-pilot.runs.jsonl"
+    if not path.exists():
+        raise SystemExit(f"missing evidence file: {path}")
+    return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
+
+
 def load_preflight_router() -> list[dict]:
     path = DOCS / "evidence-memory-preflight-router.runs.jsonl"
     if not path.exists():
@@ -311,6 +318,12 @@ def main() -> int:
         0.0,
         tolerance=0.008,
     )
+    sms = load_sms_pilot()
+    sms_plain = [row for row in sms if row["arm"] == "sms-no-plan"]
+    sms_pre = [row for row in sms if row["arm"] == "sms-preflight-auto"]
+    claim("4.8 sms no-plan", rate(sms_plain)[2], 0.6667, tolerance=0.01)
+    claim("4.8 sms preflight-auto", rate(sms_pre)[2], 0.5000, tolerance=0.01)
+    claim("4.8 sms delta", rate(sms_pre)[2] - rate(sms_plain)[2], -0.1667, tolerance=0.01)
     chat_hard80_plain = [row for row in chat if row["arm"] == "chat-hard80-no-plan"]
     chat_hard80_pre = [row for row in chat if row["arm"] == "chat-hard80-preflight"]
     claim("4.8 chat hard80 delta", rate(chat_hard80_pre)[2] - rate(chat_hard80_plain)[2], 0.0, tolerance=0.008)
