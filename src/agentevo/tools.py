@@ -717,6 +717,19 @@ class TaskBoardTool:
                 return ToolResult.failure(f"could not add the task: {exc}")
 
         task_id = str(args.get("task_id", "")).strip()
+        # A run may only touch the work item it was handed. Ownership alone is
+        # not enough: a single agent owns every task on the board, so it can
+        # otherwise "complete its own" task 2 while working on task 1 -- which
+        # is exactly what happened, and the scheduler then failed to claim a
+        # task that was already done.
+        current = str(ctx.extra.get("board_task_id") or "")
+        if current and task_id and task_id != current:
+            return ToolResult.failure(
+                f"you are working on {current}; {task_id} is not yours to touch "
+                "in this run"
+            )
+        if current and not task_id:
+            task_id = current
         # A result may omit the id: the agent can only publish for a task it
         # holds, and it usually does not know the board's id for it.
         if not task_id and action != "result":

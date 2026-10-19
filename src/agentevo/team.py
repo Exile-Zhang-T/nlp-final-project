@@ -512,6 +512,7 @@ class Team:
         details: str = "",
         deps: tuple[str, ...] | list[str] = (),
         write_scopes: tuple[str, ...] | list[str] = (),
+        owner: str | None = None,
     ) -> Task:
         wanted = tuple(deps)
         scopes = tuple(write_scopes)
@@ -529,6 +530,15 @@ class Team:
                 if dep not in self._tasks:
                     raise UnknownTask(f"dependency {dep!r} does not exist")
             self._task_seq += 1
+            if owner is not None:
+                # Assigning at creation, rather than at first claim, is what
+                # makes an assignment real. Without it any member can claim any
+                # open task -- which is right for work the Lead leaves on the
+                # queue, and wrong for work the Lead has already decided who
+                # does. Measured: a model working on task 1 claimed task 2,
+                # completed it, and the scheduler then failed to claim its own
+                # plan ("already done"), 2 runs out of 18.
+                self.get_member(owner)
             return {
                 "kind": "task",
                 "task_id": f"task-{self._task_seq}",
@@ -537,7 +547,7 @@ class Team:
                 "deps": list(wanted),
                 "write_scopes": list(scopes),
                 "status": "open",
-                "owner": None,
+                "owner": owner,
                 "revision": 0,
             }
 

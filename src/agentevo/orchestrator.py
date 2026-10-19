@@ -349,15 +349,20 @@ class Orchestrator:
                 deps.append(board_ids[needed])
             if chain_dependencies and previous_task_id:
                 deps.append(previous_task_id)
+            # Decide the owner *before* creating the task: an unowned task is
+            # claimable by anyone, and a model that wanders onto the board would
+            # then be able to take work the Lead has already planned.
+            step.owner = self._pick_owner(step)
+            assigned = step.owner if step.owner in self.agents else None
             board_task = self.team.add_task(
                 title=spec.task_id,
                 details=spec.description,
                 deps=deps,
                 write_scopes=list(spec.artifacts),
+                owner=assigned,
             )
             step.task_id = board_task.task_id
             step.depends_on = deps
-            step.owner = self._pick_owner(step)
             board_ids[spec.task_id] = board_task.task_id
             previous_task_id = board_task.task_id
             steps.append(step)
@@ -650,6 +655,7 @@ class Orchestrator:
             description=spec.description,
             verify=spec.verify,
             use_memory=use_memory,
+            board_task_id=step.task_id,
         )
 
         # Seeds are this task's *input*, not part of the agent's workspace.

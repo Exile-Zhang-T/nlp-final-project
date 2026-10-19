@@ -234,6 +234,7 @@ class Agent:
         description: str,
         verify: Callable[[Workspace], tuple[bool, float, str]],
         use_memory: bool = True,
+        board_task_id: str = "",
     ) -> AgentResult:
         """Execute one task and judge the result with ``verify``."""
         started = self._clock()
@@ -312,6 +313,7 @@ class Agent:
                         action,
                         task_id=task_id,
                         questions_asked=questions_asked,
+                        board_task_id=board_task_id,
                     )
                 if asked:
                     questions_asked += 1
@@ -469,7 +471,9 @@ class Agent:
         fields.setdefault("agent", self.name)
         return self.tracer.span(name, **fields)
 
-    def _tool_context(self, task_id: str, questions_asked: int) -> ToolContext:
+    def _tool_context(
+        self, task_id: str, questions_asked: int, board_task_id: str = ""
+    ) -> ToolContext:
         """Build the per-call context, binding the human and team channels."""
 
         def ask_human(question_text: str) -> str:
@@ -608,16 +612,29 @@ class Agent:
             board_result=board_result if self.team is not None else None,
             repo_root=self.repo_root,
             search=self.search,
-            extra={"task_id": task_id, "questions_asked": questions_asked},
+            extra={
+                "task_id": task_id,
+                "questions_asked": questions_asked,
+                # The board's id for the work item this run was handed. Unlike
+                # ``task_id`` (the spec id), this is what lets the board tools
+                # refuse work that is not this run's.
+                "board_task_id": board_task_id,
+            },
         )
 
     def _execute(
-        self, action: Action, *, task_id: str, questions_asked: int
+        self,
+        action: Action,
+        *,
+        task_id: str,
+        questions_asked: int,
+        board_task_id: str = "",
     ) -> tuple[ToolInvocation, bool]:
         """Run one tool call. Returns the invocation and whether a human was asked."""
         tool = action.tool or ""
         args = action.args
         asked = False
+        ctx = self._tool_context(task_id, questions_asked, board_task_id)
 
         needs_approval, reason = self.approval.needs_approval(tool, args)
         if needs_approval:
@@ -641,7 +658,6 @@ class Agent:
                     ),
                     asked,
                 )
-            ctx = self._tool_context(task_id, questions_asked)
             if ctx.ask_human is None:
                 return (
                     ToolInvocation(
@@ -685,7 +701,10 @@ class Agent:
                 )
 
         try:
-            ctx = self._tool_context(task_id, questions_asked)
+            # No second build. There used to be one here, and it dropped the
+            # board task id the first build had -- which is how a scoping rule
+            # that looked correct became a no-op at run time while its unit test
+            # passed. One context per call means the two cannot drift.
             result = self.tools.run(tool, args, ctx)
             # Only a question that actually reached a human counts. A refused
             # call (no channel attached) must not inflate the metric, or the

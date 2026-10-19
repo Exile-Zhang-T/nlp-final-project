@@ -327,6 +327,100 @@ def test_a_model_cannot_finish_work_it_has_not_claimed(tmp_path: Path) -> None:
     assert team.get_task(queued.task_id).owner is None
 
 
+def test_a_task_can_be_assigned_when_it_is_created(tmp_path: Path) -> None:
+    """Assignment has to happen at creation, or "assigned" means nothing.
+
+    Refusing to *complete* an unowned task was not enough: a model could claim
+    the task first, then complete it. Claiming is deliberately open for work the
+    Lead leaves on the queue -- so the only way to protect a planned assignment
+    is to record it when the task is created.
+    """
+    team, agent, verify = _board_and_agent(
+        tmp_path,
+        [
+            _tool("task_board", action="claim", task_id="task-2"),
+            _tool("task_board", action="complete", task_id="task-2"),
+            _final(),
+        ],
+    )
+    team.add_task("mine")
+    theirs = team.add_task("theirs", owner="other")
+
+    outcome, result = _run(agent, "task-1", verify)
+    assert outcome == "success"
+    assert result.invocations[0].ok is False, "a model claimed someone else's task"
+    assert "owned by" in (result.invocations[0].error or "")
+    task = team.get_task(theirs.task_id)
+    assert task.owner == "other" and task.status == "open"
+
+
+def test_the_orchestrator_assigns_before_the_agent_sees_the_board(
+    tmp_path: Path,
+) -> None:
+    """Every planned task carries its owner from the moment it exists."""
+    from agentevo import build_scenario, load_dev_set
+
+    scenario = build_scenario(tmp_path / "run", teammates=(("a1", ("f",)), ("a2", ("f",))))
+    scenario.run_specs(load_dev_set()[:4], run_label="r")
+    # Read the creation events, not the final state: a failed task is released
+    # back to the queue and correctly ends up unowned. What matters is that the
+    # assignment existed *before* any agent could touch the board.
+    import json as _json
+
+    log = (tmp_path / "run" / "team" / "team_log.jsonl").read_text().splitlines()
+    created = [
+        _json.loads(line)
+        for line in log
+        if _json.loads(line).get("kind") == "task"
+    ]
+    assert created, "no tasks were created"
+    assert all(event.get("owner") for event in created), [
+        event["task_id"] for event in created if not event.get("owner")
+    ]
+    assert {event["owner"] for event in created} <= {"a1", "a2"}
+
+
+def test_a_run_can_only_touch_the_task_it_was_handed(tmp_path: Path) -> None:
+    """Ownership is not enough when one agent owns the whole board.
+
+    Assigning at creation stopped an agent taking *someone else's* task, but a
+    single agent is the owner of every task in its plan -- so it could still
+    complete task 2 while working on task 1. That is what the extra runs showed:
+    three "already done" rejections in one run, four in the next. The rule has to
+    be *this run's* task, not *my* tasks.
+    """
+    from agentevo import build_scenario
+    from agentevo.tasks import TaskSpec
+
+    replies = [
+        json.dumps(
+            {
+                "thought": "finish the rest early",
+                "tool": "task_board",
+                "args": {"action": "complete", "task_id": "task-2"},
+            }
+        ),
+        json.dumps({"thought": "done", "final": "ok"}),
+    ]
+    scenario = build_scenario(
+        tmp_path / "run",
+        teammates=(("solo", ("f",)),),
+        llm_factory=lambda name: ScriptedLLM(list(replies), name=name),
+        sandbox="subprocess",
+    )
+    specs = [
+        TaskSpec(task_id="a", family="f", description="d", artifacts=("x.md",), min_bytes=0),
+        TaskSpec(task_id="b", family="f", description="d", artifacts=("y.md",), min_bytes=0),
+    ]
+    goal = scenario.run_specs(specs, run_label="r")
+    first = goal.steps[0].result
+    assert first is not None
+    assert first.invocations[0].ok is False
+    assert "not yours to touch" in (first.invocations[0].error or "")
+    # And the plan survived: task 2 still had to be run.
+    assert len(goal.steps) == 2
+
+
 def test_a_model_cannot_release_work_it_has_not_claimed(tmp_path: Path) -> None:
     team, agent, verify = _board_and_agent(
         tmp_path,
