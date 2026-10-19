@@ -194,6 +194,7 @@ class Agent:
         team: Team | None = None,
         tracer: Tracer | None = None,
         room_sham: bool = False,
+        room_blank: bool = False,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.name = name
@@ -232,6 +233,12 @@ class Agent:
         #: a drop in either direction cannot be attributed. A sham transcript
         #: holds the tokens and the shape fixed and removes only the meaning.
         self.room_sham = room_sham
+        #: Even less than the sham: a block of the same length with no
+        #: structure at all -- no participant list, no ``[seq] sender:``
+        #: prefixes. If completion survives this, then whatever the room was
+        #: providing was not information and not structure, only "there is a
+        #: block of text here", and calling it coordination would be wrong.
+        self.room_blank = room_blank
         self._clock = clock
 
     # -- public API --------------------------------------------------------
@@ -435,7 +442,9 @@ class Agent:
         system = build_system_prompt(self.tools)
         if self.room is not None and self.include_room:
             view = self.room.render_for(self.name)
-            if self.room_sham:
+            if self.room_blank:
+                view = _blank_block(len(view))
+            elif self.room_sham:
                 view = _sham_transcript(view)
             if view:
                 system = f"{system}\n{view}\n"
@@ -785,6 +794,20 @@ def _sham_transcript(view: str) -> str:
         filler = (_SHAM_SENTENCE * repeats)[: len(content)]
         out.append(f"{prefix}: {filler}")
     return "\n".join(out)
+
+
+def _blank_block(length: int) -> str:
+    """A block of exactly ``length`` characters with no structure at all.
+
+    The strongest placebo: no header, no speaker names, no line breaks that
+    could imply turns. It answers the question the sham cannot -- whether even
+    the *shape* of a transcript is doing the work.
+    """
+    if length <= 0:
+        return ""
+    sentence = "background text with no bearing on the task. "
+    repeats = (length // len(sentence)) + 1
+    return (sentence * repeats)[:length]
 
 
 def _usage_of(llm) -> tuple[int, int, int]:

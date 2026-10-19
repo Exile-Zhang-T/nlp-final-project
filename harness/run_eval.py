@@ -109,6 +109,7 @@ def _run_once(
     fresh_workspace: bool = False,
     max_members: int | None = None,
     room_sham: bool = False,
+    room_blank: bool = False,
 ):
     scenario = build_scenario(
         work_dir,
@@ -126,6 +127,7 @@ def _run_once(
         ),
         fresh_workspace=fresh_workspace,
         room_sham=room_sham,
+        room_blank=room_blank,
         use_memory=use_memory,
         llm_factory=_llm_factory(backend, model),
         sandbox=sandbox,
@@ -234,6 +236,15 @@ def main(argv: list[str] | None = None) -> int:
             "raise the roster cap (default 8 including the Lead). Needed for a "
             "team-size experiment wider than seven teammates; the cap exists so "
             "a runaway configuration cannot spawn agents forever"
+        ),
+    )
+    parser.add_argument(
+        "--blank-room",
+        action="store_true",
+        help=(
+            "inject a same-length block with no structure at all -- no "
+            "participants, no speaker prefixes. The strongest placebo: if "
+            "completion survives this, the room was not providing coordination"
         ),
     )
     parser.add_argument(
@@ -425,6 +436,7 @@ def main(argv: list[str] | None = None) -> int:
                 fresh_workspace=args.fresh_workspace,
                 max_members=args.max_members,
                 room_sham=args.sham_room,
+                room_blank=args.blank_room,
                 parallel=args.parallel,
             )
             on_scenario, on_goal = _run_once(
@@ -446,6 +458,7 @@ def main(argv: list[str] | None = None) -> int:
                 fresh_workspace=args.fresh_workspace,
                 max_members=args.max_members,
                 room_sham=args.sham_room,
+                room_blank=args.blank_room,
                 parallel=args.parallel,
             )
             report_metrics.extend(off_scenario.metrics.records())
@@ -513,6 +526,7 @@ def main(argv: list[str] | None = None) -> int:
                 fresh_workspace=args.fresh_workspace,
                 max_members=args.max_members,
                 room_sham=args.sham_room,
+                room_blank=args.blank_room,
                 parallel=args.parallel,
             )
             report_metrics.extend(scenario.metrics.records())

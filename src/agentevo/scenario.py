@@ -219,6 +219,7 @@ def build_scenario(
     fresh_workspace: bool = False,
     max_members: int | None = None,
     room_sham: bool = False,
+    room_blank: bool = False,
     record_human_log: bool = False,
     share_learning: bool = True,
     room_in_prompt: bool = True,
@@ -326,6 +327,7 @@ def build_scenario(
             team=team,
             tracer=tracer,
             room_sham=room_sham,
+            room_blank=room_blank,
         )
 
     metrics = Metrics(base / "metrics" / "runs.jsonl")

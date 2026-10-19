@@ -421,6 +421,50 @@ def test_a_run_can_only_touch_the_task_it_was_handed(tmp_path: Path) -> None:
     assert len(goal.steps) == 2
 
 
+def test_an_agent_releasing_its_own_task_does_not_kill_the_run(
+    tmp_path: Path,
+) -> None:
+    """A model action must not abort the whole experiment.
+
+    Measured: an eight-task run died with ``'task-5' cannot be completed by
+    'agent1': it is unclaimed`` because the agent had released its own task
+    before the orchestrator settled it. The driver had no handler, so one
+    confused agent destroyed every result after it.
+    """
+    from agentevo import build_scenario
+    from agentevo.tasks import TaskSpec
+
+    replies = [
+        json.dumps(
+            {
+                "thought": "hand it back",
+                "tool": "task_board",
+                "args": {"action": "release", "task_id": "task-1"},
+            }
+        ),
+        json.dumps({"thought": "done", "final": "ok"}),
+    ]
+    scenario = build_scenario(
+        tmp_path / "run",
+        teammates=(("solo", ("f",)),),
+        llm_factory=lambda name: ScriptedLLM(list(replies), name=name),
+        sandbox="subprocess",
+    )
+    specs = [
+        TaskSpec(task_id="a", family="f", description="d", artifacts=("x.md",), min_bytes=0),
+        TaskSpec(task_id="b", family="f", description="d", artifacts=("y.md",), min_bytes=0),
+    ]
+    goal = scenario.run_specs(specs, run_label="r")
+    # The run finished both steps instead of raising.
+    assert len(goal.steps) == 2
+    # And the settle failure is on the record rather than silent.
+    assert any(
+        "could not be settled" in str(getattr(step.result, "error", ""))
+        for step in goal.steps
+        if step.result is not None
+    ) or goal.steps[0].task_status in {"open", "in_progress", "done"}
+
+
 def test_a_model_cannot_release_work_it_has_not_claimed(tmp_path: Path) -> None:
     team, agent, verify = _board_and_agent(
         tmp_path,

@@ -669,25 +669,40 @@ class Orchestrator:
                 pass
 
         board_task = self.team.get_task(step.task_id)
-        if result.outcome == "success":
-            self.team.complete(
-                step.task_id, agent.name, expected_revision=board_task.revision
-            )
+        # Settling can fail for a reason the orchestrator does not control: the
+        # agent may have released its own task, or completed it, before the
+        # orchestrator got here. That used to raise straight out of the driver
+        # and kill a whole multi-task run -- measured: an eight-task experiment
+        # died because a model tidied up its own board entry. One confused agent
+        # must not destroy the experiment; record it and carry on.
+        try:
+            if result.outcome == "success":
+                self.team.complete(
+                    step.task_id, agent.name, expected_revision=board_task.revision
+                )
+                self._say(
+                    agent.name,
+                    f"{spec.task_id} done in {result.duration_sec:.2f}s, "
+                    f"{result.num_tool_calls} tool call(s)",
+                    kind="task",
+                )
+            else:
+                self.team.release(
+                    step.task_id, agent.name, expected_revision=board_task.revision
+                )
+                self._say(
+                    agent.name,
+                    f"{spec.task_id} not completed: {result.error or 'unknown reason'}",
+                    kind="task",
+                )
+        except TeamError as exc:
             self._say(
                 agent.name,
-                f"{spec.task_id} done in {result.duration_sec:.2f}s, "
-                f"{result.num_tool_calls} tool call(s)",
-                kind="task",
+                f"{spec.task_id} could not be settled on the board: {exc}",
+                kind="system",
             )
-        else:
-            self.team.release(
-                step.task_id, agent.name, expected_revision=board_task.revision
-            )
-            self._say(
-                agent.name,
-                f"{spec.task_id} not completed: {result.error or 'unknown reason'}",
-                kind="task",
-            )
+            if result.error is None:
+                result.error = f"board did not accept the outcome: {exc}"
         self.team.set_status(agent.name, "idle")
 
         if self.metrics is not None:
