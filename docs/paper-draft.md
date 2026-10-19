@@ -287,6 +287,33 @@ distribution a single comparison carries no information, even when the
 mechanism seems obvious.** We report medians and tails, and we now require
 repetition before a comparison is written down.
 
+### 4.6 An external benchmark says the same thing
+
+Every task up to here was written by us. HotpotQA is not: the questions and the
+gold answers come from the dataset, each question needs two of ten documents,
+and the answers are short enough to check exactly. We built eight tasks from the
+`distractor` validation split with `harness/make_hotpot_tasks.py`; the documents
+are seeded as `doc_01.md … doc_10.md` and the agent must write `Answer: <x>`.
+
+**Baseline.** The hosted model scores 5/8 (62.5%) on single-agent runs, and the
+whole eight-task set takes 49 seconds — an order of magnitude cheaper to run
+than our own extraction tasks.
+
+| arm | completion | median tokens | mean calls |
+|---|---|---|---|
+| single agent | 44/80 (**55.0%**) | 9,133 | 6.3 |
+| team of three | 38/80 (**47.5%**) | 9,472 | 6.3 |
+
+Ten repetitions each. The team is 7.5 points *worse*, about 0.9 standard
+errors — not significant, and the direction is negative. Per-repetition scores
+overlap almost completely (single 38–62%, team 38–62%).
+
+So the null replicates on tasks we did not write. What this experiment still
+does **not** test is collaboration: all ten documents are in one workspace, so
+the team is just three agents answering different questions. That is the
+topology control, not the coordination one — and the coordination experiment is
+the obvious next step (§7).
+
 ---
 
 ## 5. Threats to validity
