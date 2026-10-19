@@ -173,10 +173,12 @@ combiner holds no data at all and must add the published values.
 | 5 | 6 | 5/5 | pass | 26 |
 | 7 | 8 | 7/7 | pass | 34 |
 | 10 | 11 | 10/10 | pass | 46 |
-| 12 | 13 | 12/12 | **fail (0.75)** | 52 |
+| 12 | 13 | 12/12 | **2/5 runs** | 52 |
 
-At twelve shards every shard computed correctly and **only the combiner failed**.
-Its own message in the room says why:
+At twelve shards **every shard computed correctly in all five runs (60/60) and
+only the combiner was unreliable: it succeeded twice in five.** It is not a
+cliff but a probability — which is worse for a system that has to work every
+time. When it failed, its own message in the room says why:
 
 > "my visible room history only contained shards 3-12 (sum 148772.60); postings
 > for shard [1 and 2] …"
@@ -188,8 +190,14 @@ and completed the task**.
 
 **The fix.** Tasks now carry a structured result: `task_board action=result`
 publishes named fields, only the owner may write them, and the board listing
-shows them. On the same 12-shard task the combiner went from 0.75 to **1.00**,
-with a three-call trace: list the board, sum with code, re-read the answer.
+shows them. On the same 12-shard task the combiner went from **2/5 to 5/5**
+(and the shard tasks stayed at 60/60 in both arms), with a three-call trace:
+list the board, sum with code, re-read the answer.
+
+With five runs per arm the difference is not significant on its own
+(Fisher exact, p ≈ 0.17). What makes it worth reporting is the mechanism: the
+failures are *only* in recombination, they are visible in the transcript, and
+moving the value out of the transcript removes them in every run so far.
 
 This is the paper's cleanest positive result: **chat is a stream and results are
 state**; a fan-in that depends on a 20-message window will lose data, and moving
