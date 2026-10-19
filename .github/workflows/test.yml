@@ -1,0 +1,47 @@
+
+name: test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  pytest-and-mutate:
+    name: pytest + mutation baseline (journal subset)
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          python-version: "3.12"
+          activate-environment: agentevo
+          auto-activate-base: false
+
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e '.[dev]'
+
+      - name: Test suite
+        run: python -m pytest -q
+
+      # The mutation script first runs an unmutated baseline and refuses to
+      # proceed if it is not green, so a red baseline here means a real test
+      # failure, not a mutation artefact.  A subset keeps CI under a few
+      # minutes; the full 52-mutation run belongs in a nightly job.
+      - name: Mutation subset (journal)
+        run: python harness/mutate.py -k journal --out /tmp/mutation-journal.md
+
+      - name: Upload mutation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-journal-report
+          path: /tmp/mutation-journal.md
+          if-no-files-found: ignore
