@@ -132,9 +132,9 @@ per-family preflight 就到 **96.2%**，几乎追平人工 2 条经验的 98.8%�
 no-plan 70.0% → auto 92.5%（+22.5，p≈0.007）；在 HotpotQA 上判为 reasoning，
 跳过 preflight，37.5% vs 43.75%（噪声内）。短任务计划、长任务跳过。
 
-第二个模型 pilot 没有复现：`deepseek-chat` 在 dev 2 步上两臂都是 16/16，
-hard set 5 步两臂都是 10/16（n=16）。样本太小，不能定论，但说明 preflight
-的收益依赖模型强度和任务难度，不能当定律。
+第二个模型没有复现：`deepseek-chat` 在 dev 2 步上两臂都是 16/16，
+hard set 5 步补到 80 次/臂后两臂都是 **50/80（62.5%）**，10 次重复完全一致。
+preflight 的收益依赖模型强度和任务难度，不能当定律。
 
 ---
 
