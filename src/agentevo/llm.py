@@ -220,6 +220,7 @@ class LocalLLM:
         url = f"{self.base_url.rstrip('/')}/chat/completions"
 
         last_error: Exception | None = None
+        escalated = False
         for attempt in range(self.max_retries + 1):
             try:
                 response = httpx.post(url, json=payload, timeout=self.timeout)
@@ -241,6 +242,21 @@ class LocalLLM:
                     # empty answer, and it must not be parsed as ``{}``.
                     raise MalformedResponse(
                         "local model returned no content (budget spent on reasoning?)"
+                    )
+                if not content.strip():
+                    # Same failure, different shape: an empty string rather than
+                    # null. Measured with a Qwen3 MoE model -- 2048 tokens of
+                    # budget went entirely into reasoning and the reply was ''.
+                    # Doubling the budget once is the cheap fix; raising
+                    # immediately would waste the whole task.
+                    if not escalated:
+                        escalated = True
+                        self.max_tokens = min(self.max_tokens * 2, 8192)
+                        payload["max_tokens"] = self.max_tokens
+                        continue
+                    raise MalformedResponse(
+                        "local model returned an empty reply after doubling the "
+                        "token budget (reasoning consumed it)"
                     )
                 return content
             except MalformedResponse:

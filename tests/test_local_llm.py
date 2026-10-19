@@ -69,6 +69,44 @@ def test_a_reply_with_no_content_is_a_failure(monkeypatch: pytest.MonkeyPatch) -
         LocalLLM(model="m").complete([Message(role="user", content="hi")])
 
 
+def test_an_empty_reply_escalates_the_budget_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A thinking model that returns ``''`` gets one more, larger, attempt.
+
+    Measured with a Qwen3 MoE model: 2048 tokens of budget went entirely into
+    reasoning and the reply was an empty string. Raising immediately wastes the
+    entire task; doubling the budget once is cheap and usually enough.
+    """
+    import httpx
+
+    budgets: list[int] = []
+    replies = [
+        {"choices": [{"message": {"content": ""}}]},
+        {"choices": [{"message": {"content": '{"tool": "x"}'}}]},
+    ]
+
+    def fake_post(url, json=None, timeout=None):
+        budgets.append(json["max_tokens"])
+        return _Response(replies.pop(0))
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    llm = LocalLLM(model="m", max_tokens=100)
+    assert llm.complete([Message(role="user", content="hi")]) == '{"tool": "x"}'
+    assert budgets == [100, 200]
+
+
+def test_an_empty_reply_twice_is_a_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    def fake_post(url, json=None, timeout=None):
+        return _Response({"choices": [{"message": {"content": "  "}}]})
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    with pytest.raises(MalformedResponse, match="doubling"):
+        LocalLLM(model="m").complete([Message(role="user", content="hi")])
+
+
 def test_a_transport_error_is_retried_then_reported(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
