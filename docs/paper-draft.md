@@ -468,12 +468,13 @@ without a plan and 37.5% (15/40) with the router skipping the plan (within
 noise). The absolute HotpotQA rate also moved from 55.0% on an earlier day to
 42.5% today, which is why every comparison here uses a same-day control.
 
-**The practical reading:** memory content is another interface. What helps is
-putting a concrete, correct lesson in front of the model; the machinery that
-produced the lesson has not yet demonstrated an increment over freezing it.
-That is a negative result for the current evolver, and a clear next target:
-learn from failures, write condition-action lessons, and inject them on the
-first attempt of a family.
+**The practical reading:** memory content is another interface. On short
+tool-sequencing tasks, write a per-family plan at t=0 and skip online memory;
+on multi-hop reading tasks, skip preflight and use task-specific reasoning.
+A task router can make that choice, and same-day controls are mandatory because
+the absolute baseline moved by 12.5 points between days. The current evolver
+has not demonstrated an increment over a frozen plan; the next target is
+failure-aware, condition-action memory with t=0 injection.
 
 ---
 
