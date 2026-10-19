@@ -221,6 +221,7 @@ def build_scenario(
     room_sham: bool = False,
     room_blank: bool = False,
     room_compact: int = 0,
+    system_note: str = "",
     record_human_log: bool = False,
     share_learning: bool = True,
     room_in_prompt: bool = True,
@@ -330,6 +331,7 @@ def build_scenario(
             room_sham=room_sham,
             room_blank=room_blank,
             room_compact=room_compact,
+            system_note=system_note,
         )
 
     metrics = Metrics(base / "metrics" / "runs.jsonl")

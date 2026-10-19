@@ -111,6 +111,7 @@ def _run_once(
     room_sham: bool = False,
     room_blank: bool = False,
     room_compact: int = 0,
+    system_note: str = "",
 ):
     scenario = build_scenario(
         work_dir,
@@ -130,6 +131,7 @@ def _run_once(
         room_sham=room_sham,
         room_blank=room_blank,
         room_compact=room_compact,
+        system_note=system_note,
         use_memory=use_memory,
         llm_factory=_llm_factory(backend, model),
         sandbox=sandbox,
@@ -239,6 +241,11 @@ def main(argv: list[str] | None = None) -> int:
             "team-size experiment wider than seven teammates; the cap exists so "
             "a runaway configuration cannot spawn agents forever"
         ),
+    )
+    parser.add_argument(
+        "--system-note",
+        default="",
+        help="text appended to every agent's system prompt (for prompt vs guardrail experiments)",
     )
     parser.add_argument(
         "--compact-room",
@@ -450,6 +457,7 @@ def main(argv: list[str] | None = None) -> int:
                 room_sham=args.sham_room,
                 room_blank=args.blank_room,
                 room_compact=args.compact_room,
+                system_note=args.system_note,
                 parallel=args.parallel,
             )
             on_scenario, on_goal = _run_once(
@@ -473,6 +481,7 @@ def main(argv: list[str] | None = None) -> int:
                 room_sham=args.sham_room,
                 room_blank=args.blank_room,
                 room_compact=args.compact_room,
+                system_note=args.system_note,
                 parallel=args.parallel,
             )
             report_metrics.extend(off_scenario.metrics.records())
@@ -542,6 +551,7 @@ def main(argv: list[str] | None = None) -> int:
                 room_sham=args.sham_room,
                 room_blank=args.blank_room,
                 room_compact=args.compact_room,
+                system_note=args.system_note,
                 parallel=args.parallel,
             )
             report_metrics.extend(scenario.metrics.records())

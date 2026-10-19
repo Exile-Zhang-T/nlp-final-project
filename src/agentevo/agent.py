@@ -196,6 +196,7 @@ class Agent:
         room_sham: bool = False,
         room_blank: bool = False,
         room_compact: int = 0,
+        system_note: str = "",
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.name = name
@@ -244,6 +245,10 @@ class Agent:
         #: structure. The four-arm result said the shape is what does the work
         #: and the content is not; this is that claim turned into a setting.
         self.room_compact = room_compact
+        #: Appended to the system prompt. Used to test whether an instruction
+        #: can substitute for a hard tool constraint -- prompts are cheap to add
+        #: and easy to ignore, which is exactly the question.
+        self.system_note = system_note
         self._clock = clock
 
     # -- public API --------------------------------------------------------
@@ -445,6 +450,8 @@ class Agent:
         recalled_block: str = "",
     ) -> list[Message]:
         system = build_system_prompt(self.tools)
+        if self.system_note:
+            system = f"{system}\n{self.system_note.strip()}\n"
         if self.room is not None and self.include_room:
             view = self.room.render_for(
                 self.name, content_limit=self.room_compact or None
