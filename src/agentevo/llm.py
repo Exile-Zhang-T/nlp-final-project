@@ -207,6 +207,20 @@ class LocalLLM:
     def name(self) -> str:
         return f"local:{self.model}"
 
+    def __post_init__(self) -> None:
+        # A thinking model's budget is a per-deployment property, not a
+        # constant: the MoE variant here spends 2-4k tokens reasoning before it
+        # emits anything, and an 8B model needs far less. Reading it from the
+        # environment keeps that decision with whoever runs the model.
+        override = os.environ.get("AGENTEVO_LOCAL_MAX_TOKENS", "").strip()
+        if override:
+            try:
+                value = int(override)
+            except ValueError:
+                value = 0
+            if value > 0:
+                self.max_tokens = value
+
     def complete(self, messages: list[Message]) -> str:
         import httpx  # lazy: offline unit tests need no network stack
 

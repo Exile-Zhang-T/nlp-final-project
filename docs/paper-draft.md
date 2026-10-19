@@ -230,6 +230,13 @@ Read as a ladder, the four arms decompose the effect:
 apparent benefit of "coordination" is almost entirely the presence and structure
 of a transcript-shaped block; what the messages actually say barely matters.
 
+**Replication on a second model.** On a local 27B (Qwen3.8-27B via an
+OpenAI-compatible server, 8 tasks), real content gave 16/24 (66.7%) and the
+structured filler gave 18/24 (75.0%). The difference is inside the noise for
+those counts and the sign is reversed, so the replication says only what it can:
+**removing the content did not hurt the 27B either.** It does not say filler is
+better. The local model is 6–10× slower, which is why its counts are smaller.
+
 Two consequences. Methodologically, on/off ablations of communication measure
 the scaffold, not the content, and any claim about "coordination" that lacks
 this control is uninterpretable. Practically, the tokens a real transcript costs
