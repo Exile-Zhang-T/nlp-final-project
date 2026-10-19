@@ -92,7 +92,7 @@ def _llm_factory(backend: str, model: str):
     return lambda name: RuleLLM(make_responder(), name=f"mock:{name}")
 
 
-def _preflight_notes(args, llm) -> dict[str, str]:
+def _preflight_notes(args, llm, *, grounded: bool = False) -> dict[str, str]:
     """Ask the model for one t=0 operating procedure per task family."""
     specs = (
         load_task_specs(args.tasks)
@@ -124,6 +124,12 @@ def _preflight_notes(args, llm) -> dict[str, str]:
             "mention other task IDs or tell it to process multiple tasks.\n\n"
             f"Tasks:\n{listing}"
         )
+        if grounded:
+            prompt += (
+                "\nTool policy: prefer list_files/read_file for workspace "
+                "documents; use run_command only when the task requires "
+                "executing code. Do not use run_command just to search text."
+            )
         notes[family] = str(
             llm.complete([Message(role="user", content=prompt)])
         ).strip()
@@ -304,6 +310,14 @@ def main(argv: list[str] | None = None) -> int:
             "ask the model for a 2-4 sentence operating procedure before the "
             "run, and append it as the system note. Tests whether a t=0 plan "
             "captures most of the benefit attributed to memory"
+        ),
+    )
+    parser.add_argument(
+        "--preflight-grounded",
+        action="store_true",
+        help=(
+            "add a generic tool policy to the preflight plan: read workspace "
+            "documents with list_files/read_file, not run_command"
         ),
     )
     parser.add_argument(
@@ -541,7 +555,9 @@ def main(argv: list[str] | None = None) -> int:
     preflight_notes: dict[str, str] = {}
     if args.preflight:
         planner = _llm_factory(args.backend, args.model)("planner")
-        preflight_notes = _preflight_notes(args, planner)
+        preflight_notes = _preflight_notes(
+            args, planner, grounded=args.preflight_grounded
+        )
         for family, note in preflight_notes.items():
             print(f"preflight note [{family}]:\n{note}\n")
 
