@@ -76,16 +76,18 @@ v2 的 note 变成：
 | 变体 | 完成 |
 |---|---|
 | 无计划（8 题 ×10 次） | 44/80（55.0%） |
+| 无计划（同 5 次，40 个答案任务） | 21/40（52.5%） |
 | preflight 未 grounded | 15/40（37.5%） |
 | preflight grounded | 19/40（47.5%） |
 
 未 grounded 的 planner 看到“documents”但没有文件名，建议用 `run_command` 搜索，
 比 `list_files/read_file` 更差；加上“优先 list_files/read_file，run_command
-只用于执行代码”的 grounding 后升到 47.5%，但仍低于无计划。
+只用于执行代码”的 grounding 后升到 47.5%，但仍低于同 40 次的 52.5% 和全 80 次的 55.0%。
+grounded 与 ungrounded 的 +10pp 也不显著（z≈0.9）。
 
-**结论：preflight 不是万能的。** 它擅长的是“短任务里的工具顺序”；遇到
-多跳阅读推理，泛化计划不够，甚至会干扰。Dev set 的 96.2% 不能外推成
-“所有任务都该 preflight”。
+**结论：preflight 没有迁移。** 它擅长的是“短任务里的工具顺序”；遇到
+多跳阅读推理，泛化计划没有超过无计划。Dev set 的 96.2% 不能外推成
+“所有任务都该 preflight”；n=40 也不足以断言“坏计划一定更糟”。
 
 ## 六、边界
 
