@@ -89,6 +89,13 @@ def load_preflight_router() -> list[dict]:
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 
+def load_preflight_chat() -> list[dict]:
+    path = DOCS / "evidence-memory-preflight-chat.runs.jsonl"
+    if not path.exists():
+        raise SystemExit(f"missing evidence file: {path}")
+    return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
+
+
 def rate(rows: list[dict]) -> tuple[int, int, float]:
     ok = sum(1 for row in rows if row["outcome"] == "success")
     return ok, len(rows), (ok / len(rows) if rows else 0.0)
@@ -279,6 +286,21 @@ def main() -> int:
     hp_auto = [row for row in router if row["arm"] == "hotpot-preflight-auto"]
     claim("4.8 router dev gain", rate(dev_auto)[2] - rate(dev_plain)[2], 0.2250, tolerance=0.008)
     claim("4.8 router hotpot delta", rate(hp_auto)[2] - rate(hp_plain)[2], -0.0500, tolerance=0.008)
+    chat = load_preflight_chat()
+    for arm, expected in (
+        ("chat-dev-no-plan", 1.0000),
+        ("chat-dev-preflight", 1.0000),
+        ("chat-hard-no-plan", 0.6250),
+        ("chat-hard-preflight", 0.6250),
+    ):
+        rows = [row for row in chat if row["arm"] == arm]
+        claim(f"4.8 {arm}", rate(rows)[2], expected)
+    chat_dev_plain = [row for row in chat if row["arm"] == "chat-dev-no-plan"]
+    chat_dev_pre = [row for row in chat if row["arm"] == "chat-dev-preflight"]
+    chat_hard_plain = [row for row in chat if row["arm"] == "chat-hard-no-plan"]
+    chat_hard_pre = [row for row in chat if row["arm"] == "chat-hard-preflight"]
+    claim("4.8 chat dev delta", rate(chat_dev_pre)[2] - rate(chat_dev_plain)[2], 0.0, tolerance=0.008)
+    claim("4.8 chat hard delta", rate(chat_hard_pre)[2] - rate(chat_hard_plain)[2], 0.0, tolerance=0.008)
     hotpot_baseline12 = load_hotpot_baseline12()
     claim("4.8 hotpot baseline 12-step", rate(hotpot_baseline12)[2], 0.4500)
     claim(

@@ -150,7 +150,7 @@ Two properties make it usable as an instrument rather than a demo:
   implemented but unreachable.
 * **The store is a record, not a log.** Append-only JSONL with a schema version,
   torn-tail healing, quarantine of unreadable lines, and an operator-facing
-  doctor. Experiments survive crashes; 641 tests and 52 hand-written mutations
+  doctor. Experiments survive crashes; 642 tests and 52 hand-written mutations
   guard the behaviour.
 
 ---

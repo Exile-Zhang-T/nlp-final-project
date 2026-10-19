@@ -41,7 +41,7 @@
 
 ### Verification
 
-- 641 tests pass, 1 skipped (macOS + optional `mcp`).
+- 642 tests pass, 1 skipped (macOS + optional `mcp`).
 - 52/52 hand-written mutations killed.
 - `harness/verify_paper_numbers.py` reproduces 54/54 paper claims.
 
