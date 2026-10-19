@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.1] - 2026-10-20
+
+### Fixed
+
+- Pool two independent 12-step HotpotQA no-plan samples into a 43.75% (35/80)
+  baseline for the preflight comparison, instead of comparing a single 40-run
+  sample. This is the estimate used by the paper and the verifier.
+
 ## [0.1.0] - 2026-10-20
 
 ### Added
@@ -35,7 +43,7 @@
 
 - 641 tests pass, 1 skipped (macOS + optional `mcp`).
 - 52/52 hand-written mutations killed.
-- `harness/verify_paper_numbers.py` reproduces 51/51 paper claims.
+- `harness/verify_paper_numbers.py` reproduces 54/54 paper claims.
 
 ### Known limits
 
@@ -43,6 +51,7 @@
   replication has a small sample.
 - The dev set is eight tasks; the external benchmark is eight HotpotQA
   questions.
-- The absolute HotpotQA baseline moved by 12.5 points between days; use
-  same-day controls.
-- Preflight helps short tool-sequencing tasks, not multi-hop reading.
+- HotpotQA absolute rates depend on the step budget (10 vs 12 steps) and on
+  run-to-run variance (~2.5 points); only same-budget controls are comparable.
+- Preflight helps short tool-sequencing tasks, not multi-hop reading; a router
+  can skip it on reasoning tasks.
