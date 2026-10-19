@@ -2,8 +2,8 @@
 
 > **中文摘要**：我们在一个可控的多智能体系统上做了五组实验，结论是三句话。
 > （1）在**单 agent 做得了**的任务上，把 agent 从 1 个加到 3 个，完成率与成本都没有稳定变化——
-> 五个步数预算点上，团队相对优势的**符号变了两次**，五个点里四个在 1 个标准误内，
-> 最松的那个是 1.7 个标准误且不显著，**而且符号与最紧的两个预算相反**。
+> 修复后的三个步数预算点（1/2/3 步）上，团队相对优势的**符号变了两次**，
+> 三个点都在约 1 个标准误内；外部 HotpotQA 基准也复现了这个 null。
 > （2）真正决定成败的是**接口**：结果写在任务板上还是聊天里、交接是不是结构化、
 > 大文件是读进上下文还是交给代码——这三件事各自能改变 40% 的成本或 50% 的完成率。
 > （3）**共享转录的收益来自"形状"而不是"内容"**：把消息替换成等长的废话，完成率几乎不变；
@@ -25,9 +25,10 @@ Multi-agent LLM systems are usually justified by a claim that several agents
 outperform one. We test that claim on a system we control end to end — one
 where team size, communication topology, workspace isolation, and tool access
 are all separate knobs — and find that the claim does not survive contact with
-repetition. Across five step budgets, a team of three is statistically
-indistinguishable from a single agent in both completion rate and token cost,
-and the sign of the difference changes twice. What *does* move outcomes by
+repetition. Across three budgets on a fixed, solvable task set, a team of three
+is statistically indistinguishable from a single agent in completion rate, and
+the sign of the difference changes twice; an external benchmark replicates the
+null. What *does* move outcomes by
 large factors is the interface: where a result is stored, whether a handoff is
 structured, and whether a large file is read into the context or processed by
 code. We further show, with a four-arm placebo, that the apparent benefit of a
@@ -141,7 +142,7 @@ Two properties make it usable as an instrument rather than a demo:
   implemented but unreachable.
 * **The store is a record, not a log.** Append-only JSONL with a schema version,
   torn-tail healing, quarantine of unreadable lines, and an operator-facing
-  doctor. Experiments survive crashes; 636 tests and 52 hand-written mutations
+  doctor. Experiments survive crashes; 639 tests and 52 hand-written mutations
   guard the behaviour.
 
 ---
@@ -157,25 +158,27 @@ task unless stated.
 The dev set is a ceiling for this model at the default budget (100%), so we
 lowered the step budget to create headroom.
 
-| steps | single agent | team of three | Δ | token ratio |
-|---|---|---|---|---|
-| 3 | 17/40 (42.5%) | 19/40 (47.5%) | **+5.0** | 1.01× |
-| 5 | 43/80 (53.8%) | 46/80 (57.5%) | **+3.7** | 1.07× |
-| 7 | 28/40 (70.0%) | 25/40 (62.5%) | **−7.5** | 1.05× |
-| 10 | 40/40 (100%) | 39/40 (97.5%) | **−2.5** | 1.02× |
-| 14 | 51/56 (91.1%) | 55/56 (98.2%) | **+7.1** | 0.93× |
+**The first version of this sweep was invalid.** Four of the eight tasks were
+`data_extraction` tasks that asked for metadata without seeding a source file.
+At three steps the model correctly looked for the source and failed (0/20 at
+the task level); at ten steps it could invent `key: value` pairs and pass
+(20/20). That is a task-validity bug, not a capability difference. We fixed the
+tasks (each now seeds `source.md`, and `tests/test_task_solvability.py` rejects
+an extraction task without its input) and re-ran the sweep on the fixed set.
 
-**The sign changes twice; four of the five points sit within one standard error
-(6–10 points); cost ratios stay between 0.93× and 1.07×.** The loosest budget
-(14 steps) is the one exception at about 1.7 SE — still not significant at
-0.05, and it has the *opposite* sign to the two tightest budgets. If parallelism
-or division of labour were doing anything, the gap should widen as the budget
-tightens. It does not.
+| steps | single agent | team of three | Δ (team−single) | SE | p |
+|---|---|---|---|---|---|
+| 1 | 23/80 (28.7%) | 20/80 (25.0%) | **−3.8** | 7.0 | 0.59 |
+| 2 | 109/160 (68.1%) | 59/80 (73.8%) | **+5.6** | 6.2 | 0.36 |
+| 3 | 75/80 (93.8%) | 77/80 (96.2%) | **+2.5** | 3.4 | 0.47 |
 
-Per-task analysis at the tightest informative budget shows that the team's small
-apparent gain comes entirely from three extraction tasks while losing one
-extraction task and one note task — the pattern of which tasks happened to suit
-which arm, not a capability difference.
+The sign changes (−, +, +), all three differences are within about one standard
+error, and none is significant. The fixed set has a narrow informative window:
+one step is near the floor, three near the ceiling, and two is the only
+mid-point. This is a weaker sweep than the pre-fix one, but it is measured on
+tasks that are actually solvable. The external HotpotQA replication (§4.6) is
+now the stronger evidence for the null; the old 3/5/7/10/14 curve remains in
+`docs/实验记录-E1-正式.md` as a pre-fix artefact and is not cited here.
 
 ### 4.2 Forced distribution: coordination can work, and how it breaks
 

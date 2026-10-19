@@ -84,30 +84,18 @@ def main() -> int:
     claim("4.3 room off (one-nr-*)", rate(by_source(placebo, lambda s: s.startswith("one-nr-")))[2], 0.575)
     claim("4.3 truncated to 1 char (c1-*)", rate(by_source(placebo, lambda s: s.startswith("c1-")))[2], 0.750)
 
-    # --- 4.4 the guardrail --------------------------------------------------
-    e1 = load("evidence-e1-sweep")
-    # The single arm at budget 5 spans two file names: reps 2-10 are
-    # `b5s-*`, and rep 1 is `bud-5` because it was run during calibration
-    # before the naming settled. Counting only `b5s-*` gives 38/72; the full
-    # arm is 43/80. The paper quotes the full arm, so the check does too.
-    claim(
-        "4.4 budget 5, single (b5s-* + bud-5)",
-        rate(by_source(e1, lambda s: s.startswith("b5s-") or s == "bud-5.runs.jsonl"))[2],
-        0.538,
-    )
-    claim("4.4 budget 5, team   (b5t-*)", rate(by_source(e1, lambda s: s.startswith("b5t-")))[2], 0.575)
-    claim("4.4 budget 3, single (sw-3-1-*)",
-          rate(by_source(e1, lambda s: s.startswith("sw-3-1-")))[2], 0.425)
-    claim("4.4 budget 3, team   (sw-3-3-*)",
-          rate(by_source(e1, lambda s: s.startswith("sw-3-3-")))[2], 0.475)
-    claim("4.4 budget 7, single (sw-7-1-*)",
-          rate(by_source(e1, lambda s: s.startswith("sw-7-1-")))[2], 0.700)
-    claim("4.4 budget 7, team   (sw-7-3-*)",
-          rate(by_source(e1, lambda s: s.startswith("sw-7-3-")))[2], 0.625)
-    claim("4.4 budget 10, single (sw-10-1-*)",
-          rate(by_source(e1, lambda s: s.startswith("sw-10-1-")))[2], 1.000)
-    claim("4.4 budget 10, team   (sw-10-3-*)",
-          rate(by_source(e1, lambda s: s.startswith("sw-10-3-")))[2], 0.975)
+    # --- 4.1 team size on the fixed, solvable dev set ----------------------
+    e1 = load("evidence-e1-fixed")
+    for arm, expected in (
+        ("single-b1", 0.2875),
+        ("team-b1", 0.2500),
+        ("single-b2", 0.68125),
+        ("team-b2", 0.7375),
+        ("single-b3", 0.9375),
+        ("team-b3", 0.9625),
+    ):
+        rows = [row for row in e1 if row["arm"] == arm]
+        claim(f"4.1 fixed task set {arm}", rate(rows)[2], expected)
 
     # --- 4.2 the fan-in -----------------------------------------------------
     fanin = load("evidence-fanin")
