@@ -71,7 +71,15 @@ def main() -> int:
 
     # --- 4.4 the guardrail --------------------------------------------------
     e1 = load("evidence-e1-sweep")
-    claim("4.4 budget 5, single (b5s-*)", rate(by_source(e1, lambda s: s.startswith("b5s-")))[2], 0.528)
+    # The single arm at budget 5 spans two file names: reps 2-10 are
+    # `b5s-*`, and rep 1 is `bud-5` because it was run during calibration
+    # before the naming settled. Counting only `b5s-*` gives 38/72; the full
+    # arm is 43/80. The paper quotes the full arm, so the check does too.
+    claim(
+        "4.4 budget 5, single (b5s-* + bud-5)",
+        rate(by_source(e1, lambda s: s.startswith("b5s-") or s == "bud-5.runs.jsonl"))[2],
+        0.538,
+    )
     claim("4.4 budget 5, team   (b5t-*)", rate(by_source(e1, lambda s: s.startswith("b5t-")))[2], 0.575)
     claim("4.4 budget 3, single (sw-3-1-*)",
           rate(by_source(e1, lambda s: s.startswith("sw-3-1-")))[2], 0.425)
