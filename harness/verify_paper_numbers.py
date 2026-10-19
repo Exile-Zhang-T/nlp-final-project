@@ -34,6 +34,14 @@ def load(name: str) -> list[dict]:
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 
+def load_answer_text() -> list[dict]:
+    """Per-answer artefacts saved by the rescoring pass."""
+    path = DOCS / "evidence-hotpot-answer-text.jsonl"
+    if not path.exists():
+        raise SystemExit(f"missing evidence file: {path}")
+    return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
+
+
 def rate(rows: list[dict]) -> tuple[int, int, float]:
     ok = sum(1 for row in rows if row["outcome"] == "success")
     return ok, len(rows), (ok / len(rows) if rows else 0.0)
@@ -120,10 +128,37 @@ def main() -> int:
     dist = load("evidence-hotpot-distributed")
     answers = [row for row in dist if row["task_family"] == "hotpot_answer"]
     shards = [row for row in dist if row["task_family"] == "hotpot_shard"]
-    claim("4.7 distributed answers", rate(answers)[2], 0.525)
+    claim("4.7 distributed answers (strict)", rate(answers)[2], 0.4625)
     claim("4.7 distributed shard tasks", rate(shards)[2], 0.983)
     blocked = sum(1 for row in answers if "waiting on" in str(row.get("error")))
     print(f"     answer tasks blocked by a shard: {blocked}/{len(answers)}")
+
+    # Same artefacts, value-level rubric.  This is the secondary metric in
+    # §4.7: strip the optional `Answer:` prefix, ignore case, then look for the
+    # value.  It removes format penalties but still cannot rescue a wrong value.
+    answer_text = load_answer_text()
+    for arm, expected in (
+        ("single", 0.750),
+        ("team3", 0.675),
+        ("distributed", 0.725),
+    ):
+        rows = [row for row in answer_text if row["arm"] == arm]
+        claim(f"4.7 {arm} value-level", sum(r["semantic_success"] for r in rows) / 80, expected)
+    q1 = [
+        row
+        for row in answer_text
+        if row["task_id"] in ("hotpot-01", "hotpot01-answer")
+    ]
+    claim(
+        "4.7 Q1 strict (all arms)",
+        sum(row["strict_success"] for row in q1) / len(q1),
+        0.000,
+    )
+    claim(
+        "4.7 Q1 value-level (all arms)",
+        sum(row["semantic_success"] for row in q1) / len(q1),
+        1.000,
+    )
 
     failures = sum(1 for label, _, _ in CLAIMS if label == "")
     print()

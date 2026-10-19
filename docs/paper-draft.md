@@ -8,7 +8,9 @@
 > 大文件是读进上下文还是交给代码——这三件事各自能改变 40% 的成本或 50% 的完成率。
 > （3）**共享转录的收益来自"形状"而不是"内容"**：把消息替换成等长的废话，完成率几乎不变；
 > 把结构也去掉，完成率回落到"没有转录"的水平。
-> 附带一条方法学结论：本项目的三条早期结论都被重复实验推翻，全部源于单次运行之间的比较。
+> （4）**判分器本身也是接口**：同一批答案按严格子串判和按值匹配判，会差 6.2 个点；
+> `Answer: Yes` 被判错成 `Answer: yes` 就能制造 12.5 点的"能力差异"。
+> 附带一条方法学结论：本项目的五条早期结论都被重复实验推翻，全部源于单次运行之间的比较。
 
 **Draft status**: internal, 2026-10-19. Numbers are from a single model and a single task
 set unless stated. Everything below is meant to be checked, not believed.
@@ -30,10 +32,13 @@ code. We further show, with a four-arm placebo, that the apparent benefit of a
 shared chat transcript comes from its *shape* rather than its content: a
 transcript of the same length whose messages are replaced by filler performs
 about as well, while removing the structure collapses performance to the
-no-transcript baseline. We close with a methodological warning: three of our
+no-transcript baseline. We close with a methodological warning: five of our
 own earlier conclusions were overturned by repetition, all of them from
 single-run comparisons in a system whose token cost varies by 10–20% run to run
-with a tail reaching 20×.
+with a tail reaching 20×. The fifth is the evaluation interface itself: a
+case-sensitive rubric made `Answer: Yes` fail `Answer: yes`, and rescoring the
+same artefacts by value cut the distributed arm's apparent penalty from 8.8 to
+2.5 points.
 
 ---
 
@@ -68,8 +73,12 @@ Our instrument is a multi-agent core in which the knobs are real:
    its *shape* (§4.3).
 4. A negative optimisation result: shortening what the model reads does not save
    money; changing what it does does (§4.4).
-5. A methodological finding that we consider the most reproducible of the five:
+5. A methodological finding that we consider the most reproducible of the six:
    single-run comparisons in this class of system are not evidence (§4.5).
+6. A measurement result: the evaluation rubric is itself an interface. Exact
+   substring scoring made `Answer: Yes` fail `Answer: yes`; value-level
+   rescoring of the same artefacts cut the distributed penalty from 8.8 to 2.5
+   points (§4.7).
 
 ---
 
@@ -299,14 +308,15 @@ are seeded as `doc_01.md … doc_10.md` and the agent must write `Answer: <x>`.
 whole eight-task set takes 49 seconds — an order of magnitude cheaper to run
 than our own extraction tasks.
 
-| arm | completion | median tokens | mean calls |
-|---|---|---|---|
-| single agent | 44/80 (**55.0%**) | 9,133 | 6.3 |
-| team of three | 38/80 (**47.5%**) | 9,472 | 6.3 |
+| arm | strict completion | value-level completion | median tokens | mean calls |
+|---|---|---|---|---|
+| single agent | 44/80 (**55.0%**) | 60/80 (**75.0%**) | 9,133 | 6.3 |
+| team of three | 38/80 (**47.5%**) | 54/80 (**67.5%**) | 9,472 | 6.3 |
 
 Ten repetitions each. The team is 7.5 points *worse*, about 0.9 standard
-errors — not significant, and the direction is negative. Per-repetition scores
-overlap almost completely (single 38–62%, team 38–62%).
+errors — not significant, and the direction is negative. The value-level score
+is also 7.5 points worse, so this null is not an artefact of rubric casing.
+Per-repetition scores overlap almost completely (single 38–62%, team 38–62%).
 
 So the null replicates on tasks we did not write. What this experiment still
 does **not** test is collaboration: all ten documents are in one workspace, so
@@ -321,28 +331,48 @@ agents, four/three/three. A fourth agent holds **no documents at all** and must
 answer from what its teammates published on the task board — a digest field,
 written as a structured result.
 
-| arm | documents | completion |
-|---|---|---|
-| centralized | all ten in one workspace | **44/80 (55.0%)** |
-| **distributed** | 10 ÷ 3 agents, digests only | **21/40 (52.5%)** |
+| arm | documents | strict completion | value-level completion |
+|---|---|---|---|
+| centralized | all ten in one workspace | **44/80 (55.0%)** | **60/80 (75.0%)** |
+| **distributed** | 10 ÷ 3 agents, digests only | **37/80 (46.2%)** | **58/80 (72.5%)** |
 
-The shard agents did their jobs: 118/120 completed. Two of the forty answer
-tasks were **blocked outright** because a shard had not finished, so its
-dependency never cleared — a cascade, and one that is visible in the log as a
-refused claim rather than a wrong answer.
+Ten repetitions, 80 answer tasks per arm. The shard agents did their jobs:
+236/240 completed. Four of the eighty answer tasks (5.0%) were **blocked
+outright** because a shard had not finished, so its dependency never cleared —
+a cascade, visible in the log as a refused claim rather than a wrong answer.
 
-**Splitting the work and handing it over as structured digests costs 2.5
-points.** Compare that with §4.2, where the same kind of fan-in over a chat
-window lost the combiner most of its inputs at twelve shards. Same distribution,
-two transports, an order of magnitude apart in cost:
+Under the strict rubric, splitting the work and handing it over as structured
+digests costs **8.8 points** (about 1.1 standard errors). Under value-level
+scoring it costs **2.5 points** (about 0.4 standard errors). The difference
+between those numbers is the evaluation interface, not the model:
+
+- Q1's gold string is `Answer: yes`; all ten single-agent runs wrote
+  `Answer: Yes`, and all ten were marked partial. That one casing mismatch is
+  worth 12.5 points on its own.
+- Q4's gold string is `Answer: no`; nine of ten distributed runs wrote
+  `Answer: No`. Strict scoring gives the distributed arm 1/10 on Q4; value-level
+  scoring gives it 10/10.
+- Q8's gold string is `Answer: 3,677 seated`; models often write `Answer: 3,677`
+  or `Answer: 4,000 (3,677 seated)`. Value matching rescues the second form, not
+  the first, so 72.5% is still a lower bound.
+
+**The five-repeat estimate in the previous draft (21/40 = 52.5%, a 2.5-point
+gap) did not replicate.** With ten repeats the strict point estimate moved to
+46.2%, a gap of 8.8 points. Forty answer tasks were not enough to distinguish a
+2.5-point effect from zero; this is the fifth conclusion in the project that a
+larger sample overturned.
+
+Compare the distributed board handoff with §4.2, where the same kind of fan-in
+over a chat window lost the combiner most of its inputs at twelve shards:
 
 | transport of the handoff | what the reader gets | cost |
 |---|---|---|
-| chat window (20 messages) | whatever survived truncation | up to 60% of answers lost |
-| structured result on the board | everything published, in full | 2.5 points vs centralized |
+| chat window (20 messages) | whatever survived truncation | combiner 2/5 vs 5/5 on the board |
+| structured result on the board | everything published, in full | 8.8 strict / 2.5 value vs centralized |
 
 That is the paper's practical claim in one row: **distribution is affordable;
-the transport is what makes it expensive.**
+the transport is what makes it expensive — and the rubric is part of the
+transport.**
 
 ---
 
@@ -363,6 +393,11 @@ the transport is what makes it expensive.**
   not "information" from "nothing".
 - **The evaluator is structural.** Task completion is checked by rules on
   artefact contents, not by a human judging quality.
+- **The evaluator is part of the treatment.** Exact substring matching made
+  `Answer: Yes` fail `Answer: yes` and gave Q4 to the distributed arm at 1/10
+  instead of 10/10. The value-level rescoring is post hoc and still leaves
+  `3,677` vs `3,677 seated` unresolved. Absolute rates are therefore lower
+  bounds; the safer comparison is between arms scored by the same rubric.
 
 ---
 
@@ -391,13 +426,18 @@ Written down so the next round has targets rather than a feeling:
 
 - **Replication on a second model** for §4.1 and §4.3. The local 27B is the
   obvious candidate; it is slow but free.
-- **More repeats in §4.2 and §4.3** — five per configuration would be enough to
-  put error bars on the fan-in cliff and on the format effect.
+- **More repeats in §4.2** — five per configuration would put error bars on the
+  fan-in cliff; §4.3 already has 40–56 runs per arm.
 - **A task family where a team should win by construction** and does: the
   map-reduce task is one, but it is ours; an external benchmark (GAIA-style,
   or a distributed variant of a public dataset) would be stronger.
 - **Human evaluation** of artefact quality, to check that "completion" is not
-  measuring formatting compliance.
+  measuring formatting compliance. The value-level rescoring is a start, but it
+  still cannot decide whether `3,677` is an acceptable answer to "how many are
+  seated?" when the gold says `3,677 seated`.
+- **A task-independent short-answer scorer** (normalisation + token F1 or an
+  LLM judge with a fixed rubric), so the next benchmark does not inherit the
+  `Answer:` prefix and casing problem.
 - **A second interface variable**: we tested result storage and read limits;
   message ordering and tool descriptions are untested.
 

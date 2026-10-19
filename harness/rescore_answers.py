@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import glob
 import json
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Iterable
@@ -60,15 +61,29 @@ def as_text(sample: object) -> str:
 
 
 def semantic_match(answer: object, required: Iterable[str]) -> bool:
-    """Case-insensitive substring check over the saved answer text."""
+    """Case-insensitive value match over the saved answer text.
+
+    The rubric strings are written as ``Answer: <value>``.  Comparing the
+    whole string makes ``Answer: Yes`` fail ``Answer: yes``, and makes
+    ``Answer: 4,000 (3,677 seated)`` fail ``Answer: 3,677 seated`` even though
+    both contain the requested value.  Strip the optional ``Answer:`` prefix
+    from both sides before comparing; everything else remains a substring
+    check, so a wrong value still fails.
+    """
     required = tuple(required)
     if not required:
         return False
     text = as_text(answer)
     if not text.strip():
         return False
-    low = text.lower()
-    return all(str(needle).lower() in low for needle in required)
+    low = _without_answer_prefix(text).lower()
+    return all(
+        _without_answer_prefix(str(needle)).lower() in low for needle in required
+    )
+
+
+def _without_answer_prefix(text: str) -> str:
+    return re.sub(r"^\s*answer\s*:\s*", "", text, flags=re.IGNORECASE)
 
 
 def read_arm(patterns: Iterable[str], families: set[str]) -> list[dict]:
@@ -91,6 +106,11 @@ def read_arm(patterns: Iterable[str], families: set[str]) -> list[dict]:
                     except json.JSONDecodeError:
                         continue
                     if record.get("task_family") in families:
+                        record = dict(record)
+                        try:
+                            record["_journal"] = str(journal.relative_to("/tmp"))
+                        except ValueError:
+                            record["_journal"] = str(journal)
                         records.append(record)
     return records
 
@@ -184,6 +204,7 @@ def main() -> int:
                         answer, criteria.get(record.get("task_id"), ())
                     ),
                     "started_at": record.get("started_at"),
+                    "source": record.get("_journal"),
                 }
             )
 

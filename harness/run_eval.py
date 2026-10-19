@@ -252,6 +252,15 @@ def main(argv: list[str] | None = None) -> int:
         help="text appended to every agent's system prompt (for prompt vs guardrail experiments)",
     )
     parser.add_argument(
+        "--system-note-file",
+        default="",
+        help=(
+            "read the system note from a UTF-8 text file instead of the command "
+            "line. Placebo arms need a multi-line block, and quoting one through "
+            "the shell is the easiest way to accidentally change its length"
+        ),
+    )
+    parser.add_argument(
         "--compact-room",
         type=int,
         default=0,
@@ -375,6 +384,13 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     args = parser.parse_args(argv)
+    if args.system_note_file:
+        if args.system_note:
+            parser.error("--system-note and --system-note-file are mutually exclusive")
+        try:
+            args.system_note = Path(args.system_note_file).read_text(encoding="utf-8")
+        except OSError as exc:
+            parser.error(f"cannot read --system-note-file {args.system_note_file!r}: {exc}")
 
     # The sandbox flag defaults to whatever the environment says, so a
     # deployment pins it once instead of on every command line. Resolved after
