@@ -56,6 +56,13 @@ def load_memory_model() -> list[dict]:
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 
+def load_preflight() -> list[dict]:
+    path = DOCS / "evidence-memory-preflight.runs.jsonl"
+    if not path.exists():
+        raise SystemExit(f"missing evidence file: {path}")
+    return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
+
+
 def rate(rows: list[dict]) -> tuple[int, int, float]:
     ok = sum(1 for row in rows if row["outcome"] == "success")
     return ok, len(rows), (ok / len(rows) if rows else 0.0)
@@ -194,6 +201,24 @@ def main() -> int:
     frozen = [row for row in model_memory if row["arm"] == "model-frozen"]
     claim("4.8 model t1 - learn", rate(learn_t1)[2] - rate(learn)[2], 0.1500, tolerance=0.008)
     claim("4.8 model frozen - learn", rate(frozen)[2] - rate(learn)[2], 0.2250, tolerance=0.008)
+
+    # --- 4.8 preflight: a plan without any memory --------------------------
+    preflight = load_preflight()
+    for arm, expected in (
+        ("preflight-single", 0.8500),
+        ("preflight-split-v1", 0.8500),
+        ("preflight-split-v2", 0.9625),
+    ):
+        rows = [row for row in preflight if row["arm"] == arm]
+        claim(f"4.8 {arm}", rate(rows)[2], expected)
+    single = [row for row in preflight if row["arm"] == "preflight-single"]
+    split = [row for row in preflight if row["arm"] == "preflight-split-v2"]
+    claim(
+        "4.8 preflight split - single",
+        rate(split)[2] - rate(single)[2],
+        0.1125,
+        tolerance=0.008,
+    )
 
     failures = sum(1 for label, _, _ in CLAIMS if label == "")
     print()

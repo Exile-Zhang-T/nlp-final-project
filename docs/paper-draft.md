@@ -40,8 +40,10 @@ machinery: real lessons beat a structurally matched placebo by 13.8 points,
 but freezing those lessons and disabling learning does just as well (+1.9,
 p=0.71). A model-written memory reaches 76.2%; injecting its first lesson one
 task earlier reaches 91.2%, while a hand-curated pair of the same model's
-lessons reaches 98.8%. The bottleneck is selection and timing, not generation.
-We close with a methodological warning: five of our
+lessons reaches 98.8%. A preflight plan written at t=0, with no memory at all,
+reaches 96.2% — most of the apparent memory benefit is the plan, not the
+history. The bottleneck is selection and timing, not generation. We close with
+a methodological warning: five of our
 own earlier conclusions were overturned by repetition, all of them from
 single-run comparisons in a system whose token cost varies by 10–20% run to run
 with a tail reaching 20×. The fifth is the evaluation interface itself: a
@@ -93,8 +95,8 @@ Our instrument is a multi-agent core in which the knobs are real:
    learning is statistically indistinguishable from the full loop (+1.9,
    p=0.71). The content is doing the work, not the evolution; a curated pair
    of the same model's lessons reaches 98.8%, and injecting the first lesson
-   one task earlier already reaches 91.2%, locating the bottleneck in
-   selection and timing (§4.8).
+   one task earlier already reaches 91.2%. A memory-free preflight plan at t=0
+   reaches 96.2%, locating most of the effect in planning, not storage (§4.8).
 
 ---
 
@@ -148,7 +150,7 @@ Two properties make it usable as an instrument rather than a demo:
   implemented but unreachable.
 * **The store is a record, not a log.** Append-only JSONL with a schema version,
   torn-tail healing, quarantine of unreadable lines, and an operator-facing
-  doctor. Experiments survive crashes; 640 tests and 52 hand-written mutations
+  doctor. Experiments survive crashes; 641 tests and 52 hand-written mutations
   guard the behaviour.
 
 ---
@@ -436,6 +438,18 @@ attempt. The remaining 7.6-point gap is exactly the one attempt for which no
 lesson exists yet. The model can write the right lesson; the loop cannot
 choose it, compress it, or deliver it at t=0. For short task sequences, a
 small curated prior at t=0 is worth more than online distillation.
+
+**The strongest version of that claim needs no memory at all.** We asked the
+same model, before the run, to read the task descriptions and write a 2–3
+sentence procedure *per family* (note-taking vs extraction), then injected the
+relevant procedure into every task. There are no episodes, no lessons, no
+feedback, and no retrieval. This **preflight** arm reaches **96.2% (77/80)**,
+within noise of the hand-curated 98.8% and above every learned-memory arm. A
+global (non-family) preflight is only 85.0%, and a per-family version whose
+procedure says "for each task 01–04" is also 85.0%: the plan has to be
+family-specific and must refer to one task at a time. The mechanism is now
+clear: on short tasks, "memory" is mostly a **planning interface**. Store the
+plan if you like, but do not attribute its effect to the storage.
 
 **The practical reading:** memory content is another interface. What helps is
 putting a concrete, correct lesson in front of the model; the machinery that
