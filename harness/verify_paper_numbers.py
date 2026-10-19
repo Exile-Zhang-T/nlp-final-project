@@ -75,6 +75,12 @@ def load_hotpot_baseline12() -> list[dict]:
         raise SystemExit(f"missing evidence file: {path}")
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
+def load_preflight_chat() -> list[dict]:
+    path = DOCS / "evidence-memory-preflight-chat.runs.jsonl"
+    if not path.exists():
+        raise SystemExit(f"missing evidence file: {path}")
+    return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
+
 
 def load_preflight_router() -> list[dict]:
     path = DOCS / "evidence-memory-preflight-router.runs.jsonl"
@@ -301,6 +307,15 @@ def main() -> int:
         -0.0625,
         tolerance=0.008,
     )
+    chat = load_preflight_chat()
+    for arm, expected in (
+        ("chat-dev-no-plan", 1.0000),
+        ("chat-dev-preflight", 1.0000),
+        ("chat-hard-no-plan", 0.6250),
+        ("chat-hard-preflight", 0.6250),
+    ):
+        rows = [row for row in chat if row["arm"] == arm]
+        claim(f"4.8 {arm}", rate(rows)[2], expected)
 
     failures = sum(1 for label, _, _ in CLAIMS if label == "")
     print()

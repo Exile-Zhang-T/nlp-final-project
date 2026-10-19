@@ -101,20 +101,37 @@ ungrounded 的 −6.25pp 也在 1 SE 内（z≈0.7）。grounded 与 ungrounded 
 
 ## 七、Router + 同日对照
 
-上面的 HotpotQA 37.5/47.5 是跨天比较；模型服务会漂移。补了同一天的 no-plan
-对照，并加了一个模型 router：先判断任务族是 `tool_sequence` 还是 `reasoning`，
+上面的 HotpotQA 37.5/47.5 来自不同批次/预算；下面补同预算的 no-plan 对照，
+并加了一个模型 router：先判断任务族是 `tool_sequence` 还是 `reasoning`，
 只对前者生成 preflight。
 
 | 设置 | 完成 | 说明 |
 |---|---|---|
 | dev no-plan（同日） | 28/40（70.0%） | 对照 |
 | **dev preflight-auto** | **37/40（92.5%）** | 两个族都被分到 `tool_sequence` |
-| HotpotQA no-plan（同日） | 17/40（42.5%） | 对照 |
+| HotpotQA no-plan（12 步，pooled） | **35/80（43.75%）** | 两个独立 40 次样本：18/40 + 17/40 |
 | HotpotQA preflight-auto | 15/40（37.5%） | router 分到 `reasoning`，**没有注入 note** |
 
 - Dev：+22.5 点，约 2.7 SE（p≈0.007），是真实增益；
-- HotpotQA：−5 点，约 0.6 SE，说明 router 跳过 preflight 后没有额外伤害；
-- 同一天 no-plan HotpotQA 只有 42.5%，而早先记录是 55.0%——**跨天绝对数不可直接比**，
-  这也是为什么这一轮所有关键对比都补了同日 control。
+- HotpotQA：37.5% vs 43.75%，−6.25 点，约 0.7 SE；router 跳过 preflight 后没有额外伤害；
+- 同 12 步的两个 no-plan 样本是 18/40（45.0%）和 17/40（42.5%），合并 35/80=43.75%；
+  早先的 55.0% 是 **10 步**，不可直接比。
 
 **结论：router 规则可以上线**——短工具序列任务用 preflight，多跳阅读任务跳过。
+
+## 八、第二个模型 pilot：没有复现
+
+用 `deepseek-chat` 跑了两组 2 次 pilot（16 次/臂）：
+
+| 设置 | no-plan | preflight-auto |
+|---|---|---|
+| dev set，2 步 | 16/16（100%） | 16/16（100%） |
+| hard set，5 步 | 10/16（62.5%） | 10/16（62.5%） |
+
+dev set 对 `deepseek-chat` 是天花板，根本没有可测空间；hard set 有 62.5% 的
+headroom，但 router 只对 `constraint_stack` 生成 preflight（`implicit_standard`
+被判为 reasoning），两臂仍然一模一样。
+
+**n=16 不足以断言“第二个模型上无效”**，但它足以说明：preflight 的收益不是
+模型无关的定律，依赖模型强度和任务难度。下一步应该在第二个模型上补到
+80 次/臂，并把 hard set 的 router 判定逐族检查。

@@ -477,6 +477,13 @@ same eight tasks; 96.2% and 98.8% are in-sample point estimates, and HotpotQA
 is the only external check — where the plan did not transfer. The claim is
 that the interface matters on this task family, not that 96% generalises.
 
+**A second-model pilot does not reproduce the preflight gain.** On
+`deepseek-chat`, the dev set is at ceiling (16/16 both with and without a plan
+at two steps), and the hard set is 10/16 both with and without preflight at
+five steps. The pilot is only 16 runs per arm, but it shows that the gain
+depends on model strength and task difficulty; it is not a model-independent
+law.
+
 **The practical reading:** memory content is another interface. On short
 tool-sequencing tasks, write a per-family plan at t=0 and skip online memory;
 on multi-hop reading tasks, skip preflight and use task-specific reasoning.
