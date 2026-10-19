@@ -187,6 +187,7 @@ def _run_once(
     system_notes: dict[str, str] | None = None,
     evolver_trigger_repeats: int = 3,
     evolver_llm: object | None = None,
+    consolidate_lessons: bool = False,
     memory_top_k: int = 3,
 ):
     scenario = build_scenario(
@@ -211,6 +212,7 @@ def _run_once(
         system_notes=system_notes,
         evolver_trigger_repeats=evolver_trigger_repeats,
         evolver_llm=evolver_llm,
+        consolidate_lessons=consolidate_lessons,
         memory_top_k=memory_top_k,
         use_memory=use_memory,
         llm_factory=_llm_factory(backend, model),
@@ -403,6 +405,15 @@ def main(argv: list[str] | None = None) -> int:
             "minimum episodes in a family before the evolver may create a "
             "lesson (default 3, the shipped behaviour). A four-attempt family "
             "with the default can only use its lesson on the last attempt"
+        ),
+    )
+    parser.add_argument(
+        "--consolidate-lessons",
+        action="store_true",
+        help=(
+            "let the model distiller merge a family's paraphrases after each "
+            "pass (default off; off reproduces the 76.2%% B-model result, on "
+            "reproduces the 68.8%% consolidation result)"
         ),
     )
     parser.add_argument(
@@ -626,6 +637,7 @@ def main(argv: list[str] | None = None) -> int:
                 system_notes=preflight_notes,
                 evolver_trigger_repeats=args.distill_after_repeats,
                 evolver_llm=evolver_llm,
+                consolidate_lessons=args.consolidate_lessons,
                 memory_top_k=args.memory_top_k,
                 parallel=args.parallel,
             )
@@ -654,6 +666,7 @@ def main(argv: list[str] | None = None) -> int:
                 system_notes=preflight_notes,
                 evolver_trigger_repeats=args.distill_after_repeats,
                 evolver_llm=evolver_llm,
+                consolidate_lessons=args.consolidate_lessons,
                 memory_top_k=args.memory_top_k,
                 parallel=args.parallel,
             )
@@ -728,6 +741,7 @@ def main(argv: list[str] | None = None) -> int:
                 system_notes=preflight_notes,
                 evolver_trigger_repeats=args.distill_after_repeats,
                 evolver_llm=evolver_llm,
+                consolidate_lessons=args.consolidate_lessons,
                 memory_top_k=args.memory_top_k,
                 parallel=args.parallel,
             )

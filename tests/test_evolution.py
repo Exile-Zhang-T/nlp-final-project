@@ -234,6 +234,15 @@ def test_llm_candidates_parse_a_json_reply(memory: AgentMemory) -> None:
     assert outcome.created_lessons[0].statement.startswith("Always write the outline")
 
 
+def test_consolidation_is_opt_in(memory: AgentMemory) -> None:
+    class StubLLM:
+        def complete(self, messages):
+            return '{"lesson": "x"}'
+
+    assert Evolver(memory, llm=StubLLM()).consolidate_enabled is False
+    assert Evolver(memory, llm=StubLLM(), consolidate=True).consolidate_enabled is True
+
+
 def test_model_distiller_consolidates_paraphrases(memory: AgentMemory) -> None:
     class StubLLM:
         def complete(self, messages):

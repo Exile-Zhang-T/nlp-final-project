@@ -224,6 +224,7 @@ def build_scenario(
     system_note: str = "",
     system_notes: dict[str, str] | None = None,
     evolver_trigger_repeats: int = DEFAULT_TRIGGER_REPEATS,
+    consolidate_lessons: bool = False,
     memory_top_k: int = 3,
     record_human_log: bool = False,
     share_learning: bool = True,
@@ -347,6 +348,7 @@ def build_scenario(
             federation,
             llm=evolver_llm,
             trigger_repeats=evolver_trigger_repeats,
+            consolidate=consolidate_lessons,
         )
         for name, federation in federations.items()
     }

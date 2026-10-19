@@ -394,7 +394,7 @@ That is the paper's practical claim in one row: **distribution is affordable;
 the transport is what makes it expensive — and the rubric is part of the
 transport.**
 
-### 4.8 Memory: the content, not the loop
+### 4.8 Memory: content, timing, and specificity
 
 The course project's stated core is self-evolution, so we ran a four-arm
 memory experiment rather than assuming the loop works. All arms use one agent,
@@ -411,8 +411,11 @@ budget, no room transcript, and 160 runs per arm (two batches of ten repeats).
 The content contrast is real: B−C = **+13.8 points** (z=2.61, p=0.009) and
 D−C = **+11.9 points** (z=2.23, p=0.026). The learning contrast is not:
 B−D = **+1.9 points** (z=0.37, p=0.71), and B−A is only +3.8 points
-(p=0.46). A fake experience block is if anything worse than no block
-(A−C = 10.0 points, p=0.063), so this is not a "longer prompt helps" effect.
+(p=0.46). A plausible-but-empty experience block is if anything worse than no
+block (A−C = 10.0 points, p=0.063): more text alone does not help, and may
+hurt. C is even slightly longer than D, so the harm is not a brevity effect;
+we did not run an equal-length placebo and therefore cannot separate length
+from content as the cause.
 
 The mechanism is visible in the logs. B triggers retrieval in only **35 of
 160** runs, almost all on the fourth attempt of a family: the evolver requires
@@ -467,6 +470,12 @@ former. It routed both dev families to `tool_sequence` and HotpotQA to
 without a plan and 37.5% (15/40) with the router skipping the plan (within
 noise). The no-plan rate varies by about 2.5 points between independent 40-run
 samples, so the external comparisons use the pooled 12-step estimate.
+
+**These dev-set numbers are tuned, not out-of-sample.** The preflight prompt,
+the hand-picked D lessons, and the trigger choice were all developed on the
+same eight tasks; 96.2% and 98.8% are in-sample point estimates, and HotpotQA
+is the only external check — where the plan did not transfer. The claim is
+that the interface matters on this task family, not that 96% generalises.
 
 **The practical reading:** memory content is another interface. On short
 tool-sequencing tasks, write a per-family plan at t=0 and skip online memory;

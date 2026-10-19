@@ -98,6 +98,7 @@ class Evolver:
         dedup_threshold: float = DEFAULT_DEDUP_THRESHOLD,
         min_successes_for_skill: int = DEFAULT_MIN_SUCCESSES_FOR_SKILL,
         max_new_per_run: int | None = None,
+        consolidate: bool = False,
     ) -> None:
         self.memory = memory
         self.llm = llm
@@ -114,6 +115,10 @@ class Evolver:
             if max_new_per_run is None
             else max_new_per_run
         )
+        # Consolidation changes the model-distiller result (76.2% -> 68.8% on
+        # the dev set), so it is opt-in: the default must reproduce the
+        # pre-consolidation numbers, and experiments that want it pass the flag.
+        self.consolidate_enabled = consolidate
         self._distilled_families: dict[str, int] = {}
 
     # -- triggers ----------------------------------------------------------
@@ -218,7 +223,7 @@ class Evolver:
         # near-duplicates. Consolidate a family once it has more than two
         # active lessons: one canonical condition-action replaces the variants,
         # and the old rows stay on disk as deprecated history.
-        if self.llm is not None:
+        if self.llm is not None and self.consolidate_enabled:
             self.consolidate(task_family)
         return outcome
 
