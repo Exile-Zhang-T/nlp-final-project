@@ -212,14 +212,23 @@ at all.
 
 | arm | completion | median tokens/task |
 |---|---|---|
-| room on (real content, structured) | **24/24 (100%)** | 11,974 |
-| **structured sham** (same length, no content) | **22/24 (92%)** | **7,019** |
-| blank block (same length, no structure) | 16/24 (67%) | 8,702 |
-| room off | 10/16 (63%) | 6,558 |
+| room on (real content, structured) | **51/56 (91.1%)** | 12,980 |
+| **structured sham** (same length, no content) | **36/40 (90.0%)** | **7,019** |
+| blank block (same length, no structure) | 31/40 (77.5%) | 8,488 |
+| room off | 23/40 (57.5%) | 6,558 |
 
-Structured-but-meaningless matches the real transcript (92% vs 100%);
-unstructured matches having nothing (67% vs 63%). **The boundary is the
-transcript's shape — who spoke, how often, in what order — not what was said.**
+Read as a ladder, the four arms decompose the effect:
+
+| what is present | completion | contribution |
+|---|---|---|
+| nothing | 57.5% | — |
+| + a block of text of the right length | 77.5% | **+20.0** |
+| + structure (participants, `[seq] sender:` turns) | 90.0% | **+12.5** |
+| + real content | 91.1% | **+1.1** |
+
+**Content is worth about one point. Shape is worth about thirty-two.** The
+apparent benefit of "coordination" is almost entirely the presence and structure
+of a transcript-shaped block; what the messages actually say barely matters.
 
 Two consequences. Methodologically, on/off ablations of communication measure
 the scaffold, not the content, and any claim about "coordination" that lacks
