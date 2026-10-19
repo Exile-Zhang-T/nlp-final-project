@@ -76,6 +76,13 @@ def load_hotpot_baseline12() -> list[dict]:
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 
+def load_preflight_router() -> list[dict]:
+    path = DOCS / "evidence-memory-preflight-router.runs.jsonl"
+    if not path.exists():
+        raise SystemExit(f"missing evidence file: {path}")
+    return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
+
+
 def rate(rows: list[dict]) -> tuple[int, int, float]:
     ok = sum(1 for row in rows if row["outcome"] == "success")
     return ok, len(rows), (ok / len(rows) if rows else 0.0)
@@ -251,6 +258,21 @@ def main() -> int:
         0.1000,
         tolerance=0.008,
     )
+    router = load_preflight_router()
+    for arm, expected in (
+        ("dev-no-plan", 0.7000),
+        ("dev-preflight-auto", 0.9250),
+        ("hotpot-no-plan", 0.4250),
+        ("hotpot-preflight-auto", 0.3750),
+    ):
+        rows = [row for row in router if row["arm"] == arm]
+        claim(f"4.8 router {arm}", rate(rows)[2], expected)
+    dev_plain = [row for row in router if row["arm"] == "dev-no-plan"]
+    dev_auto = [row for row in router if row["arm"] == "dev-preflight-auto"]
+    hp_plain = [row for row in router if row["arm"] == "hotpot-no-plan"]
+    hp_auto = [row for row in router if row["arm"] == "hotpot-preflight-auto"]
+    claim("4.8 router dev gain", rate(dev_auto)[2] - rate(dev_plain)[2], 0.2250, tolerance=0.008)
+    claim("4.8 router hotpot delta", rate(hp_auto)[2] - rate(hp_plain)[2], -0.0500, tolerance=0.008)
     hotpot_baseline12 = load_hotpot_baseline12()
     claim("4.8 hotpot baseline 12-step", rate(hotpot_baseline12)[2], 0.4500)
     claim(

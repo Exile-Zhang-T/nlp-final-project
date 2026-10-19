@@ -127,6 +127,11 @@ per-family preflight 就到 **96.2%**，几乎追平人工 2 条经验的 98.8%�
 37.5%（15/40），同 12 步 no-plan baseline 45.0%（18/40）；两者都没有超过无计划
 （均在 1 SE 内）。它擅长工具顺序，不擅长多跳阅读推理。
 
+所以默认规则应该是 **router**：先把任务族分成 `tool_sequence` / `reasoning`，
+只对前者 preflight。模型 router 在 dev 上把两族都判为 tool_sequence，同日
+no-plan 70.0% → auto 92.5%（+22.5，p≈0.007）；在 HotpotQA 上判为 reasoning，
+跳过 preflight，37.5% vs 42.5%（噪声内）。短任务计划、长任务跳过。
+
 ---
 
 ## 4. 现在存在什么问题，为什么
