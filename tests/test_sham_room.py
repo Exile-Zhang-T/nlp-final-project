@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agentevo.agent import Agent, _sham_transcript
+from agentevo.agent import Agent, _sham_transcript, _stalled_transcript
 from agentevo.llm import ScriptedLLM
 from agentevo.room import Room
 from agentevo.sandbox import SubprocessSandbox
@@ -48,6 +48,17 @@ def test_the_sham_carries_none_of_the_content() -> None:
     for word in ("delegating", "fields.txt", "12 rows", "source table"):
         assert word in real
         assert word not in sham
+
+
+def test_the_stalled_transcript_keeps_the_frame_but_reports_no_progress() -> None:
+    real = _view()
+    stalled = _stalled_transcript(real)
+    assert len(stalled.splitlines()) == len(real.splitlines())
+    assert abs(len(stalled) - len(real)) <= len(real) * 0.05
+    for real_line, stalled_line in zip(real.splitlines()[1:], stalled.splitlines()[1:]):
+        assert real_line.split(": ")[0] == stalled_line.split(": ")[0]
+    assert "blocked" in stalled
+    assert "delegating" not in stalled
 
 
 def test_an_agent_with_the_placebo_sees_filler_not_the_room(tmp_path: Path) -> None:

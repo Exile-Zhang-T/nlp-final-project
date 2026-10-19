@@ -182,6 +182,7 @@ def _run_once(
     max_members: int | None = None,
     room_sham: bool = False,
     room_blank: bool = False,
+    room_stalled: bool = False,
     room_compact: int = 0,
     system_note: str = "",
     system_notes: dict[str, str] | None = None,
@@ -207,6 +208,7 @@ def _run_once(
         fresh_workspace=fresh_workspace,
         room_sham=room_sham,
         room_blank=room_blank,
+        room_stalled=room_stalled,
         room_compact=room_compact,
         system_note=system_note,
         system_notes=system_notes,
@@ -389,6 +391,15 @@ def main(argv: list[str] | None = None) -> int:
             "inject a transcript of the same shape and length but no content. "
             "The placebo arm: with --no-room it lets 'the room carried "
             "information' be told apart from 'the prompt got longer'"
+        ),
+    )
+    parser.add_argument(
+        "--stalled-room",
+        action="store_true",
+        help=(
+            "inject a same-shape, same-length transcript whose every line says "
+            "'blocked; no change; waiting'. Separates the structural frame from "
+            "a progress signal"
         ),
     )
     parser.add_argument(
@@ -632,6 +643,7 @@ def main(argv: list[str] | None = None) -> int:
                 max_members=args.max_members,
                 room_sham=args.sham_room,
                 room_blank=args.blank_room,
+                room_stalled=args.stalled_room,
                 room_compact=args.compact_room,
                 system_note=args.system_note,
                 system_notes=preflight_notes,
@@ -661,6 +673,7 @@ def main(argv: list[str] | None = None) -> int:
                 max_members=args.max_members,
                 room_sham=args.sham_room,
                 room_blank=args.blank_room,
+                room_stalled=args.stalled_room,
                 room_compact=args.compact_room,
                 system_note=args.system_note,
                 system_notes=preflight_notes,
@@ -736,6 +749,7 @@ def main(argv: list[str] | None = None) -> int:
                 max_members=args.max_members,
                 room_sham=args.sham_room,
                 room_blank=args.blank_room,
+                room_stalled=args.stalled_room,
                 room_compact=args.compact_room,
                 system_note=args.system_note,
                 system_notes=preflight_notes,

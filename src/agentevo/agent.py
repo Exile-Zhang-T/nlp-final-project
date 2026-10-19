@@ -195,6 +195,7 @@ class Agent:
         tracer: Tracer | None = None,
         room_sham: bool = False,
         room_blank: bool = False,
+        room_stalled: bool = False,
         room_compact: int = 0,
         system_note: str = "",
         system_notes: dict[str, str] | None = None,
@@ -243,6 +244,10 @@ class Agent:
         #: providing was not information and not structure, only "there is a
         #: block of text here", and calling it coordination would be wrong.
         self.room_blank = room_blank
+        #: A structured transcript of the same length in which every line says
+        #: "blocked; no change; waiting". If this still helps, the effect is the
+        #: frame (participants/sequence), not a progress signal.
+        self.room_stalled = room_stalled
         #: Truncate each transcript line to this many characters, keeping the
         #: structure. The four-arm result said the shape is what does the work
         #: and the content is not; this is that claim turned into a setting.
@@ -473,6 +478,8 @@ class Agent:
                 view = _blank_block(len(view))
             elif self.room_sham:
                 view = _sham_transcript(view)
+            elif self.room_stalled:
+                view = _stalled_transcript(view)
             if view:
                 system = f"{system}\n{view}\n"
         if inbox:
@@ -797,6 +804,9 @@ def _render_tool_result(invocation: ToolInvocation) -> str:
 _SHAM_SENTENCE = (
     "routine status line; no new information for this task; continuing. "
 )
+_STALLED_SENTENCE = (
+    "blocked; no change; waiting for input; no new result. "
+)
 
 
 def _sham_transcript(view: str) -> str:
@@ -835,6 +845,23 @@ def _blank_block(length: int) -> str:
     sentence = "background text with no bearing on the task. "
     repeats = (length // len(sentence)) + 1
     return (sentence * repeats)[:length]
+
+
+def _stalled_transcript(view: str) -> str:
+    """Same structure and length, but every line explicitly reports no progress."""
+    lines = view.splitlines()
+    if not lines:
+        return view
+    out = [lines[0]]
+    for line in lines[1:]:
+        prefix, separator, content = line.partition(": ")
+        if not separator:
+            out.append(line)
+            continue
+        repeats = (len(content) // len(_STALLED_SENTENCE)) + 1
+        filler = (_STALLED_SENTENCE * repeats)[: len(content)]
+        out.append(f"{prefix}: {filler}")
+    return "\n".join(out)
 
 
 def _usage_of(llm) -> tuple[int, int, int]:
