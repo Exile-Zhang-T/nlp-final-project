@@ -20,6 +20,7 @@ Two candidate generators are provided:
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -96,7 +97,7 @@ class Evolver:
         trigger_repeats: int = DEFAULT_TRIGGER_REPEATS,
         dedup_threshold: float = DEFAULT_DEDUP_THRESHOLD,
         min_successes_for_skill: int = DEFAULT_MIN_SUCCESSES_FOR_SKILL,
-        max_new_per_run: int = MAX_NEW_PER_RUN,
+        max_new_per_run: int | None = None,
     ) -> None:
         self.memory = memory
         self.llm = llm
@@ -104,7 +105,15 @@ class Evolver:
         self.trigger_repeats = trigger_repeats
         self.dedup_threshold = dedup_threshold
         self.min_successes_for_skill = min_successes_for_skill
-        self.max_new_per_run = max_new_per_run
+        # A model distiller writes one strong condition-action lesson; letting
+        # it emit three per family on an eight-task set produces a dozen
+        # overlapping instructions that crowd the prompt. The heuristic keeps
+        # its historical budget.
+        self.max_new_per_run = (
+            (1 if llm is not None else MAX_NEW_PER_RUN)
+            if max_new_per_run is None
+            else max_new_per_run
+        )
         self._distilled_families: dict[str, int] = {}
 
     # -- triggers ----------------------------------------------------------
@@ -204,7 +213,60 @@ class Evolver:
                     contribute_skill(created)
 
         self._distilled_families[task_family] = len(episodes)
+        # A model distiller can produce a useful lesson and then produce five
+        # paraphrases of it on later passes. Retrieval then has to choose among
+        # near-duplicates. Consolidate a family once it has more than two
+        # active lessons: one canonical condition-action replaces the variants,
+        # and the old rows stay on disk as deprecated history.
+        if self.llm is not None:
+            self.consolidate(task_family)
         return outcome
+
+    def consolidate(self, task_family: str) -> Lesson | None:
+        """Merge a family's active lessons into one canonical lesson.
+
+        Only the model distiller uses this. The deterministic template already
+        emits one procedure per family, so consolidating it would be a no-op
+        with an extra API cost.
+        """
+        if self.llm is None:
+            return None
+        lessons = [
+            lesson
+            for lesson in self.memory.lessons(include_deprecated=False)
+            if lesson.task_family == task_family
+        ]
+        if len(lessons) <= 2:
+            return None
+
+        listing = "\n".join(f"- {lesson.statement}" for lesson in lessons)
+        prompt = (
+            "You are consolidating an agent's memory for one task family.\n"
+            "Merge the lessons below into exactly ONE canonical condition-action\n"
+            "lesson. Keep only advice supported by the episodes; remove\n"
+            "near-duplicates and budget-specific overfitting unless every lesson\n"
+            "agrees on it. Return JSON: {\"lesson\": \"...\"}.\n\n"
+            f"Task family: {task_family}\n{listing}"
+        )
+        try:
+            raw = self.llm.complete([Message(role="user", content=prompt)])  # type: ignore[union-attr]
+            start, end = raw.find("{"), raw.rfind("}")
+            payload = json.loads(raw[start : end + 1])
+            statement = str(payload.get("lesson", "")).strip()
+        except Exception:
+            return None
+        if not statement:
+            return None
+
+        canonical = self.memory.add_lesson(
+            statement,
+            task_family=task_family,
+            kind="procedure",
+            derived_from=[episode for lesson in lessons for episode in lesson.derived_from],
+        )
+        for lesson in lessons:
+            self.memory.deprecate(lesson.lesson_id)
+        return canonical
 
     # -- candidate generation ---------------------------------------------
     def _heuristic_candidates(
@@ -237,8 +299,9 @@ class Evolver:
         digest = _episode_digest(task_family, episodes)
         prompt = (
             "You are distilling transferable lessons from an agent's task history.\n"
-            "Write at most 3 lessons. Each must be ONE sentence, actionable, and\n"
-            "concrete (say what to do, not that one should 'be careful').\n"
+            "Write at most 1 lesson. It must be ONE sentence, actionable, and\n"
+            "concrete (say what to do in which condition, not that one should\n"
+            "'be careful'). Use the failed episodes as well as the successes.\n"
             "Return them as a JSON object: {\"lessons\": [\"...\", \"...\"]}.\n\n"
             f"{digest}"
         )

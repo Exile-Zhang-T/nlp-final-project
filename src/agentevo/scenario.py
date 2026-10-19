@@ -223,6 +223,7 @@ def build_scenario(
     room_compact: int = 0,
     system_note: str = "",
     evolver_trigger_repeats: int = DEFAULT_TRIGGER_REPEATS,
+    memory_top_k: int = 3,
     record_human_log: bool = False,
     share_learning: bool = True,
     room_in_prompt: bool = True,
@@ -333,6 +334,7 @@ def build_scenario(
             room_blank=room_blank,
             room_compact=room_compact,
             system_note=system_note,
+            memory_top_k=memory_top_k,
         )
 
     metrics = Metrics(base / "metrics" / "runs.jsonl")

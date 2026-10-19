@@ -117,6 +117,8 @@ def _run_once(
     room_compact: int = 0,
     system_note: str = "",
     evolver_trigger_repeats: int = 3,
+    evolver_llm: object | None = None,
+    memory_top_k: int = 3,
 ):
     scenario = build_scenario(
         work_dir,
@@ -138,6 +140,8 @@ def _run_once(
         room_compact=room_compact,
         system_note=system_note,
         evolver_trigger_repeats=evolver_trigger_repeats,
+        evolver_llm=evolver_llm,
+        memory_top_k=memory_top_k,
         use_memory=use_memory,
         llm_factory=_llm_factory(backend, model),
         sandbox=sandbox,
@@ -307,6 +311,24 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--distiller",
+        choices=("heuristic", "model"),
+        default="heuristic",
+        help=(
+            "how to turn episodes into lessons: the shipped tool-sequence "
+            "template, or a model-written condition-action lesson"
+        ),
+    )
+    parser.add_argument(
+        "--memory-top-k",
+        type=int,
+        default=3,
+        help=(
+            "how many recalled lessons/skills may enter one prompt. Lowering "
+            "it to 1 tests whether retrieval is being diluted by paraphrases"
+        ),
+    )
+    parser.add_argument(
         "--max-steps",
         type=int,
         default=12,
@@ -462,6 +484,11 @@ def main(argv: list[str] | None = None) -> int:
     report_metrics = Metrics(args.out.with_suffix(".runs.jsonl"), reset=True)
     memory_stats: dict = {}
     ablation: dict | None = None
+    evolver_llm = (
+        _llm_factory(args.backend, args.model)("evolver")
+        if args.distiller == "model"
+        else None
+    )
 
     if args.ablation:
         off_rates: list[float] = []
@@ -491,6 +518,8 @@ def main(argv: list[str] | None = None) -> int:
                 room_compact=args.compact_room,
                 system_note=args.system_note,
                 evolver_trigger_repeats=args.distill_after_repeats,
+                evolver_llm=evolver_llm,
+                memory_top_k=args.memory_top_k,
                 parallel=args.parallel,
             )
             on_scenario, on_goal = _run_once(
@@ -516,6 +545,8 @@ def main(argv: list[str] | None = None) -> int:
                 room_compact=args.compact_room,
                 system_note=args.system_note,
                 evolver_trigger_repeats=args.distill_after_repeats,
+                evolver_llm=evolver_llm,
+                memory_top_k=args.memory_top_k,
                 parallel=args.parallel,
             )
             report_metrics.extend(off_scenario.metrics.records())
@@ -587,6 +618,8 @@ def main(argv: list[str] | None = None) -> int:
                 room_compact=args.compact_room,
                 system_note=args.system_note,
                 evolver_trigger_repeats=args.distill_after_repeats,
+                evolver_llm=evolver_llm,
+                memory_top_k=args.memory_top_k,
                 parallel=args.parallel,
             )
             report_metrics.extend(scenario.metrics.records())

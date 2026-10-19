@@ -234,6 +234,25 @@ def test_llm_candidates_parse_a_json_reply(memory: AgentMemory) -> None:
     assert outcome.created_lessons[0].statement.startswith("Always write the outline")
 
 
+def test_model_distiller_consolidates_paraphrases(memory: AgentMemory) -> None:
+    class StubLLM:
+        def complete(self, messages):
+            return '{"lesson": "When f tasks need output, write it in one step."}'
+
+    for statement in ("alpha", "beta", "gamma"):
+        memory.add_lesson(statement, task_family="f")
+
+    canonical = Evolver(memory, llm=StubLLM()).consolidate("f")
+    assert canonical is not None
+    assert canonical.statement.startswith("When f tasks")
+    active = [
+        lesson.statement
+        for lesson in memory.lessons(include_deprecated=False)
+        if lesson.task_family == "f"
+    ]
+    assert active == [canonical.statement]
+
+
 def test_outcome_summary_is_readable(memory: AgentMemory) -> None:
     for index in range(1, 4):
         memory.record_episode(_episode(index, "f"))

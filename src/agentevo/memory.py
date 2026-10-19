@@ -909,6 +909,9 @@ class MemoryFederation:
     def prune(self) -> list[Lesson]:
         return self.own.prune()
 
+    def deprecate(self, lesson_id: str) -> Lesson:
+        return self.own.deprecate(lesson_id)
+
     def record_merge(self, lesson_id: str, episode_ids) -> Lesson:
         """Attach extra supporting episodes to a lesson in the private store."""
         return self.own.record_merge(lesson_id, episode_ids)

@@ -197,6 +197,7 @@ class Agent:
         room_blank: bool = False,
         room_compact: int = 0,
         system_note: str = "",
+        memory_top_k: int = 3,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.name = name
@@ -249,6 +250,10 @@ class Agent:
         #: can substitute for a hard tool constraint -- prompts are cheap to add
         #: and easy to ignore, which is exactly the question.
         self.system_note = system_note
+        #: How many recalled lessons/skills may enter one prompt. Retrieval
+        #: ranks by similarity * weight, but three paraphrases of the same
+        #: lesson can crowd out the one instruction that matters.
+        self.memory_top_k = max(0, int(memory_top_k))
         self._clock = clock
 
     # -- public API --------------------------------------------------------
@@ -267,7 +272,9 @@ class Agent:
         usage_before = _usage_of(self.llm)
         recalled: list[Recalled] = []
         if use_memory and self.memory is not None:
-            recalled = self.memory.retrieve(description, task_family=task_family)
+            recalled = self.memory.retrieve(
+                description, task_family=task_family, k=self.memory_top_k
+            )
 
         # Private messages that arrived while this agent was busy or offline.
         # Reading them is what acknowledges them, so delivery happens exactly
