@@ -222,6 +222,7 @@ def build_scenario(
     room_blank: bool = False,
     room_compact: int = 0,
     system_note: str = "",
+    system_notes: dict[str, str] | None = None,
     evolver_trigger_repeats: int = DEFAULT_TRIGGER_REPEATS,
     memory_top_k: int = 3,
     record_human_log: bool = False,
@@ -334,6 +335,7 @@ def build_scenario(
             room_blank=room_blank,
             room_compact=room_compact,
             system_note=system_note,
+            system_notes=system_notes,
             memory_top_k=memory_top_k,
         )
 

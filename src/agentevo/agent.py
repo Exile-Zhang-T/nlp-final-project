@@ -197,6 +197,7 @@ class Agent:
         room_blank: bool = False,
         room_compact: int = 0,
         system_note: str = "",
+        system_notes: dict[str, str] | None = None,
         memory_top_k: int = 3,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -250,6 +251,10 @@ class Agent:
         #: can substitute for a hard tool constraint -- prompts are cheap to add
         #: and easy to ignore, which is exactly the question.
         self.system_note = system_note
+        #: Per-family overrides. A note-taking task and a data-extraction task
+        #: can need opposite procedures under the same step budget; one global
+        #: note cannot give both.
+        self.system_notes = dict(system_notes or {})
         #: How many recalled lessons/skills may enter one prompt. Retrieval
         #: ranks by similarity * weight, but three paraphrases of the same
         #: lesson can crowd out the one instruction that matters.
@@ -457,8 +462,9 @@ class Agent:
         recalled_block: str = "",
     ) -> list[Message]:
         system = build_system_prompt(self.tools)
-        if self.system_note:
-            system = f"{system}\n{self.system_note.strip()}\n"
+        note = self.system_notes.get(task_family, self.system_note)
+        if note:
+            system = f"{system}\n{note.strip()}\n"
         if self.room is not None and self.include_room:
             view = self.room.render_for(
                 self.name, content_limit=self.room_compact or None

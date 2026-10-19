@@ -41,6 +41,21 @@ def _agent(tmp_path: Path, replies: list[str], **kwargs) -> Agent:
     )
 
 
+def test_system_notes_are_selected_by_family(tmp_path: Path) -> None:
+    agent = _agent(
+        tmp_path,
+        [],
+        system_note="GLOBAL-NOTE",
+        system_notes={"note_taking": "NOTE-ONLY-PROCEDURE"},
+    )
+    note_messages = agent._initial_messages("note_taking", "write a note", [])
+    assert "NOTE-ONLY-PROCEDURE" in note_messages[0].content
+    assert "GLOBAL-NOTE" not in note_messages[0].content
+
+    other_messages = agent._initial_messages("data_extraction", "extract", [])
+    assert "GLOBAL-NOTE" in other_messages[0].content
+
+
 # ---------------------------------------------------------------------------
 # happy path
 # ---------------------------------------------------------------------------

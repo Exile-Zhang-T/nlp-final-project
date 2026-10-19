@@ -34,7 +34,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from agentevo import Metrics, RuleLLM, build_scenario, load_dev_set  # noqa: E402
+from agentevo import Message, Metrics, RuleLLM, build_scenario, load_dev_set  # noqa: E402
 from agentevo import log  # noqa: E402
 from agentevo.scenario import roster_for_size  # noqa: E402
 from agentevo.config import ConfigError, Settings  # noqa: E402
@@ -92,6 +92,44 @@ def _llm_factory(backend: str, model: str):
     return lambda name: RuleLLM(make_responder(), name=f"mock:{name}")
 
 
+def _preflight_notes(args, llm) -> dict[str, str]:
+    """Ask the model for one t=0 operating procedure per task family."""
+    specs = (
+        load_task_specs(args.tasks)
+        if args.tasks is not None
+        else load_dev_set(args.dev_set)
+    )
+    if args.families:
+        wanted = {part.strip() for part in args.families.split(",") if part.strip()}
+        specs = [spec for spec in specs if spec.family in wanted]
+    if args.limit > 0:
+        specs = specs[: args.limit]
+    by_family: dict[str, list] = {}
+    for spec in specs:
+        by_family.setdefault(spec.family, []).append(spec)
+    notes: dict[str, str] = {}
+    for family, family_specs in by_family.items():
+        listing = "\n".join(
+            f"- {spec.task_id}: {spec.description}" for spec in family_specs
+        )
+        prompt = (
+            f"You are planning a short agent run for {family} tasks before "
+            "seeing any results. The agent has a two-step budget per task and "
+            "these tools: read_file, write_file, list_files, task_board, "
+            "ask_user, run_command, git. Prefer the shortest sequence that "
+            "produces the requested artifact; do not explore with list_files "
+            "when the target path is given. Write 2-3 sentences. Do not answer "
+            "any task and do not invent content; give only the procedure. The "
+            "procedure is shown to the agent for ONE task at a time: do not "
+            "mention other task IDs or tell it to process multiple tasks.\n\n"
+            f"Tasks:\n{listing}"
+        )
+        notes[family] = str(
+            llm.complete([Message(role="user", content=prompt)])
+        ).strip()
+    return notes
+
+
 def _run_once(
     work_dir: Path,
     *,
@@ -116,6 +154,7 @@ def _run_once(
     room_blank: bool = False,
     room_compact: int = 0,
     system_note: str = "",
+    system_notes: dict[str, str] | None = None,
     evolver_trigger_repeats: int = 3,
     evolver_llm: object | None = None,
     memory_top_k: int = 3,
@@ -139,6 +178,7 @@ def _run_once(
         room_blank=room_blank,
         room_compact=room_compact,
         system_note=system_note,
+        system_notes=system_notes,
         evolver_trigger_repeats=evolver_trigger_repeats,
         evolver_llm=evolver_llm,
         memory_top_k=memory_top_k,
@@ -256,6 +296,15 @@ def main(argv: list[str] | None = None) -> int:
         "--system-note",
         default="",
         help="text appended to every agent's system prompt (for prompt vs guardrail experiments)",
+    )
+    parser.add_argument(
+        "--preflight",
+        action="store_true",
+        help=(
+            "ask the model for a 2-4 sentence operating procedure before the "
+            "run, and append it as the system note. Tests whether a t=0 plan "
+            "captures most of the benefit attributed to memory"
+        ),
     )
     parser.add_argument(
         "--system-note-file",
@@ -489,6 +538,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.distiller == "model"
         else None
     )
+    preflight_notes: dict[str, str] = {}
+    if args.preflight:
+        planner = _llm_factory(args.backend, args.model)("planner")
+        preflight_notes = _preflight_notes(args, planner)
+        for family, note in preflight_notes.items():
+            print(f"preflight note [{family}]:\n{note}\n")
 
     if args.ablation:
         off_rates: list[float] = []
@@ -517,6 +572,7 @@ def main(argv: list[str] | None = None) -> int:
                 room_blank=args.blank_room,
                 room_compact=args.compact_room,
                 system_note=args.system_note,
+                system_notes=preflight_notes,
                 evolver_trigger_repeats=args.distill_after_repeats,
                 evolver_llm=evolver_llm,
                 memory_top_k=args.memory_top_k,
@@ -544,6 +600,7 @@ def main(argv: list[str] | None = None) -> int:
                 room_blank=args.blank_room,
                 room_compact=args.compact_room,
                 system_note=args.system_note,
+                system_notes=preflight_notes,
                 evolver_trigger_repeats=args.distill_after_repeats,
                 evolver_llm=evolver_llm,
                 memory_top_k=args.memory_top_k,
@@ -617,6 +674,7 @@ def main(argv: list[str] | None = None) -> int:
                 room_blank=args.blank_room,
                 room_compact=args.compact_room,
                 system_note=args.system_note,
+                system_notes=preflight_notes,
                 evolver_trigger_repeats=args.distill_after_repeats,
                 evolver_llm=evolver_llm,
                 memory_top_k=args.memory_top_k,
