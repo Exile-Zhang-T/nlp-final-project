@@ -75,9 +75,12 @@ class RoomMessage:
             "sequence": self.sequence,
         }
 
-    def render(self) -> str:
+    def render(self, *, content_limit: int | None = None) -> str:
         marker = "" if self.kind == "chat" else f" ({self.kind})"
-        return f"[{self.sequence:03d}] {self.sender}{marker}: {self.content}"
+        content = self.content
+        if content_limit is not None and len(content) > content_limit:
+            content = content[:content_limit].rstrip() + "…"
+        return f"[{self.sequence:03d}] {self.sender}{marker}: {content}"
 
 
 class Room:
@@ -224,6 +227,7 @@ class Room:
         *,
         limit: int = DEFAULT_VIEW_LIMIT,
         include_own: bool = True,
+        content_limit: int | None = None,
     ) -> str:
         """The recent conversation as that member would read it.
 
@@ -238,7 +242,7 @@ class Room:
             return ""
         roster = ", ".join(p.name for p in self.participants())
         header = f"Room {self.room_id} (participants: {roster}) - recent messages:"
-        return "\n".join([header, *(m.render() for m in recent)])
+        return "\n".join([header, *(m.render(content_limit=content_limit) for m in recent)])
 
     def last_from(self, sender: str) -> RoomMessage | None:
         for message in reversed(self._messages):

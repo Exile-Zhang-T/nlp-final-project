@@ -195,6 +195,7 @@ class Agent:
         tracer: Tracer | None = None,
         room_sham: bool = False,
         room_blank: bool = False,
+        room_compact: int = 0,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.name = name
@@ -239,6 +240,10 @@ class Agent:
         #: providing was not information and not structure, only "there is a
         #: block of text here", and calling it coordination would be wrong.
         self.room_blank = room_blank
+        #: Truncate each transcript line to this many characters, keeping the
+        #: structure. The four-arm result said the shape is what does the work
+        #: and the content is not; this is that claim turned into a setting.
+        self.room_compact = room_compact
         self._clock = clock
 
     # -- public API --------------------------------------------------------
@@ -441,7 +446,9 @@ class Agent:
     ) -> list[Message]:
         system = build_system_prompt(self.tools)
         if self.room is not None and self.include_room:
-            view = self.room.render_for(self.name)
+            view = self.room.render_for(
+                self.name, content_limit=self.room_compact or None
+            )
             if self.room_blank:
                 view = _blank_block(len(view))
             elif self.room_sham:

@@ -80,3 +80,42 @@ def test_the_default_agent_still_sees_the_real_room(tmp_path: Path) -> None:
     )
     prompt = agent._initial_messages("f", "d", [], [], "")[0].content
     assert "12345" in prompt
+
+
+def test_a_compact_view_keeps_the_structure_and_drops_the_text(tmp_path: Path) -> None:
+    """The four-arm result turned into a setting.
+
+    If the shape is what does the work, truncating each line should keep the
+    benefit and cut the cost. This pins the mechanism: sequence, sender and kind
+    survive; the body does not.
+    """
+    room = Room("r")
+    room.join("a1")
+    room.post("a1", "x" * 500, kind="task")
+
+    full = room.render_for("a1")
+    compact = room.render_for("a1", content_limit=40)
+    assert len(compact) < len(full) / 3
+
+    def heads(text: str) -> list[str]:
+        return [line.split(": ")[0] for line in text.splitlines()[1:]]
+
+    assert heads(compact) == heads(full)
+    assert "x" * 40 in compact and "x" * 41 not in compact
+
+
+def test_an_agent_can_be_configured_to_see_a_compact_room(tmp_path: Path) -> None:
+    room = Room("r")
+    room.join("a1")
+    room.post("a1", "y" * 400, kind="task")
+    agent = Agent(
+        "a1",
+        ScriptedLLM([]),
+        Workspace("a1", tmp_path / "ws"),
+        sandbox=SubprocessSandbox(),
+        room=room,
+        room_compact=40,
+    )
+    prompt = agent._initial_messages("f", "d", [], [], "")[0].content
+    assert "y" * 40 in prompt
+    assert "y" * 41 not in prompt
