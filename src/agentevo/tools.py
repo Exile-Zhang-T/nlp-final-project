@@ -32,6 +32,28 @@ from .errors import SandboxError, ToolNotPermitted, WorkspaceEscape
 from .sandbox import DEFAULT_TIMEOUT_SEC, MAX_TIMEOUT_SEC, Sandbox
 from .workspace import Workspace
 
+MAX_READ_BYTES = 32 * 1024
+"""Ceiling on what ``read_file`` will put in the conversation.
+
+32 KB is about 8k tokens once. That is a generous document and a tiny data
+file -- which is the distinction this exists to draw. Overridable with
+``AGENTEVO_MAX_READ_BYTES`` for a deployment that knows better.
+"""
+
+
+def max_read_bytes() -> int:
+    """The ceiling, honouring the environment override."""
+    import os
+
+    raw = os.environ.get("AGENTEVO_MAX_READ_BYTES", "").strip()
+    if not raw:
+        return MAX_READ_BYTES
+    try:
+        value = int(raw)
+    except ValueError:
+        return MAX_READ_BYTES
+    return value if value > 0 else MAX_READ_BYTES
+
 
 # ---------------------------------------------------------------------------
 # context and result
@@ -206,14 +228,43 @@ class WriteFileTool:
 
 
 class ReadFileTool:
+    """Read a small file into the conversation.
+
+    ``read_file`` looks free and is not: whatever it returns is appended to the
+    message history and **re-sent with every later call in the same task**. A
+    176 KB CSV is roughly 44k tokens, so reading one costs 44k × the number of
+    remaining calls. Measured in a three-agent map-reduce run: one agent read a
+    CSV this way and spent 168,711 tokens; its peer wrote code and spent 8,860.
+    Both were correct, which is why the cost is so easy to miss.
+
+    So there is a ceiling, and the refusal names the alternative. The ceiling is
+    generous for prose and far too small for a data file, which is exactly the
+    distinction that matters: process data with code, read documents with eyes.
+    """
+
     name = "read_file"
-    summary = 'args: {"path": "..."}'
+    summary = (
+        'args: {"path": "..."} - small files only (a large file is refused; '
+        "use run_python to process data files)"
+    )
     policy = ToolPolicy()
 
     def run(self, args: dict, ctx: ToolContext) -> ToolResult:
         path = str(args.get("path", "")).strip()
         if not path:
             return ToolResult.failure("read_file needs a non-empty 'path'")
+        try:
+            size = ctx.workspace.size(path)
+        except FileNotFoundError as exc:
+            return ToolResult.failure(str(exc))
+        limit = max_read_bytes()
+        if size > limit:
+            return ToolResult.failure(
+                f"{path} is {size} bytes, over the {limit}-byte "
+                "read_file limit. Its contents would be re-sent with every "
+                "later call in this task. Use run_python to load and process "
+                "it, or search_files to find the part you need."
+            )
         return ToolResult.success(ctx.workspace.read(path))
 
 

@@ -126,6 +126,21 @@ class Workspace:
             )
         return target.read_text(encoding=encoding)
 
+    def size(self, relpath: str) -> int:
+        """Bytes on disk. Goes through the same guard as :meth:`read`.
+
+        Exists so a caller can decide *whether* to read without reading: the
+        file tools need the size to refuse an oversized read, and getting it by
+        opening the file first would defeat the point.
+        """
+        target = self._resolve(relpath)
+        self._refuse_a_second_name(target, relpath)
+        if not target.is_file():
+            raise FileNotFoundError(
+                f"agent {self.agent_id!r}: no such file in workspace: {relpath!r}"
+            )
+        return target.stat().st_size
+
     def list(self, relpath: str = ".") -> list[str]:
         """Relative paths of every file under ``relpath``, sorted."""
         base = self.root if relpath == "." else self._resolve(relpath)
