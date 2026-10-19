@@ -29,6 +29,7 @@ a failed task is data, not a crash.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -92,7 +93,9 @@ def _llm_factory(backend: str, model: str):
     return lambda name: RuleLLM(make_responder(), name=f"mock:{name}")
 
 
-def _preflight_notes(args, llm, *, grounded: bool = False) -> dict[str, str]:
+def _preflight_notes(
+    args, llm, *, grounded: bool = False, auto: bool = False
+) -> dict[str, str]:
     """Ask the model for one t=0 operating procedure per task family."""
     specs = (
         load_task_specs(args.tasks)
@@ -112,6 +115,27 @@ def _preflight_notes(args, llm, *, grounded: bool = False) -> dict[str, str]:
         listing = "\n".join(
             f"- {spec.task_id}: {spec.description}" for spec in family_specs
         )
+        if auto:
+            route_prompt = (
+                "Classify this task family for a planning router. "
+                "'tool_sequence' means success is mostly about choosing the "
+                "right tools and their order under a tight budget. "
+                "'reasoning' means success needs reading/comparing multiple "
+                "documents or multi-hop inference. Return JSON: "
+                '{"kind": "tool_sequence"} or {"kind": "reasoning"}.\n\n'
+                f"Family: {family}\nTasks:\n{listing}"
+            )
+            raw_route = str(
+                llm.complete([Message(role="user", content=route_prompt)])
+            )
+            try:
+                start, end = raw_route.find("{"), raw_route.rfind("}")
+                kind = json.loads(raw_route[start : end + 1]).get("kind", "")
+            except Exception:
+                kind = ""
+            print(f"preflight route [{family}]: {kind or 'unclassified'}")
+            if kind != "tool_sequence":
+                continue
         prompt = (
             f"You are planning a short agent run for {family} tasks before "
             "seeing any results. The agent has a two-step budget per task and "
@@ -318,6 +342,14 @@ def main(argv: list[str] | None = None) -> int:
         help=(
             "add a generic tool policy to the preflight plan: read workspace "
             "documents with list_files/read_file, not run_command"
+        ),
+    )
+    parser.add_argument(
+        "--preflight-auto",
+        action="store_true",
+        help=(
+            "ask the model to route each family to tool_sequence or reasoning, "
+            "and generate a preflight plan only for tool_sequence"
         ),
     )
     parser.add_argument(
@@ -556,7 +588,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.preflight:
         planner = _llm_factory(args.backend, args.model)("planner")
         preflight_notes = _preflight_notes(
-            args, planner, grounded=args.preflight_grounded
+            args,
+            planner,
+            grounded=args.preflight_grounded,
+            auto=args.preflight_auto,
         )
         for family, note in preflight_notes.items():
             print(f"preflight note [{family}]:\n{note}\n")
