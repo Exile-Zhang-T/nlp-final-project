@@ -152,6 +152,31 @@ def main() -> int:
         0.100,
         tolerance=0.008,
     )
+    sham_rows = by_source(placebo, lambda s: s.startswith("sham-"))
+    claim(
+        "4.3 stalled mean tools",
+        statistics.mean(row["num_tool_calls"] for row in stalled),
+        2.20,
+        tolerance=0.10,
+    )
+    claim(
+        "4.3 sham mean tools",
+        statistics.mean(row["num_tool_calls"] for row in sham_rows),
+        5.15,
+        tolerance=0.10,
+    )
+    claim(
+        "4.3 stalled prompt median",
+        statistics.median(row["prompt_tokens"] for row in stalled),
+        3171,
+        tolerance=50,
+    )
+    claim(
+        "4.3 sham prompt median",
+        statistics.median(row["prompt_tokens"] for row in sham_rows),
+        5985.5,
+        tolerance=50,
+    )
 
     # --- 4.1 team size on the fixed, solvable dev set ----------------------
     e1 = load("evidence-e1-fixed")
