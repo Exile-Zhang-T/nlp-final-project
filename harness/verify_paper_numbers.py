@@ -89,6 +89,13 @@ def load_sms_pilot() -> list[dict]:
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 
+def load_placebo_stalled() -> list[dict]:
+    path = DOCS / "evidence-placebo-stalled.runs.jsonl"
+    if not path.exists():
+        raise SystemExit(f"missing evidence file: {path}")
+    return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
+
+
 def load_preflight_router() -> list[dict]:
     path = DOCS / "evidence-memory-preflight-router.runs.jsonl"
     if not path.exists():
@@ -137,6 +144,14 @@ def main() -> int:
     claim("4.3 blank block (blank-*)", rate(by_source(placebo, lambda s: s.startswith("blank-")))[2], 0.775)
     claim("4.3 room off (one-nr-*)", rate(by_source(placebo, lambda s: s.startswith("one-nr-")))[2], 0.575)
     claim("4.3 truncated to 1 char (c1-*)", rate(by_source(placebo, lambda s: s.startswith("c1-")))[2], 0.750)
+    stalled = load_placebo_stalled()
+    claim("4.3 stalled transcript", rate(stalled)[2], 1.000)
+    claim(
+        "4.3 stalled - structured sham",
+        rate(stalled)[2] - rate(by_source(placebo, lambda s: s.startswith("sham-")))[2],
+        0.100,
+        tolerance=0.008,
+    )
 
     # --- 4.1 team size on the fixed, solvable dev set ----------------------
     e1 = load("evidence-e1-fixed")

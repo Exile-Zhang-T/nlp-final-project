@@ -150,7 +150,7 @@ Two properties make it usable as an instrument rather than a demo:
   implemented but unreachable.
 * **The store is a record, not a log.** Append-only JSONL with a schema version,
   torn-tail healing, quarantine of unreadable lines, and an operator-facing
-  doctor. Experiments survive crashes; 642 tests and 52 hand-written mutations
+  doctor. Experiments survive crashes; 643 tests and 52 hand-written mutations
   guard the behaviour.
 
 ---
@@ -268,6 +268,17 @@ meaning of its contents is worth about one.** That is a sharper statement than
 "format matters": it is *format plus volume* that matters, and semantics that
 does not — which is also why an on/off ablation of a communication channel is
 measuring the scaffold.
+
+**A sixth arm rejects the "progress signal" explanation.** The structured
+filler used above said "no new information; continuing", which could still
+suggest that work is advancing. We therefore added a stalled transcript with
+the same participants, sequence prefixes, and length, but every line says
+`blocked; no change; waiting for input; no new result.` It completes
+**40/40 (100%)**, versus 36/40 (90.0%) for the structured filler and 23/40
+(57.5%) with the room off. Explicitly denying progress does not remove the
+effect; the structural frame is sufficient. (The 40/40 point estimate is
+higher than the filler's 90%, but the comparison is only 4 tasks; the safe
+claim is "no harm", not "stalled is better".)
 
 **Replication on a second model.** On a local 27B (Qwen3.8-27B via an
 OpenAI-compatible server, 8 tasks), real content gave 16/24 (66.7%) and the
