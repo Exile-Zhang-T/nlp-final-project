@@ -96,9 +96,38 @@ class TaskSpec:
     #: 4/4. Reporting both is what keeps the aggregate honest.
     probe: bool = False
     notes: str = ""
+    #: Other specs in the same run that must finish before this one starts.
+    #:
+    #: The orchestrator already knows how to build a pipeline out of plan order
+    #: (``chain_dependencies``); this is the general form, so a task set can say
+    #: "this one needs those two" instead of "everything is sequential". It is
+    #: what makes a fan-in -- several agents compute a part, one combines them --
+    #: expressible as data rather than as a special case in the scheduler.
+    depends_on: tuple[str, ...] = ()
+    #: Seed file -> the agent whose workspace it lands in.
+    #:
+    #: Without this, every input of a task goes into the workspace of the agent
+    #: running it, and a single agent can therefore compute anything a team can.
+    #: Splitting the inputs is what makes coordination *required* rather than
+    #: optional -- and it is the only honest way to measure what distribution
+    #: costs, because a lone agent holding every file is strictly more capable.
+    seed_owners: tuple[tuple[str, str], ...] = ()
 
     def seed_map(self) -> dict[str, str]:
         return dict(self.seed_files)
+
+    def seeds_for(self, agent: str, default: str) -> dict[str, str]:
+        """The seed files that belong in ``agent``'s workspace.
+
+        A file with no declared owner goes to ``default`` (the agent running the
+        task), which is the behaviour every existing task set relies on.
+        """
+        owners = dict(self.seed_owners)
+        return {
+            path: content
+            for path, content in self.seed_map().items()
+            if owners.get(path, default) == agent
+        }
 
     def per_artifact_requirements(self) -> dict[str, tuple[str, ...]]:
         return {path: tuple(needles) for path, needles in self.must_contain_in}
@@ -247,6 +276,11 @@ class TaskSpec:
             assignee=str(payload.get("assignee", "")),
             probe=bool(payload.get("probe", False)),
             notes=str(payload.get("notes", "")),
+            depends_on=tuple(payload.get("depends_on") or ()),
+            seed_owners=tuple(
+                (path, str(agent))
+                for path, agent in (payload.get("seed_owners") or {}).items()
+            ),
         )
 
 

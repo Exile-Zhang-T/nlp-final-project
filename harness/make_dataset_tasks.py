@@ -364,20 +364,164 @@ def _chained_task(parts: dict[str, pd.DataFrame]) -> dict:
     }
 
 
+def _distributed_tasks(parts: dict[str, pd.DataFrame]) -> list[dict]:
+    """The same question, with the data split so no agent can answer alone.
+
+    This is the shape the literature says multi-agent systems are worst at:
+    information distributed across agents. It is built as a map-reduce rather
+    than a table split on purpose -- each shard carries *rows*, so the partial
+    each agent has to publish is one number, not a table. If even this fails,
+    the cause is coordination, not bandwidth.
+
+    Two of the three tasks hold half the orders each; the third holds no data
+    at all and can only add up what the other two said in the team room. The
+    task set is honest about its own structure: the combiner's prompt says
+    where the numbers are, and the check is the exact total.
+    """
+    orders = parts["orders"].copy()
+    items = parts["items"].copy()
+    payments = parts["payments"]
+    customers = parts["customers"]
+    items["price"] = items["price"].astype(float)
+
+    delivered = set(orders[orders["order_status"] == "delivered"]["order_id"])
+    orders = orders.merge(customers[["customer_id", "customer_state"]], on="customer_id", how="left")
+    states = sorted(orders["customer_state"].dropna().unique())
+    half = len(states) // 2
+    shards = [set(states[:half]), set(states[half:])]
+
+    subtotals = []
+    for shard in shards:
+        ids = set(orders[orders["customer_state"].isin(shard)]["order_id"]) & delivered
+        subtotals.append(float(items[items["order_id"].isin(ids)]["price"].sum()))
+    total = sum(subtotals)
+
+    shard_files = []
+    for index, shard in enumerate(shards, start=1):
+        subset = orders[orders["customer_state"].isin(shard)]
+        shard_files.append(_csv(subset))
+
+    tasks = []
+    for index, (content, subtotal) in enumerate(zip(shard_files, subtotals), start=1):
+        tasks.append(
+            {
+                "task_id": f"dist-part-{index}",
+                "family": "dataset_shard",
+                "assignee": f"agent{index}",
+                "description": (
+                    f"You hold orders_shard{index}.csv plus the full "
+                    "order_items.csv. Compute the total item revenue (sum of "
+                    "price, NOT freight) for the delivered orders in your "
+                    "shard: orders whose order_status is 'delivered' and whose "
+                    "order_id appears in your shard file.\n"
+                    f"Post the number to the team with post_message, target "
+                    f"'team', in exactly this form: 'shard {index} revenue: "
+                    "<amount with 2 decimals>'. Then write "
+                    f"part_{index}.md containing that same line."
+                ),
+                "seed_contents": {
+                    f"orders_shard{index}.csv": content,
+                    "order_items.csv": _csv(parts["items"]),
+                },
+                "artifacts": (f"part_{index}.md",),
+                "must_contain": [f"shard {index} revenue: {_money(subtotal)}"],
+                "min_lines": 1,
+            }
+        )
+
+    tasks.append(
+        {
+            "task_id": "dist-total",
+            "family": "dataset_shard",
+            "assignee": "agent3",
+            "depends_on": ["dist-part-1", "dist-part-2"],
+            "description": (
+                "You hold no data files. Two teammates have just posted their "
+                "shard revenues to the team room; read the recent team messages "
+                "in your prompt and add the two numbers together. Do not guess "
+                "and do not ask for the files -- the numbers are already in the "
+                "conversation.\n"
+                "Write answer.md with exactly one line:\n"
+                f"Total revenue: <sum, 2 decimals>"
+            ),
+            "seed_contents": {},
+            "artifacts": ("answer.md",),
+            "must_contain": [f"Total revenue: {_money(total)}"],
+            "min_lines": 1,
+        }
+    )
+    return tasks
+
+
+def _centralized_counterpart(parts: dict[str, pd.DataFrame]) -> dict:
+    """The same question with every file in one workspace.
+
+    This is the arm the distributed set is measured against. A lone agent with
+    all the data is *strictly more capable* than any team, so the interesting
+    quantity is not "who wins" but "what does forcing distribution cost".
+    """
+    orders = parts["orders"].copy()
+    items = parts["items"].copy()
+    customers = parts["customers"]
+    items["price"] = items["price"].astype(float)
+
+    delivered = set(orders[orders["order_status"] == "delivered"]["order_id"])
+    joined = orders.merge(customers[["customer_id", "customer_state"]], on="customer_id", how="left")
+    ids = set(joined["order_id"]) & delivered
+    total = float(items[items["order_id"].isin(ids)]["price"].sum())
+    return {
+        "task_id": "central-total",
+        "family": "dataset_shard",
+        "description": (
+            "This workspace holds orders.csv, customers.csv and "
+            "order_items.csv. Compute the total item revenue (sum of price, "
+            "NOT freight) over all delivered orders, where delivered means "
+            "order_status is 'delivered'.\n"
+            "Write answer.md with exactly one line:\n"
+            "Total revenue: <sum, 2 decimals>"
+        ),
+        "seed_contents": {
+            "orders.csv": _csv(parts["orders"]),
+            "customers.csv": _csv(parts["customers"]),
+            "order_items.csv": _csv(parts["items"]),
+        },
+        "artifacts": ("answer.md",),
+        "must_contain": [f"Total revenue: {_money(total)}"],
+        "min_lines": 1,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, required=True, help="unzipped dataset directory")
     parser.add_argument("--rows", type=int, default=1200, help="orders to sample")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--mode",
+        choices=("single", "chained", "distributed", "centralized"),
+        default="chained",
+        help="which task shape to generate",
+    )
     args = parser.parse_args(argv)
 
     parts = _sample(args.data, args.rows)
-    tasks = (
-        _reconciliation_tasks(parts)
-        + _category_tasks(parts)
-        + _late_delivery_tasks(parts)
-        + [_chained_task(parts)]
-    )
+    if args.mode == "distributed":
+        tasks = _distributed_tasks(parts)
+    elif args.mode == "centralized":
+        tasks = [_centralized_counterpart(parts)]
+    elif args.mode == "chained":
+        tasks = (
+            _reconciliation_tasks(parts)
+            + _category_tasks(parts)
+            + _late_delivery_tasks(parts)
+            + [_chained_task(parts)]
+        )
+    else:
+        tasks = (
+            _reconciliation_tasks(parts)
+            + _category_tasks(parts)
+            + _late_delivery_tasks(parts)
+        )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(
         json.dumps({"tasks": tasks}, ensure_ascii=False, indent=2), encoding="utf-8"

@@ -325,6 +325,7 @@ class Orchestrator:
 
         steps: list[PlanStep] = []
         previous_task_id: str | None = None
+        board_ids: dict[str, str] = {}
         self._say(LEAD_NAME, f"goal received: {goal}", kind="system")
         for spec in specs:
             step = PlanStep(
@@ -336,11 +337,18 @@ class Orchestrator:
                 # assignee is named.
                 required_skill=spec.family,
             )
-            deps = (
-                [previous_task_id]
-                if chain_dependencies and previous_task_id
-                else []
-            )
+            # Explicit dependencies first (a task set can say "I need those
+            # two"), then the implicit pipeline if the caller asked for one.
+            deps: list[str] = []
+            for needed in spec.depends_on:
+                if needed not in board_ids:
+                    raise ValueError(
+                        f"{spec.task_id!r} depends on {needed!r}, which is not an "
+                        "earlier task in this run"
+                    )
+                deps.append(board_ids[needed])
+            if chain_dependencies and previous_task_id:
+                deps.append(previous_task_id)
             board_task = self.team.add_task(
                 title=spec.task_id,
                 details=spec.description,
@@ -350,6 +358,7 @@ class Orchestrator:
             step.task_id = board_task.task_id
             step.depends_on = deps
             step.owner = self._pick_owner(step)
+            board_ids[spec.task_id] = board_task.task_id
             previous_task_id = board_task.task_id
             steps.append(step)
             self._say(
@@ -593,8 +602,15 @@ class Orchestrator:
             agent.workspace.clear()
 
         # Seed any source material the task needs before the agent starts.
-        for path, content in spec.seed_map().items():
-            agent.workspace.write(path, content)
+        #
+        # A file may belong to a *different* agent's workspace: that is how a
+        # task set makes coordination necessary instead of optional. Everything
+        # with no declared owner still goes to the agent running the task.
+        planted: list[tuple[str, str]] = []
+        for name, teammate in self.agents.items():
+            for path, content in spec.seeds_for(name, agent.name).items():
+                teammate.workspace.write(path, content)
+                planted.append((name, path))
 
         board_task = self.team.get_task(step.task_id)
         try:
@@ -640,9 +656,9 @@ class Orchestrator:
         # Leaving them behind would let a later task of the same family re-read
         # material it is supposed to have learned, which is exactly the
         # distinction the house_style family exists to test.
-        for path in spec.seed_map():
+        for owner, path in planted:
             try:
-                agent.workspace.delete(path)
+                self.agents[owner].workspace.delete(path)
             except Exception:  # pragma: no cover - cleanup must never fail a run
                 pass
 
