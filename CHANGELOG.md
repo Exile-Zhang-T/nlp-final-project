@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.2.0] - 2026-10-20
+
+### Added
+
+- Task-aware preflight router: `tool_sequence` families get a t=0 plan;
+  `reasoning` families skip it.
+- `--stalled-room` placebo: a same-shape, same-length transcript whose every
+  line says `blocked; no change; waiting`.
+- Kaggle SMS pilot and second-model (`deepseek-chat`) replication.
+
+### Research
+
+- Team-size null survives on the fixed dev set (1/2/3 steps) and HotpotQA.
+- Preflight on the dev set: 96.2%; same-day router: 70.0% → 92.5%
+  (p≈0.007). It does not transfer to HotpotQA or `deepseek-chat`.
+- Stalled transcript: 40/40 (100%) with 2.2 tool calls / 4.6s, versus
+  36/40 (90%) and 5.15 calls / 13.2s for the structured sham. The mechanism
+  is an action-policy change ("stop exploring; write the artifact"), not a
+  progress signal.
+
+### Verification
+
+- 643 tests pass, 1 skipped.
+- 52/52 mutations killed.
+- `verify_paper_numbers.py` reproduces 79/79 claims.
+
 ## [0.1.1] - 2026-10-20
 
 ### Fixed
