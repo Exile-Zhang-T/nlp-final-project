@@ -63,6 +63,13 @@ def load_preflight() -> list[dict]:
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 
+def load_preflight_hotpot() -> list[dict]:
+    path = DOCS / "evidence-memory-preflight-hotpot.runs.jsonl"
+    if not path.exists():
+        raise SystemExit(f"missing evidence file: {path}")
+    return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
+
+
 def rate(rows: list[dict]) -> tuple[int, int, float]:
     ok = sum(1 for row in rows if row["outcome"] == "success")
     return ok, len(rows), (ok / len(rows) if rows else 0.0)
@@ -217,6 +224,25 @@ def main() -> int:
         "4.8 preflight split - single",
         rate(split)[2] - rate(single)[2],
         0.1125,
+        tolerance=0.008,
+    )
+    hotpot_preflight = load_preflight_hotpot()
+    for arm, expected in (
+        ("hotpot-preflight-ungrounded", 0.3750),
+        ("hotpot-preflight-grounded", 0.4750),
+    ):
+        rows = [row for row in hotpot_preflight if row["arm"] == arm]
+        claim(f"4.8 {arm}", rate(rows)[2], expected)
+    ungrounded = [
+        row for row in hotpot_preflight if row["arm"] == "hotpot-preflight-ungrounded"
+    ]
+    grounded = [
+        row for row in hotpot_preflight if row["arm"] == "hotpot-preflight-grounded"
+    ]
+    claim(
+        "4.8 hotpot grounded - ungrounded",
+        rate(grounded)[2] - rate(ungrounded)[2],
+        0.1000,
         tolerance=0.008,
     )
 

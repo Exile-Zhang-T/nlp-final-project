@@ -69,8 +69,28 @@ v2 的 note 变成：
 4. 这是一个可以直接上线的功能：`--preflight`，每个任务族一次 LLM 调用，
    把结果缓存进配置即可；不需要 episode 存储、不需要向量库。
 
-## 五、边界
+## 五、外部基准反例：HotpotQA
+
+把同一套 preflight 放到 HotpotQA 的 8 题上（5 次，40 个答案任务）：
+
+| 变体 | 完成 |
+|---|---|
+| 无计划（8 题 ×10 次） | 44/80（55.0%） |
+| preflight 未 grounded | 15/40（37.5%） |
+| preflight grounded | 19/40（47.5%） |
+
+未 grounded 的 planner 看到“documents”但没有文件名，建议用 `run_command` 搜索，
+比 `list_files/read_file` 更差；加上“优先 list_files/read_file，run_command
+只用于执行代码”的 grounding 后升到 47.5%，但仍低于无计划。
+
+**结论：preflight 不是万能的。** 它擅长的是“短任务里的工具顺序”；遇到
+多跳阅读推理，泛化计划不够，甚至会干扰。Dev set 的 96.2% 不能外推成
+“所有任务都该 preflight”。
+
+## 六、边界
 
 - 8 个任务、2 步预算、1 个模型；换成更长的任务，“计划”可能不够，仍然需要记忆。
 - Preflight 的 note 是模型从任务描述生成的，不是人工写的；它没有看答案。
 - 96.2% 是单次实验的点估计；D-model 的 98.8% 仍是上界。
+- HotpotQA 只有 40 个答案任务/变体；37.5/47.5 与 55.0 的差距都在约 1 SE 内，
+  但方向足以否证“preflight 普遍有益”。

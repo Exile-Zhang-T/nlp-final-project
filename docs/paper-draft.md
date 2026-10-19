@@ -451,6 +451,13 @@ family-specific and must refer to one task at a time. The mechanism is now
 clear: on short tasks, "memory" is mostly a **planning interface**. Store the
 plan if you like, but do not attribute its effect to the storage.
 
+**Preflight is not universal.** On the external HotpotQA set, an ungrounded
+preflight falls to 37.5% (15/40) and a grounded one to 47.5% (19/40), against
+55.0% (44/80) with no plan. The ungrounded planner saw "documents" but not the
+file names and suggested `run_command`; grounding the tool policy recovered
+ten points but did not beat no-plan. A preflight plan helps short tool-sequencing
+tasks, not multi-hop reading, and a wrong plan is worse than none.
+
 **The practical reading:** memory content is another interface. What helps is
 putting a concrete, correct lesson in front of the model; the machinery that
 produced the lesson has not yet demonstrated an increment over freezing it.
