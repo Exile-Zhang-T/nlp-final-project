@@ -182,6 +182,7 @@ def main() -> int:
     model_memory = load_memory_model()
     for arm, expected in (
         ("model-learn", 0.76250),
+        ("model-learn-t1", 0.91250),
         ("model-learn-top1", 0.75000),
         ("model-frozen", 0.98750),
         ("model-consolidated", 0.68750),
@@ -189,7 +190,9 @@ def main() -> int:
         rows = [row for row in model_memory if row["arm"] == arm]
         claim(f"4.8 {arm}", rate(rows)[2], expected)
     learn = [row for row in model_memory if row["arm"] == "model-learn"]
+    learn_t1 = [row for row in model_memory if row["arm"] == "model-learn-t1"]
     frozen = [row for row in model_memory if row["arm"] == "model-frozen"]
+    claim("4.8 model t1 - learn", rate(learn_t1)[2] - rate(learn)[2], 0.1500, tolerance=0.008)
     claim("4.8 model frozen - learn", rate(frozen)[2] - rate(learn)[2], 0.2250, tolerance=0.008)
 
     failures = sum(1 for label, _, _ in CLAIMS if label == "")
