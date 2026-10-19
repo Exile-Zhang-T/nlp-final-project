@@ -562,6 +562,29 @@ MUTATIONS: tuple[Mutation, ...] = (
         ),
     ),
     Mutation(
+        name="board-completes-work-nobody-holds",
+        path="src/agentevo/team.py",
+        old=(
+            "            if task.owner != member:\n"
+            '                holder = f"owned by {task.owner!r}" if task.owner else "unclaimed"\n'
+            "                raise TaskAlreadyClaimed(\n"
+            '                    f"{task_id!r} cannot be completed by {member!r}: it is {holder}"\n'
+            "                )"
+        ),
+        new=(
+            "            if task.owner is not None and task.owner != member:\n"
+            '                holder = f"owned by {task.owner!r}" if task.owner else "unclaimed"\n'
+            "                raise TaskAlreadyClaimed(\n"
+            '                    f"{task_id!r} cannot be completed by {member!r}: it is {holder}"\n'
+            "                )"
+        ),
+        breaks=(
+            "a model can retire any unclaimed task on the queue, and the "
+            "scheduler then fails to claim work that 'is already done' -- "
+            "measured at 2 of 16 runs in the first real-model pilot"
+        ),
+    ),
+    Mutation(
         name="board-release-marks-the-task-done",
         path="src/agentevo/agent.py",
         old="            if complete:\n                task = self.team.complete(",

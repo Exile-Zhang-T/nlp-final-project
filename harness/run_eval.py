@@ -36,6 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from agentevo import Metrics, RuleLLM, build_scenario, load_dev_set  # noqa: E402
 from agentevo import log  # noqa: E402
+from agentevo.scenario import roster_for_size  # noqa: E402
 from agentevo.config import ConfigError, Settings  # noqa: E402
 from agentevo.mock import make_responder, make_search_backend  # noqa: E402
 from agentevo.report import write_report  # noqa: E402
@@ -104,9 +105,16 @@ def _run_once(
     dev_set: str = "core",
     task_file: Path | None = None,
     parallel: int = 0,
+    team_size: int = 0,
+    fresh_workspace: bool = False,
 ):
     scenario = build_scenario(
         work_dir,
+        # ``team_size=0`` keeps the shipped default roster. A number replaces it
+        # with N equally capable agents, which is the only way to vary topology
+        # without also varying who is able to do what.
+        **({"teammates": roster_for_size(team_size)} if team_size else {}),
+        fresh_workspace=fresh_workspace,
         use_memory=use_memory,
         llm_factory=_llm_factory(backend, model),
         sandbox=sandbox,
@@ -174,6 +182,37 @@ def main(argv: list[str] | None = None) -> int:
             "an experimental variable, not a speed setting: it changes when "
             "memory is distilled, so results are not comparable with the "
             "sequential ones"
+        ),
+    )
+    parser.add_argument(
+        "--team-size",
+        type=int,
+        default=0,
+        help=(
+            "replace the default roster with this many equally capable agents "
+            "(0 = the shipped roster). Use 1 for the single-agent baseline: the "
+            "solo agent has every skill, so the only variable is how many "
+            "agents there are"
+        ),
+    )
+    parser.add_argument(
+        "--no-memory",
+        action="store_true",
+        help=(
+            "single-arm run with retrieval disabled. The topology experiment "
+            "needs this: with memory on, a bigger team also has more "
+            "accumulated experience, and then a difference is not attributable "
+            "to the team size"
+        ),
+    )
+    parser.add_argument(
+        "--fresh-workspace",
+        action="store_true",
+        help=(
+            "clear the agent's workspace before each sub-task. This is the "
+            "control for 'the team was cheaper because each teammate had less "
+            "clutter', as opposed to 'the team collaborated better'. Off by "
+            "default because some families depend on persistence"
         ),
     )
     parser.add_argument(
@@ -352,6 +391,8 @@ def main(argv: list[str] | None = None) -> int:
                 families=families,
                 dev_set=args.dev_set,
                 task_file=args.tasks,
+                team_size=args.team_size,
+                fresh_workspace=args.fresh_workspace,
                 parallel=args.parallel,
             )
             on_scenario, on_goal = _run_once(
@@ -369,6 +410,8 @@ def main(argv: list[str] | None = None) -> int:
                 families=families,
                 dev_set=args.dev_set,
                 task_file=args.tasks,
+                team_size=args.team_size,
+                fresh_workspace=args.fresh_workspace,
                 parallel=args.parallel,
             )
             report_metrics.extend(off_scenario.metrics.records())
@@ -418,9 +461,9 @@ def main(argv: list[str] | None = None) -> int:
         for repeat in range(1, args.repeats + 1):
             suffix = "" if args.repeats == 1 else f"-r{repeat}"
             scenario, goal = _run_once(
-                args.work_dir / f"memory-on{suffix}",
-                use_memory=True,
-                run_label="memory-on",
+                args.work_dir / f"{'memory-off' if args.no_memory else 'memory-on'}{suffix}",
+                use_memory=not args.no_memory,
+                run_label="memory-off" if args.no_memory else "memory-on",
                 backend=args.backend,
                 distill_every=args.distill_every,
                 limit=args.limit,
@@ -432,6 +475,8 @@ def main(argv: list[str] | None = None) -> int:
                 inbox_in_prompt=not args.no_inbox,
                 dev_set=args.dev_set,
                 task_file=args.tasks,
+                team_size=args.team_size,
+                fresh_workspace=args.fresh_workspace,
                 parallel=args.parallel,
             )
             report_metrics.extend(scenario.metrics.records())

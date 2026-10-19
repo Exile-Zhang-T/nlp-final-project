@@ -72,6 +72,15 @@ class RunRecord:
     #: Characters of recalled experience this run had injected into its prompt.
     #: ``retrieved_lessons`` says whether memory fired; this says what it cost.
     recall_chars: int = 0
+    #: Tokens actually spent, from the backend's own accounting.
+    #:
+    #: A run log that records completion and time but not tokens cannot support
+    #: a team-size comparison: the team gets N budgets unless the total is held
+    #: equal, and then "the team won" and "the team spent more" are the same
+    #: observation. Zero for the deterministic mock, which spends nothing.
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    llm_calls: int = 0
     recorded_at: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
@@ -83,6 +92,10 @@ class RunRecord:
     @property
     def recalled(self) -> int:
         return self.retrieved_lessons + self.retrieved_skills
+
+    @property
+    def total_tokens(self) -> int:
+        return self.prompt_tokens + self.completion_tokens
 
     @property
     def exhausted_budget(self) -> bool:
@@ -109,6 +122,9 @@ class RunRecord:
             "backend": self.backend,
             "unread_messages": self.unread_messages,
             "recall_chars": self.recall_chars,
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "llm_calls": self.llm_calls,
             "run_label": self.run_label,
             "episode_id": self.episode_id,
             "error": self.error,
@@ -146,6 +162,13 @@ class Aggregate:
     runs_with_recall: int = 0
     mean_recalled: float = 0.0
     mean_recall_chars: float = 0.0
+    #: Mean tokens per run, and the mean only over runs that *succeeded*.
+    #:
+    #: The second number is the one a team-size comparison needs: an arm that
+    #: fails a lot looks cheap per run and expensive per success, and mixing the
+    #: two hides exactly the failure mode a bigger team is supposed to avoid.
+    mean_tokens: float = 0.0
+    mean_tokens_per_success: float = 0.0
 
     @property
     def recall_coverage(self) -> float:
@@ -167,6 +190,8 @@ class Aggregate:
             "recall_coverage": round(self.recall_coverage, 4),
             "mean_recalled": round(self.mean_recalled, 4),
             "mean_recall_chars": round(self.mean_recall_chars, 4),
+            "mean_tokens": round(self.mean_tokens, 4),
+            "mean_tokens_per_success": round(self.mean_tokens_per_success, 4),
         }
 
 
@@ -221,6 +246,7 @@ class Metrics:
             return Aggregate(label, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0)
         successes = sum(1 for r in records if r.succeeded)
         with_recall = sum(1 for r in records if r.recalled > 0)
+        succeeded = [r for r in records if r.succeeded]
         return Aggregate(
             label=label,
             runs=len(records),
@@ -234,6 +260,13 @@ class Metrics:
             runs_with_recall=with_recall,
             mean_recalled=statistics.fmean(r.recalled for r in records),
             mean_recall_chars=statistics.fmean(r.recall_chars for r in records),
+            mean_tokens=statistics.fmean(r.total_tokens for r in records),
+            # Zero when nothing succeeded: there is no cost per success to
+            # report, and dividing by zero would produce an infinity that looks
+            # like a very bad arm rather than an unmeasured one.
+            mean_tokens_per_success=(
+                statistics.fmean(r.total_tokens for r in succeeded) if succeeded else 0.0
+            ),
         )
 
     def overall(self, *, label: str = "all") -> Aggregate:

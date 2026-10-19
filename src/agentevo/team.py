@@ -630,9 +630,17 @@ class Team:
 
     def complete(self, task_id: str, member: str, *, expected_revision: int) -> Task:
         def plan(task: Task) -> dict:
-            if task.owner is not None and task.owner != member:
+            # You can only finish work you hold. The earlier rule -- "refuse
+            # only if somebody *else* owns it" -- let any member mark an
+            # unclaimed task done, which is not a permission question but a
+            # plan-corruption one: an agent that calls `task_board` while
+            # working on task 1 can silently retire task 2, and the scheduler
+            # then fails to claim a task that "is already done". Measured, with
+            # a real model: 2 of 16 runs in the first pilot died that way.
+            if task.owner != member:
+                holder = f"owned by {task.owner!r}" if task.owner else "unclaimed"
                 raise TaskAlreadyClaimed(
-                    f"{task_id!r} is owned by {task.owner!r}, not {member!r}"
+                    f"{task_id!r} cannot be completed by {member!r}: it is {holder}"
                 )
             return {
                 "kind": "task_update",
@@ -648,9 +656,13 @@ class Team:
 
     def release(self, task_id: str, member: str, *, expected_revision: int) -> Task:
         def plan(task: Task) -> dict:
-            if task.owner is not None and task.owner != member:
+            # Same rule as complete(), for the same reason: releasing a task
+            # nobody holds is meaningless, and letting it through gives a model
+            # a way to reset somebody else's queue entry.
+            if task.owner != member:
+                holder = f"owned by {task.owner!r}" if task.owner else "unclaimed"
                 raise TaskAlreadyClaimed(
-                    f"{task_id!r} is owned by {task.owner!r}, not {member!r}"
+                    f"{task_id!r} cannot be released by {member!r}: it is {holder}"
                 )
             return {
                 "kind": "task_update",

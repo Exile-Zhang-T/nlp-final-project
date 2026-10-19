@@ -130,6 +130,17 @@ class AgentResult:
     #: it -- so the ablation needs a number for it rather than treating the
     #: effect as pure gain.
     recall_chars: int = 0
+    #: Tokens this run actually spent, when the backend reports them.
+    #:
+    #: Without these three numbers a team-size comparison is not a comparison:
+    #: a team of four gets four budgets unless the total is held equal, so the
+    #: usual "more agents are better" result cannot be told apart from "more
+    #: tokens are better". The deterministic mock reports nothing, so these stay
+    #: zero there -- which is itself informative: a mock run's cost is not a
+    #: measurement of anything.
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    llm_calls: int = 0
     artifact_samples: dict[str, str] = field(default_factory=dict)
 
     def as_episode(self, *, task_family: str, description: str) -> Episode:
@@ -226,6 +237,7 @@ class Agent:
     ) -> AgentResult:
         """Execute one task and judge the result with ``verify``."""
         started = self._clock()
+        usage_before = _usage_of(self.llm)
         recalled: list[Recalled] = []
         if use_memory and self.memory is not None:
             recalled = self.memory.retrieve(description, task_family=task_family)
@@ -356,6 +368,9 @@ class Agent:
             step_budget=self.max_steps,
             unread_messages=len(inbox),
             recall_chars=len(recalled_block),
+            prompt_tokens=max(0, _usage_of(self.llm)[0] - usage_before[0]),
+            completion_tokens=max(0, _usage_of(self.llm)[1] - usage_before[1]),
+            llm_calls=max(0, _usage_of(self.llm)[2] - usage_before[2]),
         )
 
         # Keep a truncated copy of what was produced. Distillation needs to
@@ -676,6 +691,24 @@ def _render_tool_result(invocation: ToolInvocation) -> str:
     if invocation.ok:
         return f"Tool {invocation.tool} succeeded:\n{invocation.output}"
     return f"Tool {invocation.tool} failed: {invocation.error}"
+
+
+def _usage_of(llm) -> tuple[int, int, int]:
+    """(prompt, completion, calls) for a backend that counts tokens.
+
+    ``RuleLLM`` and ``ScriptedLLM`` have no ``usage`` attribute, so a mock run
+    reports zeros. That is deliberate rather than a gap: a deterministic mock
+    does not spend tokens, and pretending it does would put a fabricated cost
+    next to a real one in the same table.
+    """
+    usage = getattr(llm, "usage", None)
+    if usage is None:
+        return (0, 0, 0)
+    return (
+        int(getattr(usage, "prompt_tokens", 0)),
+        int(getattr(usage, "completion_tokens", 0)),
+        int(getattr(usage, "calls", 0)),
+    )
 
 
 def _outcome(ok: bool, score: float, error: str | None) -> Outcome:

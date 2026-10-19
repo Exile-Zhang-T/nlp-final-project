@@ -296,6 +296,65 @@ def test_claim_still_requires_the_revision_it_was_given(tmp_path: Path) -> None:
     assert "revision" in str(exc.value).lower()
 
 
+def test_a_model_cannot_finish_work_it_has_not_claimed(tmp_path: Path) -> None:
+    """The defect a real-model pilot found on its first run.
+
+    The board tool gave the model ``complete`` and ``release``, and the rule was
+    "refuse only if somebody *else* owns it". So an agent working on task 1
+    could mark the still-unclaimed task 2 as done -- and the scheduler then
+    failed to claim a task that "is already done", which the run log recorded as
+    a zero-token, zero-tool failure. Measured: 2 of 16 runs in the first pilot.
+
+    Finishing work you do not hold is not a permission detail; it is how a model
+    silently rewrites the plan it was given.
+    """
+    team, agent, verify = _board_and_agent(
+        tmp_path,
+        [
+            _tool("task_board", action="complete", task_id="task-2"),
+            _final(),
+        ],
+    )
+    team.add_task("current")
+    queued = team.add_task("queued for later")
+
+    outcome, result = _run(agent, "task-1", verify)
+    assert outcome == "success", "a refused complete must not fail the sub-task"
+    call = result.invocations[0]
+    assert call.ok is False
+    assert "cannot be completed" in (call.error or "")
+    assert team.get_task(queued.task_id).status == "open"
+    assert team.get_task(queued.task_id).owner is None
+
+
+def test_a_model_cannot_release_work_it_has_not_claimed(tmp_path: Path) -> None:
+    team, agent, verify = _board_and_agent(
+        tmp_path,
+        [_tool("task_board", action="release", task_id="task-1"), _final()],
+    )
+    task = team.add_task("queued")
+    outcome, result = _run(agent, "task-1", verify)
+    assert outcome == "success"
+    assert result.invocations[0].ok is False
+    assert "cannot be released" in (result.invocations[0].error or "")
+    assert team.get_task(task.task_id).status == "open"
+
+
+def test_finishing_your_own_claimed_task_still_works(tmp_path: Path) -> None:
+    """The guard must not block the legitimate path."""
+    team, agent, verify = _board_and_agent(
+        tmp_path,
+        [
+            _tool("task_board", action="claim", task_id="task-1"),
+            _tool("task_board", action="complete", task_id="task-1"),
+            _final(),
+        ],
+    )
+    task = team.add_task("mine")
+    _run(agent, "task-1", verify)
+    assert team.get_task(task.task_id).status == "done"
+
+
 def test_two_claimers_without_a_snapshot_still_produce_one_winner(
     tmp_path: Path,
 ) -> None:

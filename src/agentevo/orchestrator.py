@@ -139,6 +139,7 @@ class Orchestrator:
         metrics: Metrics | None = None,
         room: Room | None = None,
         tracer: Tracer | None = None,
+        fresh_workspace: bool = False,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.team = team
@@ -148,6 +149,14 @@ class Orchestrator:
         self.metrics = metrics
         self.room = room
         self.tracer = tracer
+        #: Clear the agent's workspace before each sub-task.
+        #:
+        #: Off by default: some families depend on the workspace persisting
+        #: (``house_style`` learns a convention from earlier outputs). It exists
+        #: to separate two explanations that look identical from the outside --
+        #: "the team collaborated better" and "each teammate had less clutter to
+        #: search through".
+        self.fresh_workspace = fresh_workspace
         self._clock = clock
         #: How many times each capability has been handed out, so equally
         #: capable teammates take turns instead of the first one taking all of
@@ -578,6 +587,11 @@ class Orchestrator:
         use_memory: bool,
         run_label: str,
     ) -> StepResult:
+        # Before the seeds go in, not after: the seeds are this task's input and
+        # clearing afterwards would delete them.
+        if self.fresh_workspace:
+            agent.workspace.clear()
+
         # Seed any source material the task needs before the agent starts.
         for path, content in spec.seed_map().items():
             agent.workspace.write(path, content)
@@ -681,6 +695,9 @@ class Orchestrator:
                     backend=result.backend,
                     recall_chars=result.recall_chars,
                     unread_messages=result.unread_messages,
+                    prompt_tokens=result.prompt_tokens,
+                    completion_tokens=result.completion_tokens,
+                    llm_calls=result.llm_calls,
                 )
             )
 

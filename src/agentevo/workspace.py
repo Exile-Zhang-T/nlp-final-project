@@ -205,6 +205,27 @@ class Workspace:
             return True
         return False
 
+    def clear(self) -> int:
+        """Remove everything inside the workspace root, keeping the root.
+
+        Exists for one experiment: a single agent's workspace accumulates every
+        earlier task's output, and a bigger team does not -- so if a team looks
+        cheaper, the cause might be *less clutter*, not collaboration. Clearing
+        between tasks turns that hypothesis into something testable instead of
+        something to argue about.
+
+        The root itself is kept, because the guard resolves paths against it.
+        Returns how many top-level entries were removed.
+        """
+        removed = 0
+        for entry in self.root.iterdir():
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+            removed += 1
+        return removed
+
     def __repr__(self) -> str:  # pragma: no cover - debug helper
         return f"Workspace(agent_id={self.agent_id!r}, root={str(self.root)!r})"
 

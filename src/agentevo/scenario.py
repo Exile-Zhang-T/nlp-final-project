@@ -95,6 +95,38 @@ DEFAULT_TEAMMATES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
 )
 
+#: Every capability any task family asks for.
+ALL_SKILLS: tuple[str, ...] = (
+    "source_harvesting",
+    "data_extraction",
+    "note_taking",
+    "code_writing",
+    "file_editing",
+    "multi_step",
+)
+
+
+def roster_for_size(size: int) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """A roster of ``size`` agents that are **all equally capable**.
+
+    This exists for one experiment: does a team beat a single agent when the
+    only thing that changes is *how many* agents there are? Giving every agent
+    every skill holds the capability set constant and varies the topology
+    alone. The alternative -- splitting skills across specialists -- changes two
+    things at once, and then a difference could be either "more agents" or
+    "somebody could suddenly do a job nobody could do before".
+
+    ``size=1`` is therefore not a crippled agent: it can do everything. That is
+    the whole point of a baseline.
+
+    The default roster (``DEFAULT_TEAMMATES``) is deliberately *not* this: it
+    has overlapping-but-different skills, which is right for a demo and wrong
+    for a controlled comparison.
+    """
+    if size < 1:
+        raise ValueError("a team has at least one agent")
+    return tuple((f"agent{index + 1}", ALL_SKILLS) for index in range(size))
+
 
 @dataclass
 class Scenario:
@@ -184,6 +216,7 @@ def build_scenario(
     repo_root: Path | None = None,
     with_execution_tools: bool = True,
     with_web_tools: bool = False,
+    fresh_workspace: bool = False,
     record_human_log: bool = False,
     share_learning: bool = True,
     room_in_prompt: bool = True,
@@ -303,6 +336,7 @@ def build_scenario(
         metrics=metrics,
         room=room,
         tracer=tracer,
+        fresh_workspace=fresh_workspace,
     )
 
     return Scenario(
