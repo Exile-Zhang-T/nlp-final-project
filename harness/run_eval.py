@@ -107,6 +107,7 @@ def _run_once(
     parallel: int = 0,
     team_size: int = 0,
     fresh_workspace: bool = False,
+    max_members: int | None = None,
 ):
     scenario = build_scenario(
         work_dir,
@@ -114,6 +115,14 @@ def _run_once(
         # with N equally capable agents, which is the only way to vary topology
         # without also varying who is able to do what.
         **({"teammates": roster_for_size(team_size)} if team_size else {}),
+        # The roster cap counts the Lead, so asking for N teammates and leaving
+        # the cap alone silently fails at 8. The harness knows the Lead is
+        # extra; a caller should not have to.
+        **(
+            {"max_members": max_members or team_size + 2}
+            if (max_members is not None or team_size)
+            else {}
+        ),
         fresh_workspace=fresh_workspace,
         use_memory=use_memory,
         llm_factory=_llm_factory(backend, model),
@@ -213,6 +222,16 @@ def main(argv: list[str] | None = None) -> int:
             "control for 'the team was cheaper because each teammate had less "
             "clutter', as opposed to 'the team collaborated better'. Off by "
             "default because some families depend on persistence"
+        ),
+    )
+    parser.add_argument(
+        "--max-members",
+        type=int,
+        default=None,
+        help=(
+            "raise the roster cap (default 8 including the Lead). Needed for a "
+            "team-size experiment wider than seven teammates; the cap exists so "
+            "a runaway configuration cannot spawn agents forever"
         ),
     )
     parser.add_argument(
@@ -393,6 +412,7 @@ def main(argv: list[str] | None = None) -> int:
                 task_file=args.tasks,
                 team_size=args.team_size,
                 fresh_workspace=args.fresh_workspace,
+                max_members=args.max_members,
                 parallel=args.parallel,
             )
             on_scenario, on_goal = _run_once(
@@ -412,6 +432,7 @@ def main(argv: list[str] | None = None) -> int:
                 task_file=args.tasks,
                 team_size=args.team_size,
                 fresh_workspace=args.fresh_workspace,
+                max_members=args.max_members,
                 parallel=args.parallel,
             )
             report_metrics.extend(off_scenario.metrics.records())
@@ -477,6 +498,7 @@ def main(argv: list[str] | None = None) -> int:
                 task_file=args.tasks,
                 team_size=args.team_size,
                 fresh_workspace=args.fresh_workspace,
+                max_members=args.max_members,
                 parallel=args.parallel,
             )
             report_metrics.extend(scenario.metrics.records())

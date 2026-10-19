@@ -217,6 +217,7 @@ def build_scenario(
     with_execution_tools: bool = True,
     with_web_tools: bool = False,
     fresh_workspace: bool = False,
+    max_members: int | None = None,
     record_human_log: bool = False,
     share_learning: bool = True,
     room_in_prompt: bool = True,
@@ -246,7 +247,13 @@ def build_scenario(
                 encoding="utf-8",
             )
 
-    team = Team(base / "team" / "team_log.jsonl")
+    # The roster cap is a safety default, not a law of nature: an experiment that
+    # deliberately asks for a wide team has to be able to say so, or "how does a
+    # team scale?" is unanswerable above seven teammates.
+    team = Team(
+        base / "team" / "team_log.jsonl",
+        **({} if max_members is None else {"max_members": max_members}),
+    )
     team.add_member(LEAD_NAME, role="lead", skills=("planning", "delegation"))
 
     teammate_specs = tuple((name, tuple(skills)) for name, skills in teammates)

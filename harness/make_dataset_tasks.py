@@ -364,7 +364,7 @@ def _chained_task(parts: dict[str, pd.DataFrame]) -> dict:
     }
 
 
-def _distributed_tasks(parts: dict[str, pd.DataFrame]) -> list[dict]:
+def _distributed_tasks(parts: dict[str, pd.DataFrame], shards: int = 2) -> list[dict]:
     """The same question, with the data split so no agent can answer alone.
 
     This is the shape the literature says multi-agent systems are worst at:
@@ -380,40 +380,46 @@ def _distributed_tasks(parts: dict[str, pd.DataFrame]) -> list[dict]:
     """
     orders = parts["orders"].copy()
     items = parts["items"].copy()
-    payments = parts["payments"]
     customers = parts["customers"]
     items["price"] = items["price"].astype(float)
 
     delivered = set(orders[orders["order_status"] == "delivered"]["order_id"])
     orders = orders.merge(customers[["customer_id", "customer_state"]], on="customer_id", how="left")
     states = sorted(orders["customer_state"].dropna().unique())
-    half = len(states) // 2
-    shards = [set(states[:half]), set(states[half:])]
+    groups: list[set[str]] = [set() for _ in range(shards)]
+    for index, state in enumerate(states):
+        groups[index * shards // len(states)].add(state)
 
     subtotals = []
-    for shard in shards:
-        ids = set(orders[orders["customer_state"].isin(shard)]["order_id"]) & delivered
+    for group in groups:
+        ids = set(orders[orders["customer_state"].isin(group)]["order_id"]) & delivered
         subtotals.append(float(items[items["order_id"].isin(ids)]["price"].sum()))
     total = sum(subtotals)
 
     shard_files = []
-    for index, shard in enumerate(shards, start=1):
-        subset = orders[orders["customer_state"].isin(shard)]
+    shard_items = []
+    for group in groups:
+        subset = orders[orders["customer_state"].isin(group)]
         shard_files.append(_csv(subset))
+        keep = set(subset["order_id"])
+        shard_items.append(_csv(parts["items"][parts["items"]["order_id"].isin(keep)]))
 
     tasks = []
-    for index, (content, subtotal) in enumerate(zip(shard_files, subtotals), start=1):
+    for index, (content, item_csv, subtotal) in enumerate(
+        zip(shard_files, shard_items, subtotals), start=1
+    ):
         tasks.append(
             {
                 "task_id": f"dist-part-{index}",
                 "family": "dataset_shard",
                 "assignee": f"agent{index}",
                 "description": (
-                    f"You hold orders_shard{index}.csv plus the full "
-                    "order_items.csv. Compute the total item revenue (sum of "
-                    "price, NOT freight) for the delivered orders in your "
-                    "shard: orders whose order_status is 'delivered' and whose "
-                    "order_id appears in your shard file.\n"
+                    f"You hold orders_shard{index}.csv and items_shard{index}.csv "
+                    "-- one slice of a larger dataset. Compute the total item "
+                    "revenue (sum of price, NOT freight) for the delivered "
+                    "orders in your slice: orders whose order_status is "
+                    "'delivered' and whose order_id appears in your orders "
+                    "file.\n"
                     f"Post the number to the team with post_message, target "
                     f"'team', in exactly this form: 'shard {index} revenue: "
                     "<amount with 2 decimals>'. Then write "
@@ -421,7 +427,7 @@ def _distributed_tasks(parts: dict[str, pd.DataFrame]) -> list[dict]:
                 ),
                 "seed_contents": {
                     f"orders_shard{index}.csv": content,
-                    "order_items.csv": _csv(parts["items"]),
+                    f"items_shard{index}.csv": item_csv,
                 },
                 "artifacts": (f"part_{index}.md",),
                 "must_contain": [f"shard {index} revenue: {_money(subtotal)}"],
@@ -429,18 +435,19 @@ def _distributed_tasks(parts: dict[str, pd.DataFrame]) -> list[dict]:
             }
         )
 
+    part_ids = [task["task_id"] for task in tasks]
     tasks.append(
         {
             "task_id": "dist-total",
             "family": "dataset_shard",
-            "assignee": "agent3",
-            "depends_on": ["dist-part-1", "dist-part-2"],
+            "assignee": f"agent{shards + 1}",
+            "depends_on": part_ids,
             "description": (
-                "You hold no data files. Two teammates have just posted their "
-                "shard revenues to the team room; read the recent team messages "
-                "in your prompt and add the two numbers together. Do not guess "
-                "and do not ask for the files -- the numbers are already in the "
-                "conversation.\n"
+                f"You hold no data files. {shards} teammates have just posted "
+                "their shard revenues to the team room; read the recent team "
+                "messages in your prompt and add **all** of the shard numbers "
+                "together. Do not guess and do not ask for the files -- the "
+                "numbers are already in the conversation.\n"
                 "Write answer.md with exactly one line:\n"
                 f"Total revenue: <sum, 2 decimals>"
             ),
@@ -497,6 +504,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rows", type=int, default=1200, help="orders to sample")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
+        "--shards",
+        type=int,
+        default=2,
+        help="how many shards the distributed mode splits into (agents = shards + 1)",
+    )
+    parser.add_argument(
         "--mode",
         choices=("single", "chained", "distributed", "centralized"),
         default="chained",
@@ -506,7 +519,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parts = _sample(args.data, args.rows)
     if args.mode == "distributed":
-        tasks = _distributed_tasks(parts)
+        tasks = _distributed_tasks(parts, shards=args.shards)
     elif args.mode == "centralized":
         tasks = [_centralized_counterpart(parts)]
     elif args.mode == "chained":
