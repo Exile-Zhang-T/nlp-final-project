@@ -10,6 +10,8 @@
 > 把结构也去掉，完成率回落到"没有转录"的水平。
 > （4）**判分器本身也是接口**：同一批答案按严格子串判和按值匹配判，会差 6.2 个点；
 > `Answer: Yes` 被判错成 `Answer: yes` 就能制造 12.5 点的"能力差异"。
+> （5）**记忆的价值也在内容，不在"会学习"本身**：真经验比同结构假经验高 12–14 点，
+> 但冻结真经验与继续学习只差 1.9 点（p=0.71）。
 > 附带一条方法学结论：本项目的五条早期结论都被重复实验推翻，全部源于单次运行之间的比较。
 
 **Draft status**: internal, 2026-10-19. Numbers are from a single model and a single task
@@ -32,7 +34,10 @@ code. We further show, with a four-arm placebo, that the apparent benefit of a
 shared chat transcript comes from its *shape* rather than its content: a
 transcript of the same length whose messages are replaced by filler performs
 about as well, while removing the structure collapses performance to the
-no-transcript baseline. We close with a methodological warning: five of our
+no-transcript baseline. A four-arm memory experiment separates content from
+machinery: real lessons beat a structurally matched placebo by 13.8 points,
+but freezing those lessons and disabling learning does just as well (+1.9,
+p=0.71). We close with a methodological warning: five of our
 own earlier conclusions were overturned by repetition, all of them from
 single-run comparisons in a system whose token cost varies by 10–20% run to run
 with a tail reaching 20×. The fifth is the evaluation interface itself: a
@@ -79,6 +84,10 @@ Our instrument is a multi-agent core in which the knobs are real:
    substring scoring made `Answer: Yes` fail `Answer: yes`; value-level
    rescoring of the same artefacts cut the distributed penalty from 8.8 to 2.5
    points (§4.7).
+7. A four-arm memory result: real experience beats a structurally matched
+   placebo by 13.8 points, while freezing the same lessons and disabling
+   learning is statistically indistinguishable from the full loop (+1.9,
+   p=0.71). The content is doing the work, not the evolution (§4.8).
 
 ---
 
@@ -374,6 +383,43 @@ That is the paper's practical claim in one row: **distribution is affordable;
 the transport is what makes it expensive — and the rubric is part of the
 transport.**
 
+### 4.8 Memory: the content, not the loop
+
+The course project's stated core is self-evolution, so we ran a four-arm
+memory experiment rather than assuming the loop works. All arms use one agent,
+the first eight dev tasks (four note-taking, four extraction), a two-step
+budget, no room transcript, and 160 runs per arm (two batches of ten repeats).
+
+| arm | what is in the prompt | learns? | completion |
+|---|---|---|---|
+| A no memory | nothing | no | 109/160 (**68.1%**) |
+| B real memory | retrieved real lessons | yes | 115/160 (**71.9%**) |
+| C placebo | same shape/length, no actionable content | no | 93/160 (**58.1%**) |
+| D frozen real | B's lessons, injected from the start | no | 112/160 (**70.0%**) |
+
+The content contrast is real: B−C = **+13.8 points** (z=2.61, p=0.009) and
+D−C = **+11.9 points** (z=2.23, p=0.026). The learning contrast is not:
+B−D = **+1.9 points** (z=0.37, p=0.71), and B−A is only +3.8 points
+(p=0.46). A fake experience block is if anything worse than no block
+(A−C = 10.0 points, p=0.063), so this is not a "longer prompt helps" effect.
+
+The mechanism is visible in the logs. B triggers retrieval in only **35 of
+160** runs, almost all on the fourth attempt of a family: the evolver requires
+three episodes in a family before it will create a lesson, so a four-attempt
+family can only use its lesson on the last attempt. Lowering the trigger to
+one raises retrieval to 42/80 but lowers completion to 67.5%, i.e. more recall
+is not more useful. The extract lesson itself is actionable
+(`read_file -> write_file`, preferred over `list_files -> read_file`); the
+note lesson (`write_file succeeded in 3 of 3 attempts`) is close to a
+tautology.
+
+**The practical reading:** memory content is another interface. What helps is
+putting a concrete, correct lesson in front of the model; the machinery that
+produced the lesson has not yet demonstrated an increment over freezing it.
+That is a negative result for the current evolver, and a clear next target:
+learn from failures, write condition-action lessons, and inject them on the
+first attempt of a family.
+
 ---
 
 ## 5. Threats to validity
@@ -398,6 +444,13 @@ transport.**
   instead of 10/10. The value-level rescoring is post hoc and still leaves
   `3,677` vs `3,677 seated` unresolved. Absolute rates are therefore lower
   bounds; the safer comparison is between arms scored by the same rubric.
+- **A task-solvability bug in the dev set.** Until 2026-10-19 the four
+  `data_extraction` tasks asked for metadata without seeding a source file. A
+  real model correctly asked where the source was and hit the step budget.
+  Those tasks are fixed and a unit test now rejects any extraction task that
+  does not seed the keys it asks for. E1 numbers that include this family are
+  therefore lower bounds and should be rerun before publication; the memory
+  experiment in §4.8 uses the fixed set.
 
 ---
 
@@ -438,6 +491,12 @@ Written down so the next round has targets rather than a feeling:
 - **A task-independent short-answer scorer** (normalisation + token F1 or an
   LLM judge with a fixed rubric), so the next benchmark does not inherit the
   `Answer:` prefix and casing problem.
+- **A second memory distiller.** §4.8 shows the content helps but the current
+  evolver does not beat a frozen copy. The next iteration should learn from
+  failures (the current code skips a family with zero successes), write
+  condition-action lessons instead of "tool X succeeded", and inject a
+  family's lesson on its first attempt rather than waiting for TF-IDF to
+  match.
 - **A second interface variable**: we tested result storage and read limits;
   message ordering and tool descriptions are untested.
 

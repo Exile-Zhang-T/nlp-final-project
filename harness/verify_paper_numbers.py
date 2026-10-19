@@ -42,6 +42,13 @@ def load_answer_text() -> list[dict]:
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 
+def load_memory_arms() -> list[dict]:
+    path = DOCS / "evidence-memory-arms.runs.jsonl"
+    if not path.exists():
+        raise SystemExit(f"missing evidence file: {path}")
+    return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
+
+
 def rate(rows: list[dict]) -> tuple[int, int, float]:
     ok = sum(1 for row in rows if row["outcome"] == "success")
     return ok, len(rows), (ok / len(rows) if rows else 0.0)
@@ -159,6 +166,22 @@ def main() -> int:
         sum(row["semantic_success"] for row in q1) / len(q1),
         1.000,
     )
+
+    # --- 4.8 the four-arm memory experiment --------------------------------
+    memory_arms = load_memory_arms()
+    for arm, expected in (
+        ("no-memory", 0.68125),
+        ("memory-learn", 0.71875),
+        ("placebo", 0.58125),
+        ("frozen-real", 0.70000),
+    ):
+        rows = [row for row in memory_arms if row["arm"] == arm]
+        claim(f"4.8 memory {arm}", rate(rows)[2], expected)
+    b = [row for row in memory_arms if row["arm"] == "memory-learn"]
+    c = [row for row in memory_arms if row["arm"] == "placebo"]
+    d = [row for row in memory_arms if row["arm"] == "frozen-real"]
+    claim("4.8 memory B-C", rate(b)[2] - rate(c)[2], 0.13750, tolerance=0.008)
+    claim("4.8 memory B-D", rate(b)[2] - rate(d)[2], 0.01875, tolerance=0.008)
 
     failures = sum(1 for label, _, _ in CLAIMS if label == "")
     print()
