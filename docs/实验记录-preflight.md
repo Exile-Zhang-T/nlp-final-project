@@ -119,19 +119,21 @@ ungrounded 的 −6.25pp 也在 1 SE 内（z≈0.7）。grounded 与 ungrounded 
 
 **结论：router 规则可以上线**——短工具序列任务用 preflight，多跳阅读任务跳过。
 
-## 八、第二个模型 pilot：没有复现
+## 八、第二个模型：没有复现
 
-用 `deepseek-chat` 跑了两组 2 次 pilot（16 次/臂）：
+用 `deepseek-chat` 先跑了 2 次 pilot，又补到 10 次（80 次/臂）：
 
 | 设置 | no-plan | preflight-auto |
 |---|---|---|
 | dev set，2 步 | 16/16（100%） | 16/16（100%） |
 | hard set，5 步 | 10/16（62.5%） | 10/16（62.5%） |
+| **hard set，5 步，10 次** | **50/80（62.5%）** | **50/80（62.5%）** |
 
 dev set 对 `deepseek-chat` 是天花板，根本没有可测空间；hard set 有 62.5% 的
 headroom，但 router 只对 `constraint_stack` 生成 preflight（`implicit_standard`
 被判为 reasoning），两臂仍然一模一样。
 
-**n=16 不足以断言“第二个模型上无效”**，但它足以说明：preflight 的收益不是
-模型无关的定律，依赖模型强度和任务难度。下一步应该在第二个模型上补到
-80 次/臂，并把 hard set 的 router 判定逐族检查。
+**补到 80 次/臂后仍然完全相同：50/80 vs 50/80，10 次重复每次都是 62.5%。**
+这不是小样本噪声，而是明确的模型依赖：preflight 在 flash 的短任务上有增益，
+在 `deepseek-chat` 的 hard set 上完全没有。下一步是把 hard set 的 router
+判定逐族检查，并在更多模型上测。

@@ -292,6 +292,8 @@ def main() -> int:
         ("chat-dev-preflight", 1.0000),
         ("chat-hard-no-plan", 0.6250),
         ("chat-hard-preflight", 0.6250),
+        ("chat-hard80-no-plan", 0.6250),
+        ("chat-hard80-preflight", 0.6250),
     ):
         rows = [row for row in chat if row["arm"] == arm]
         claim(f"4.8 {arm}", rate(rows)[2], expected)
@@ -301,6 +303,9 @@ def main() -> int:
     chat_hard_pre = [row for row in chat if row["arm"] == "chat-hard-preflight"]
     claim("4.8 chat dev delta", rate(chat_dev_pre)[2] - rate(chat_dev_plain)[2], 0.0, tolerance=0.008)
     claim("4.8 chat hard delta", rate(chat_hard_pre)[2] - rate(chat_hard_plain)[2], 0.0, tolerance=0.008)
+    chat_hard80_plain = [row for row in chat if row["arm"] == "chat-hard80-no-plan"]
+    chat_hard80_pre = [row for row in chat if row["arm"] == "chat-hard80-preflight"]
+    claim("4.8 chat hard80 delta", rate(chat_hard80_pre)[2] - rate(chat_hard80_plain)[2], 0.0, tolerance=0.008)
     hotpot_baseline12 = load_hotpot_baseline12()
     claim("4.8 hotpot baseline 12-step", rate(hotpot_baseline12)[2], 0.4500)
     claim(
@@ -335,6 +340,8 @@ def main() -> int:
         ("chat-dev-preflight", 1.0000),
         ("chat-hard-no-plan", 0.6250),
         ("chat-hard-preflight", 0.6250),
+        ("chat-hard80-no-plan", 0.6250),
+        ("chat-hard80-preflight", 0.6250),
     ):
         rows = [row for row in chat if row["arm"] == arm]
         claim(f"4.8 {arm}", rate(rows)[2], expected)

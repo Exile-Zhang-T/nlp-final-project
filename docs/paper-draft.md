@@ -477,18 +477,18 @@ same eight tasks; 96.2% and 98.8% are in-sample point estimates, and HotpotQA
 is the only external check — where the plan did not transfer. The claim is
 that the interface matters on this task family, not that 96% generalises.
 
-**A second-model pilot does not reproduce the preflight gain.** On
-`deepseek-chat`, the dev set is at ceiling (16/16 both with and without a plan
-at two steps), and the hard set is 10/16 both with and without preflight at
-five steps. The pilot is only 16 runs per arm, but it shows that the gain
-depends on model strength and task difficulty; it is not a model-independent
-law.
+**A second model does not reproduce the preflight gain.** On `deepseek-chat`,
+the dev set is at ceiling (16/16 both with and without a plan at two steps),
+and on the hard set at five steps both arms score exactly **50/80 (62.5%)**.
+The router sends the failing family (`implicit_standard`) to `reasoning` and
+skips preflight there, so the null is expected by construction on this set;
+80 runs per arm confirm the router boundary, not a universal model law.
 
 **The practical reading:** memory content is another interface. On short
 tool-sequencing tasks, write a per-family plan at t=0 and skip online memory;
 on multi-hop reading tasks, skip preflight and use task-specific reasoning.
 A task router can make that choice, and same-day controls are mandatory because
-the absolute baseline moved by 12.5 points between days. The current evolver
+the absolute baseline shifts with the step budget and between runs. The current evolver
 has not demonstrated an increment over a frozen plan; the next target is
 failure-aware, condition-action memory with t=0 injection.
 
