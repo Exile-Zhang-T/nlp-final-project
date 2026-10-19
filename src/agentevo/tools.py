@@ -94,6 +94,9 @@ class ToolContext:
     board_claim: Callable[[str], str] | None = None
     board_settle: Callable[[str, bool], str] | None = None
     board_add: Callable[[str, str, list[str]], str] | None = None
+    #: Publish a task's result as named fields, so a downstream task can read it
+    #: without depending on the chat window.
+    board_result: Callable[[str, dict[str, str]], str] | None = None
     #: Repository root the git tool may act on. ``None`` disables git writes.
     repo_root: Path | None = None
     #: Search backend injected by the caller; ``None`` disables web search.
@@ -677,9 +680,11 @@ class TaskBoardTool:
 
     name = "task_board"
     summary = (
-        'args: {"action": "list|claim|complete|release|add", '
+        'args: {"action": "list|claim|complete|release|add|result", '
         '"task_id": "task-3", "title": "...", "details": "...", '
-        '"depends_on": ["task-1"]} - see and move work on the shared board'
+        '"depends_on": ["task-1"], "result": {"revenue": "12.34"}} - see and '
+        "move work on the shared board; 'result' publishes named fields a "
+        "downstream task can read without relying on the chat"
     )
     policy = ToolPolicy()
 
@@ -687,7 +692,7 @@ class TaskBoardTool:
 
     def run(self, args: dict, ctx: ToolContext) -> ToolResult:
         action = str(args.get("action", "")).strip().lower() or "list"
-        if action not in self.ACTIONS:
+        if action not in self.ACTIONS + ("result",):
             return ToolResult.failure(
                 f"unknown action {action!r}; expected one of {list(self.ACTIONS)}"
             )
@@ -712,7 +717,9 @@ class TaskBoardTool:
                 return ToolResult.failure(f"could not add the task: {exc}")
 
         task_id = str(args.get("task_id", "")).strip()
-        if not task_id:
+        # A result may omit the id: the agent can only publish for a task it
+        # holds, and it usually does not know the board's id for it.
+        if not task_id and action != "result":
             return ToolResult.failure(f"{action} needs a 'task_id'")
 
         if action == "claim":
@@ -724,6 +731,19 @@ class TaskBoardTool:
                 # "Someone else has it" is a normal answer, not a crash: the
                 # model should read it and pick a different task.
                 return ToolResult.failure(f"could not claim {task_id}: {exc}")
+
+        if action == "result":
+            if ctx.board_result is None:
+                return ToolResult.failure("this run has no task board attached")
+            payload = args.get("result")
+            if not isinstance(payload, dict) or not payload:
+                return ToolResult.failure(
+                    "result needs a 'result' object, e.g. {\"revenue\": \"12.34\"}"
+                )
+            try:
+                return ToolResult.success(ctx.board_result(task_id, payload))
+            except Exception as exc:
+                return ToolResult.failure(f"could not publish {task_id}: {exc}")
 
         if ctx.board_settle is None:
             return ToolResult.failure("this run has no task board attached")

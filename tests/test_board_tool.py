@@ -355,6 +355,91 @@ def test_finishing_your_own_claimed_task_still_works(tmp_path: Path) -> None:
     assert team.get_task(task.task_id).status == "done"
 
 
+def test_a_result_is_published_as_named_fields(tmp_path: Path) -> None:
+    """The point of the result channel: a value that cannot scroll away.
+
+    A chat is a stream, and the room only keeps the last twenty messages. A
+    fan-in wider than roughly ten contributors therefore loses the earliest
+    answers -- measured at twelve shards, where the combiner summed the ten it
+    could see and delivered a wrong total. A field on the task is not a stream.
+    """
+    team, agent, verify = _board_and_agent(
+        tmp_path,
+        [
+            _tool("task_board", action="claim", task_id="task-1"),
+            _tool(
+                "task_board",
+                action="result",
+                task_id="task-1",
+                result={"revenue": "1004.06"},
+            ),
+            _final(),
+        ],
+    )
+    task = team.add_task("shard 1")
+    _run(agent, "task-1", verify)
+    assert team.get_task(task.task_id).result == {"revenue": "1004.06"}
+
+
+def test_a_published_result_survives_a_reload(tmp_path: Path) -> None:
+    """It is in the log, like everything else -- not in memory only."""
+    team, agent, verify = _board_and_agent(
+        tmp_path,
+        [
+            _tool("task_board", action="claim", task_id="task-1"),
+            _tool("task_board", action="result", task_id="task-1", result={"x": "1"}),
+            _final(),
+        ],
+    )
+    task = team.add_task("shard")
+    _run(agent, "task-1", verify)
+    reloaded = Team(tmp_path / "team.jsonl")
+    assert reloaded.get_task(task.task_id).result == {"x": "1"}
+
+
+def test_a_result_cannot_be_published_for_someone_else_s_task(tmp_path: Path) -> None:
+    team, agent, verify = _board_and_agent(
+        tmp_path,
+        [
+            _tool("task_board", action="result", task_id="task-1", result={"x": "1"}),
+            _final(),
+        ],
+    )
+    task = team.add_task("not yours")
+    outcome, result = _run(agent, "task-1", verify)
+    assert outcome == "success"
+    assert result.invocations[0].ok is False
+    assert team.get_task(task.task_id).result == {}
+
+
+def test_the_board_listing_shows_published_results(tmp_path: Path) -> None:
+    """"Read the board" has to be a sufficient instruction on its own."""
+    team, agent, _ = _board_and_agent(tmp_path, [])
+    task = team.add_task("shard 1")
+    team.claim(task.task_id, "tester", expected_revision=0)
+    team.set_result(task.task_id, "tester", {"revenue": "1004.06"}, expected_revision=1)
+    listing = agent._tool_context("t", 0).board_list()
+    assert "revenue=1004.06" in listing
+
+
+def test_a_result_does_not_change_the_task_status(tmp_path: Path) -> None:
+    """Publishing a finding and finishing the work are separate decisions."""
+    team, agent, _ = _board_and_agent(tmp_path, [])
+    task = team.add_task("t")
+    team.claim(task.task_id, "tester", expected_revision=0)
+    team.set_result(task.task_id, "tester", {"x": "1"}, expected_revision=1)
+    assert team.get_task(task.task_id).status == "in_progress"
+
+
+def test_an_empty_result_is_refused(tmp_path: Path) -> None:
+    team, agent, _ = _board_and_agent(tmp_path, [])
+    team.add_task("t")
+    ctx = agent._tool_context("task-1", 0)
+    assert not TaskBoardTool().run(
+        {"action": "result", "task_id": "task-1", "result": {}}, ctx
+    ).ok
+
+
 def test_two_claimers_without_a_snapshot_still_produce_one_winner(
     tmp_path: Path,
 ) -> None:

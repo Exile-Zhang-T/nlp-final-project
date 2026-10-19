@@ -516,9 +516,14 @@ class Agent:
                 ]
                 mark = "blocked on " + ", ".join(blocked) if blocked else "ready"
                 owner = task.owner or "unclaimed"
+                produced = (
+                    " | " + ", ".join(f"{k}={v}" for k, v in sorted(task.result.items()))
+                    if task.result
+                    else ""
+                )
                 lines.append(
                     f"{task.task_id} [{task.status}] {task.title} "
-                    f"- {owner} - {mark}"
+                    f"- {owner} - {mark}{produced}"
                 )
             ready = [
                 task.task_id
@@ -557,6 +562,35 @@ class Agent:
                 f"added {task.task_id} ({task.title}); it is open for anyone to claim"
             )
 
+        def board_result(task_id: str, result: dict[str, str]) -> str:
+            if self.team is None:
+                raise RuntimeError("no task board attached to this run")
+            if not task_id:
+                # The agent usually does not know its own board id: the
+                # orchestrator created it, and the spec id it was given is a
+                # different string. "The task I am holding right now" is the
+                # unambiguous answer, and asking a model to look it up first
+                # would waste a step on bookkeeping.
+                held = [
+                    task
+                    for task in self.team.list_tasks()
+                    if task.owner == self.name and task.status == "in_progress"
+                ]
+                if len(held) != 1:
+                    raise RuntimeError(
+                        f"cannot tell which task you mean: you hold {len(held)}"
+                    )
+                task_id = held[0].task_id
+            board_task = self.team.get_task(task_id)
+            task = self.team.set_result(
+                task_id,
+                self.name,
+                {str(k): str(v) for k, v in result.items()},
+                expected_revision=board_task.revision,
+            )
+            fields = ", ".join(f"{k}={v}" for k, v in sorted(task.result.items()))
+            return f"published {task.task_id}: {fields}"
+
         return ToolContext(
             agent_name=self.name,
             workspace=self.workspace,
@@ -571,6 +605,7 @@ class Agent:
             board_claim=board_claim if self.team is not None else None,
             board_settle=board_settle if self.team is not None else None,
             board_add=board_add if self.team is not None else None,
+            board_result=board_result if self.team is not None else None,
             repo_root=self.repo_root,
             search=self.search,
             extra={"task_id": task_id, "questions_asked": questions_asked},

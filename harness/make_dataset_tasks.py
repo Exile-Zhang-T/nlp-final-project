@@ -364,7 +364,9 @@ def _chained_task(parts: dict[str, pd.DataFrame]) -> dict:
     }
 
 
-def _distributed_tasks(parts: dict[str, pd.DataFrame], shards: int = 2) -> list[dict]:
+def _distributed_tasks(
+    parts: dict[str, pd.DataFrame], shards: int = 2, structured: bool = False
+) -> list[dict]:
     """The same question, with the data split so no agent can answer alone.
 
     This is the shape the literature says multi-agent systems are worst at:
@@ -424,6 +426,14 @@ def _distributed_tasks(parts: dict[str, pd.DataFrame], shards: int = 2) -> list[
                     f"'team', in exactly this form: 'shard {index} revenue: "
                     "<amount with 2 decimals>'. Then write "
                     f"part_{index}.md containing that same line."
+                    + (
+                        " Also publish it structurally: call task_board with "
+                        'action "result" and {"revenue": "<amount>"}. Do not '
+                        "name a task id -- it defaults to the one you are "
+                        "holding. That field is what the combiner reads."
+                        if structured
+                        else ""
+                    )
                 ),
                 "seed_contents": {
                     f"orders_shard{index}.csv": content,
@@ -443,12 +453,22 @@ def _distributed_tasks(parts: dict[str, pd.DataFrame], shards: int = 2) -> list[
             "assignee": f"agent{shards + 1}",
             "depends_on": part_ids,
             "description": (
-                f"You hold no data files. {shards} teammates have just posted "
-                "their shard revenues to the team room; read the recent team "
-                "messages in your prompt and add **all** of the shard numbers "
-                "together. Do not guess and do not ask for the files -- the "
-                "numbers are already in the conversation.\n"
-                "Write answer.md with exactly one line:\n"
+                (
+                    'Read the shared task board: call task_board with action '
+                    '"list". Every shard task carries a published field, shown '
+                    "as revenue=<amount>. Add all of them together -- the board "
+                    "is not truncated, so every shard is there.\n"
+                    if structured
+                    else (
+                        f"You hold no data files. {shards} teammates have just "
+                        "posted their shard revenues to the team room; read the "
+                        "recent team messages in your prompt and add **all** of "
+                        "the shard numbers together. Do not guess and do not ask "
+                        "for the files -- the numbers are already in the "
+                        "conversation.\n"
+                    )
+                )
+                + "Write answer.md with exactly one line:\n"
                 f"Total revenue: <sum, 2 decimals>"
             ),
             "seed_contents": {},
@@ -504,6 +524,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rows", type=int, default=1200, help="orders to sample")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
+        "--structured",
+        action="store_true",
+        help="publish shard results on the task board instead of the chat",
+    )
+    parser.add_argument(
         "--shards",
         type=int,
         default=2,
@@ -519,7 +544,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parts = _sample(args.data, args.rows)
     if args.mode == "distributed":
-        tasks = _distributed_tasks(parts, shards=args.shards)
+        tasks = _distributed_tasks(parts, shards=args.shards, structured=args.structured)
     elif args.mode == "centralized":
         tasks = [_centralized_counterpart(parts)]
     elif args.mode == "chained":

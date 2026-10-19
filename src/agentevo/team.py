@@ -88,6 +88,19 @@ class Task:
     status: TaskStatus = "open"
     owner: str | None = None
     revision: int = 0
+    #: What this task produced, as fields rather than as prose.
+    #:
+    #: The team already had a chat, and a chat is a bad place to put a result
+    #: that someone downstream depends on: the room view is the last twenty
+    #: messages, so a fan-in wider than roughly ten contributors loses the
+    #: earliest answers. Measured at twelve shards: the combiner saw shards 3-12,
+    #: summed those ten, and delivered a wrong total it had already described as
+    #: incomplete.
+    #:
+    #: A result field cannot scroll away. It is still just text (requirement
+    #: 2.4), it lives on the task it belongs to, and a reader sees every one of
+    #: them regardless of how much conversation happened in between.
+    result: dict[str, str] = field(default_factory=dict)
 
     @property
     def is_done(self) -> bool:
@@ -103,6 +116,7 @@ class Task:
             "status": self.status,
             "owner": self.owner,
             "revision": self.revision,
+            "result": dict(self.result),
         }
 
 
@@ -268,6 +282,7 @@ class Team:
                 status=event.get("status", "open"),
                 owner=event.get("owner"),
                 revision=event.get("revision", 0),
+                result=dict(event.get("result") or {}),
             )
             self._tasks[task.task_id] = task
             self._task_seq = max(self._task_seq, _numeric_suffix(task.task_id))
@@ -278,6 +293,11 @@ class Team:
             task.revision = event["revision"]
             if "deps" in event:
                 task.deps = tuple(event["deps"])
+            if "result" in event:
+                # Replace, not merge: a result is what the task now claims, and
+                # merging would let a second write silently keep stale fields
+                # from a first one that turned out to be wrong.
+                task.result = dict(event["result"] or {})
         elif kind == "message":
             message = Message(
                 message_id=event["message_id"],
@@ -670,6 +690,42 @@ class Team:
                 "status": "open",
                 "owner": None,
                 "revision": task.revision + 1,
+            }
+
+        return self._commit_checked(
+            task_id=task_id, expected_revision=expected_revision, build=plan
+        )
+
+    def set_result(
+        self,
+        task_id: str,
+        member: str,
+        result: dict[str, str],
+        *,
+        expected_revision: int,
+    ) -> Task:
+        """Publish what this task produced, as named fields.
+
+        Only the owner may write it, for the same reason only the owner may
+        finish it: a result is a claim about work you did. ``status`` is left
+        alone -- publishing a result and being done with the task are two
+        decisions, and a task that publishes a partial result and then fails is
+        a useful state to be able to represent.
+        """
+
+        def plan(task: Task) -> dict:
+            if task.owner != member:
+                holder = f"owned by {task.owner!r}" if task.owner else "unclaimed"
+                raise TaskAlreadyClaimed(
+                    f"{task_id!r} cannot carry a result from {member!r}: it is {holder}"
+                )
+            return {
+                "kind": "task_update",
+                "task_id": task_id,
+                "status": task.status,
+                "owner": task.owner,
+                "revision": task.revision + 1,
+                "result": {str(k): str(v) for k, v in result.items()},
             }
 
         return self._commit_checked(
