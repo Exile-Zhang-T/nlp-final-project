@@ -287,6 +287,20 @@ def main() -> int:
         -0.0750,
         tolerance=0.008,
     )
+    hotpot_no_plan12 = hotpot_baseline12 + hp_plain
+    claim("4.8 hotpot no-plan pooled12", rate(hotpot_no_plan12)[2], 0.4375)
+    claim(
+        "4.8 hotpot grounded - pooled12",
+        rate(grounded)[2] - rate(hotpot_no_plan12)[2],
+        0.0375,
+        tolerance=0.008,
+    )
+    claim(
+        "4.8 hotpot ungrounded - pooled12",
+        rate(ungrounded)[2] - rate(hotpot_no_plan12)[2],
+        -0.0625,
+        tolerance=0.008,
+    )
 
     failures = sum(1 for label, _, _ in CLAIMS if label == "")
     print()

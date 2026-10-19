@@ -124,13 +124,13 @@
 per-family preflight 就到 **96.2%**，几乎追平人工 2 条经验的 98.8%。
 这说明短任务里“记忆”的收益主要来自 **t=0 的计划**，不是历史积累本身。
 但 preflight 不是万能的：HotpotQA（12 步）上 grounded 47.5%（19/40）、ungrounded
-37.5%（15/40），同 12 步 no-plan baseline 45.0%（18/40）；两者都没有超过无计划
-（均在 1 SE 内）。它擅长工具顺序，不擅长多跳阅读推理。
+37.5%（15/40），同 12 步 no-plan baseline 43.75%（35/80，合并两个样本）；两者
+都没有超过无计划（均在 1 SE 内）。它擅长工具顺序，不擅长多跳阅读推理。
 
 所以默认规则应该是 **router**：先把任务族分成 `tool_sequence` / `reasoning`，
 只对前者 preflight。模型 router 在 dev 上把两族都判为 tool_sequence，同日
 no-plan 70.0% → auto 92.5%（+22.5，p≈0.007）；在 HotpotQA 上判为 reasoning，
-跳过 preflight，37.5% vs 42.5%（噪声内）。短任务计划、长任务跳过。
+跳过 preflight，37.5% vs 43.75%（噪声内）。短任务计划、长任务跳过。
 
 ---
 

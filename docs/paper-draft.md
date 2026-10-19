@@ -453,20 +453,20 @@ plan if you like, but do not attribute its effect to the storage.
 
 **Preflight is not universal.** On the external HotpotQA set the grounded plan
 reached **47.5% (19/40)** and the ungrounded one **37.5% (15/40)**. At the same
-12-step budget the no-plan baseline scored **45.0% (18/40)**, so neither variant
-beat no-plan (grounded +2.5 pp; ungrounded −7.5 pp; both well inside one
-standard error). The dev-set gain did not transfer. (The 55.0% (44/80) baseline
-in the HotpotQA section was collected at a 10-step budget and is not directly
-comparable to these 12-step runs.)
+12-step budget the no-plan baseline scored **43.75% (35/80, pooling two
+independent 40-run samples)**, so neither variant beat no-plan (grounded
++3.75 pp, z≈0.4; ungrounded −6.25 pp, z≈0.7). The dev-set gain did not
+transfer. (The 55.0% (44/80) baseline in the HotpotQA section was collected at
+a 10-step budget and is not directly comparable to these 12-step runs.)
 
 **A router makes the choice usable.** We asked the model to label each family
 as `tool_sequence` or `reasoning` and generated a preflight plan only for the
 former. It routed both dev families to `tool_sequence` and HotpotQA to
 `reasoning`. Same-day controls: dev rises from 70.0% (28/40) to **92.5%**
-(37/40, +22.5 points, about 2.7 SE, p≈0.007), while HotpotQA is 42.5% (17/40)
+(37/40, +22.5 points, about 2.7 SE, p≈0.007), while HotpotQA is 43.75% (35/80)
 without a plan and 37.5% (15/40) with the router skipping the plan (within
-noise). The absolute HotpotQA rate also moved from 55.0% on an earlier day to
-42.5% today, which is why every comparison here uses a same-day control.
+noise). The no-plan rate varies by about 2.5 points between independent 40-run
+samples, so the external comparisons use the pooled 12-step estimate.
 
 **The practical reading:** memory content is another interface. On short
 tool-sequencing tasks, write a per-family plan at t=0 and skip online memory;
