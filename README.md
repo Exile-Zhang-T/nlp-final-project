@@ -2,6 +2,8 @@
 
 NLP 期末项目（MAIE5221 / ARIN5202）：一个**与任何 agent 框架解耦的 Python 多智能体核心**，端到端跑通"人类下任务 → 拆解委派 → 执行 → 汇总"，并自带记忆进化、双层隔离与评测 harness。
 
+> **课程提交/答辩入口**：[SUBMISSION.md](SUBMISSION.md)。四个交付物、真实模型报告、验证命令和仍需团队补齐的 P0 项都在那一页；不要从 70 多份过程文档里自己找。
+
 ## 现在能做什么
 
 - **团队协作**：Lead + 命名队友；持久邮箱（离线成员消息排队、恢复后送达）；带依赖关系与版本校验（CAS）的共享任务板
@@ -58,7 +60,7 @@ dsh 会把五个工具暴露成 `mcp__agentevo__memory_retrieve` 等。两条路
 - **⚠️ 沙箱边界是"够用"而不是"完整"**。默认的 `guarded` 走 macOS `sandbox-exec`，已能挡住真实发生过的逃逸（读源码答案、读别的运行的产物、`git rev-parse`），代价约 7 ms/次；但它是**黑名单**，不在名单里的路径（如 `/etc/passwd`）仍可读。**Linux 上 `guarded` 会退回没有边界的 `subprocess`**——这是已知缺口。要完整边界请用 `--sandbox docker`。相关测试在 `tests/test_sandbox.py`
 - **"学习效果"只在受控条件下被证实了一部分**。干净可归因的结果只有一条：`team_convention` 家族里，两个"学生"任务关记忆 **0/4 通过**、开记忆 **4/4 通过**。至于"记忆让真实模型整体变强"——**未被证实**，因为步数预算给够之后两臂都是 100%，这套任务集测不出来
 - 容器后端已实现，但**默认不用它**（每条命令起一个容器太慢）；默认是 macOS 的 `sandbox-exec` 路径黑名单，在 Linux 上会退回没有边界的 `subprocess`
-- **agent 仍然是顺序执行的**。任务板本身的并发保护已经测过（8 线程 / 6 进程同时抢一个任务，都恰好 1 个赢家），但**没有任何一条执行路径真的并行跑过 agent**——并行会牵出工作区、记忆、人类通道的并发问题
+- **默认顺序执行；`parallel` 是实验变量，不是速度开关**。`Orchestrator.run_specs(parallel=N)` 已实现并测过（4 个任务、模型每次 sleep 0.08s：0.64s → 0.32s，且断言参与线程数 ≥ 2）。但并行会改变蒸馏发生的时机：默认实验设置下 40 个任务里有 1 个结果不同，而且并行重复跑不能复现自己。所以默认是 0，harness 不传它；任务板的并发保护另测过（8 线程 / 6 进程同时抢一个任务，都恰好 1 个赢家）
 - 跨工作区的产物**只汇总不合并**：`--handover` 会把各工作区的产出按任务收集起来并生成清单，但两个 agent 改了同一份文档的两个副本时，它不会自动合并——谁覆盖谁是个语义问题，文件操作回答不了
 - 变异测试是**手写的 52 个变异**（`python harness/mutate.py`，现为 52/52 killed），覆盖的是我想得到的行为，不等于测试没有盲区。**而且它自己曾经长期失效**：脚本只复制 `src/` 和 `tests/`，套件却还依赖 `harness/` 和 `ui/`，副本在收集阶段就报错，于是每个变异都被记成 killed。现在脚本先跑一遍未变异的基线，不绿就拒绝执行——从 `test_calibrate.py` 加入的那轮起、到修好之前，所有"全部 killed"都不可信
 - 独立 agent 审查只**部分**完成（3 个审查 agent 里只有 1 个收到任务简报）。它查出的 6 条已逐条处置；第二轮人工复查又发现 4 条（真实搜索后端其实是坏的、跨进程新建 id 会撞、审批在配额用完后会放行、一个死参数），也一并修了——见 [独立审查报告](docs/独立审查报告.md)
@@ -84,17 +86,18 @@ python demo/run_demo.py
 # 3. 跑测试套件（643 个用例）
 python -m pytest tests/ -p no:cacheprovider
 
-# 4. 跑完整开发集评测并生成报告
+# 4. 跑完整开发集评测并生成 mock/plumbing 报告（真实性能看第 7 步）
 python harness/run_eval.py --out docs/report.md
 
-# 5. 跑消融对照（记忆开/关）——证明进化有效的关键实验
+# 5. 跑消融对照（记忆开/关，mock 管道验证）
 python harness/run_eval.py --ablation --out docs/report.md
 
 # 6. 用容器沙箱重跑一遍（真实隔离边界）
 python harness/run_eval.py --ablation --sandbox docker --out docs/report-docker.md
 
-# 6b. 验证测试套件自身有没有用（约 40 秒）
-python harness/mutate.py --out docs/mutation-report.md
+# 6b. 验证测试套件自身有没有用（先跑 CI 同款子集；完整 52 个约 20–30 分钟）
+python harness/mutate.py -k journal --out /tmp/mutation-journal.md
+# 完整报告：python harness/mutate.py --out docs/mutation-report.md
 
 # 6c. 看看哪些任务真的有区分度（只读日志，不花钱、不联网）
 python harness/calibrate.py --out docs/calibration.md
@@ -127,7 +130,7 @@ python harness/run_eval.py --backend deepseek --sandbox docker --ablation \
   --out docs/report-real-docker-noroom.md
 ```
 
-## 实验结果：六轮真实模型消融，以及每一轮暴露出的失真
+## 实验结果：七轮真实模型消融，以及每一轮暴露出的失真（第 4 轮含一次重跑）
 
 | 轮次 | 条件 | memory OFF | memory ON | 查清楚之后 |
 |---|---|---|---|---|
@@ -146,7 +149,7 @@ python harness/run_eval.py --backend deepseek --sandbox docker --ablation \
 
 **从第四轮起**每一轮都在报告里留了原始日志（`docs/report-real*.md` / `.runs.jsonl`），包括那次看起来"记忆有害"的第四轮（`docs/report-real-budget12.*`）——**没有删，也没有改**。前三轮（26/30/35 个任务）当时只把数字写进了表格，原始日志没有落到仓库里，所以那三行属于文档自述、**无法在本地复核**，这一点技术报告里也承认了。
 
-这六轮顺带查出**两个真实缺陷**（详见 [技术报告](docs/技术报告.md) 第 18 节后半段）：
+这七轮顺带查出**两个真实缺陷**（详见 [技术报告](docs/技术报告.md) 第 18 节后半段）：
 
 1. **群聊是一条未受控的跨 agent 传输通道。** agent 会把结论广播到群里，而群聊记录被注入每个人的提示词——所以那个我以为"隔离"的任务族，其实没有隔离。已加 `--no-room` 开关和两条对称测试。
 2. **`run_command` 完全没有文件系统边界。** 见上面"做不到"第一条。已加测试钉住，结论性实验改用容器。
@@ -202,8 +205,9 @@ python harness/run_eval.py --backend deepseek --out docs/report-real.md
 ## 参考文档
 
 - [**技术报告**](docs/技术报告.md) — 每个技术点的做法、理由、替代方案与业界对照
+- [**课程提交总览**](SUBMISSION.md) — 四个交付物、主报告、演示与 P0 检查清单
 - [方案书](docs/方案书.md) — 目标、里程碑、分工
 - [自进化机制设计](docs/自进化机制设计.md) — 记忆 schema 与进化算法
 - [系统架构文档](docs/architecture.md) — 交付物 2
-- [评测报告](docs/report.md) — 交付物 3
+- [**真实模型评测报告**](docs/report-real-guarded-noroom.md) — 交付物 3 的主报告（`docs/report.md` 是 mock 管道验证，不是最终性能报告）
 - [**审查说明书**](docs/审查说明书.md) — 给非工程背景读者的逐步验证指南

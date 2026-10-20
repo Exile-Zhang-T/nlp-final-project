@@ -4,6 +4,12 @@ Backend: `mock` · sandbox: `guarded` · distilled every 1 sub-task(s)
 
 Generated: 2026-10-16T10:40:55.897039+00:00
 
+> **Plumbing-only report.** Every run below used the in-process mock model.
+> This validates the harness (completion accounting, failure modes, memory
+> plumbing), not the capability of a real model. For the course performance
+> report, use [`report-real-guarded-noroom.md`](report-real-guarded-noroom.md)
+> or the index in [`SUBMISSION.md`](../SUBMISSION.md).
+
 Every figure below is computed from the recorded run log; nothing is
 transcribed by hand.
 

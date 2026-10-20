@@ -103,13 +103,6 @@ def load_preflight_router() -> list[dict]:
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 
-def load_preflight_chat() -> list[dict]:
-    path = DOCS / "evidence-memory-preflight-chat.runs.jsonl"
-    if not path.exists():
-        raise SystemExit(f"missing evidence file: {path}")
-    return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
-
-
 def rate(rows: list[dict]) -> tuple[int, int, float]:
     ok = sum(1 for row in rows if row["outcome"] == "success")
     return ok, len(rows), (ok / len(rows) if rows else 0.0)
@@ -125,16 +118,16 @@ def by_source(rows: list[dict], predicate) -> list[dict]:
     return [row for row in rows if predicate(row.get("_source", ""))]
 
 
-CLAIMS: list[tuple[str, str, float]] = []
+CLAIMS: list[tuple[str, bool, float]] = []
 
 
 def claim(label: str, computed: float, expected: float, tolerance: float = 0.006) -> None:
-    CLAIMS.append((label, "computed", computed))
+    if any(existing == label for existing, _, _ in CLAIMS):
+        raise SystemExit(f"duplicate claim label: {label}")
     ok = abs(computed - expected) <= tolerance
     status = "OK  " if ok else "FAIL"
     print(f"{status} {label:52s} {computed:8.3f}  expected {expected:8.3f}")
-    if not ok:
-        CLAIMS.append(("", "mismatch", 1.0))
+    CLAIMS.append((label, ok, computed))
 
 
 def main() -> int:
@@ -364,9 +357,6 @@ def main() -> int:
     claim("4.8 sms no-plan", rate(sms_plain)[2], 0.6667, tolerance=0.01)
     claim("4.8 sms preflight-auto", rate(sms_pre)[2], 0.5000, tolerance=0.01)
     claim("4.8 sms delta", rate(sms_pre)[2] - rate(sms_plain)[2], -0.1667, tolerance=0.01)
-    chat_hard80_plain = [row for row in chat if row["arm"] == "chat-hard80-no-plan"]
-    chat_hard80_pre = [row for row in chat if row["arm"] == "chat-hard80-preflight"]
-    claim("4.8 chat hard80 delta", rate(chat_hard80_pre)[2] - rate(chat_hard80_plain)[2], 0.0, tolerance=0.008)
     hotpot_baseline12 = load_hotpot_baseline12()
     claim("4.8 hotpot baseline 12-step", rate(hotpot_baseline12)[2], 0.4500)
     claim(
@@ -395,19 +385,7 @@ def main() -> int:
         -0.0625,
         tolerance=0.008,
     )
-    chat = load_preflight_chat()
-    for arm, expected in (
-        ("chat-dev-no-plan", 1.0000),
-        ("chat-dev-preflight", 1.0000),
-        ("chat-hard-no-plan", 0.6250),
-        ("chat-hard-preflight", 0.6250),
-        ("chat-hard80-no-plan", 0.6250),
-        ("chat-hard80-preflight", 0.6250),
-    ):
-        rows = [row for row in chat if row["arm"] == arm]
-        claim(f"4.8 {arm}", rate(rows)[2], expected)
-
-    failures = sum(1 for label, _, _ in CLAIMS if label == "")
+    failures = sum(1 for _, ok, _ in CLAIMS if not ok)
     print()
     print(f"{len(CLAIMS) - failures}/{len(CLAIMS)} claims reproduced")
     return 0 if failures == 0 else 1

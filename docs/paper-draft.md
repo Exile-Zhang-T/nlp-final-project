@@ -2,7 +2,7 @@
 
 > **中文摘要**：我们在一个可控的多智能体系统上做了五组实验，结论是三句话。
 > （1）在**单 agent 做得了**的任务上，把 agent 从 1 个加到 3 个，完成率与成本都没有稳定变化——
-> 修复后的三个步数预算点（1/2/3 步）上，团队相对优势的**符号变了两次**，
+> 修复后的三个步数预算点（1/2/3 步）上，团队相对优势的**符号并不稳定**（−、+、+），
 > 三个点都在约 1 个标准误内；外部 HotpotQA 基准也复现了这个 null。
 > （2）真正决定成败的是**接口**：结果写在任务板上还是聊天里、交接是不是结构化、
 > 大文件是读进上下文还是交给代码——这三件事各自能改变 40% 的成本或 50% 的完成率。
@@ -27,8 +27,8 @@ where team size, communication topology, workspace isolation, and tool access
 are all separate knobs — and find that the claim does not survive contact with
 repetition. Across three budgets on a fixed, solvable task set, a team of three
 is statistically indistinguishable from a single agent in completion rate, and
-the sign of the difference changes twice; an external benchmark replicates the
-null. What *does* move outcomes by
+the sign of the difference is not stable across budgets; an external benchmark
+replicates the null. What *does* move outcomes by
 large factors is the interface: where a result is stored, whether a handoff is
 structured, and whether a large file is read into the context or processed by
 code. We further show, with a four-arm placebo, that the apparent benefit of a
@@ -180,8 +180,9 @@ an extraction task without its input) and re-ran the sweep on the fixed set.
 | 2 | 109/160 (68.1%) | 59/80 (73.8%) | **+5.6** | 6.2 | 0.36 |
 | 3 | 75/80 (93.8%) | 77/80 (96.2%) | **+2.5** | 3.4 | 0.47 |
 
-The sign changes (−, +, +), all three differences are within about one standard
-error, and none is significant. The fixed set has a narrow informative window:
+The sign flips once across the three budgets (−, +, +), all three differences
+are within about one standard error, and none is significant. The fixed set has
+a narrow informative window:
 one step is near the floor, three near the ceiling, and two is the only
 mid-point. This is a weaker sweep than the pre-fix one, but it is measured on
 tasks that are actually solvable. The external HotpotQA replication (§4.6) is
@@ -492,12 +493,14 @@ same eight tasks; 96.2% and 98.8% are in-sample point estimates, and HotpotQA
 is the only external check — where the plan did not transfer. The claim is
 that the interface matters on this task family, not that 96% generalises.
 
-**A second model does not reproduce the preflight gain.** On `deepseek-chat`,
-the dev set is at ceiling (16/16 both with and without a plan at two steps),
-and on the hard set at five steps both arms score exactly **50/80 (62.5%)**.
-The router sends the failing family (`implicit_standard`) to `reasoning` and
-skips preflight there, so the null is expected by construction on this set;
-80 runs per arm confirm the router boundary, not a universal model law.
+**A second model confirms the router boundary, not a preflight gain.** On
+`deepseek-chat`, the dev set is at ceiling (16/16 both with and without a plan
+at two steps), and on the hard set at five steps both arms score exactly
+**50/80 (62.5%)**. The router sends the failing family (`implicit_standard`) to
+`reasoning` and skips preflight there, so this is a router-boundary check, not
+an independent test of whether preflight would help on that family. It should
+not be cited as evidence that preflight fails on `deepseek-chat`; 80 runs per
+arm confirm the boundary, not a universal model law.
 
 **A Kaggle SMS pilot points the same way.** Four objective counting/longest-message
 tasks over 10 SMS documents were routed to `reasoning`; at three steps the
@@ -528,8 +531,11 @@ failure-aware, condition-action memory with t=0 injection.
   the four-arm placebo is three per arm.
 - **Structural information is not zero information.** The sham keeps the
   participant list and `[seq] sender:` prefixes, which convey who is present and
-  how much has happened. §4.3 therefore separates *content* from *metadata*,
-  not "information" from "nothing".
+  how much has happened. Perhaps more importantly, the "stalled" arm still
+  contains a semantic stop/act cue ("blocked; no change; waiting"), so it is
+  not a content-free control. §4.3 therefore separates *content* from
+  *metadata and action cues*, not "information" from "nothing"; the safe claim
+  for stalled is "no harm", not "content is irrelevant".
 - **The evaluator is structural.** Task completion is checked by rules on
   artefact contents, not by a human judging quality.
 - **The evaluator is part of the treatment.** Exact substring matching made

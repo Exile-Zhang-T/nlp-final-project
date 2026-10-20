@@ -38,6 +38,16 @@ def render_report(
         "transcribed by hand.",
         "",
     ]
+    backends = {(record.backend or "").lower() for record in metrics.records()}
+    if backends and all(backend.startswith("mock") for backend in backends):
+        lines += [
+            "> **Plumbing-only report.** Every run used the in-process mock",
+            "> model. This report validates the harness (completion accounting,",
+            "> failure modes, memory plumbing), not the capability of a real",
+            "> model. For course performance numbers, use the real-model report",
+            "> linked from `SUBMISSION.md`.",
+            "",
+        ]
 
     lines += _section_overall(metrics)
     lines += _section_curve(metrics)

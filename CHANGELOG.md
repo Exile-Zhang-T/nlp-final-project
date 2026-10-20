@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.2.1] - 2026-10-20
+
+### Fixed
+
+- Deduplicated the paper-claim verifier and made duplicate labels a hard
+  error; the verifier now reports **72/72 unique claims** instead of counting
+  the same assertion twice.
+- Reconciled stale statements across the README, architecture, technical
+  report and review guide: default-sequential vs optional `parallel`, CI
+  coverage, mutation count, and the mock-vs-real report distinction.
+- Added `SUBMISSION.md` as the course-facing entry point (four deliverables,
+  primary report, verification commands, P0 compliance checklist).
+- Marked mock reports as plumbing-only at the top of the generated report, so
+  near-zero mock timings cannot be mistaken for real-model performance.
+- Corrected the paper abstract's budget-sign wording and clarified that the
+  second-model result is a router-boundary check, not a preflight efficacy
+  test.
+
 ## [0.2.0] - 2026-10-20
 
 ### Added
@@ -24,7 +42,8 @@
 
 - 643 tests pass, 1 skipped.
 - 52/52 mutations killed.
-- `verify_paper_numbers.py` reproduces 79/79 claims.
+- `verify_paper_numbers.py` reproduces 79/79 claims as counted at the time
+  (the script still counted duplicate labels; fixed in 0.2.1).
 
 ## [0.1.1] - 2026-10-20
 

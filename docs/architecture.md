@@ -2,7 +2,7 @@
 
 **Project:** Evolutionary Multi-Agent Collaboration System
 **Course:** MAIE5221 / ARIN5202 (L1) Natural Language Processing
-**Version:** 0.1.0 (round 1) · 2026-10-15
+**Version:** 0.2.1 (current) · 2026-10-20
 
 ---
 
@@ -41,7 +41,7 @@ constraint 2.4.
 | 2.6 DeepSeek or HKGAI only | `llm.py` — DeepSeek over plain HTTP, no OpenAI SDK | ✅ |
 | Evaluation harness (completion rate, execution time) | `metrics.py` + `harness/run_eval.py` + `report.py`, plus tool-call/retry/human-question counters | ✅ |
 | Deliverable 2 (architecture document) | this file, plus `docs/技术报告.md` | ✅ |
-| Deliverable 3 (performance report) | `docs/report.md`, generated from the run log | ✅ |
+| Deliverable 3 (performance report) | `docs/report-real-guarded-noroom.md` (real model); `docs/report.md` is the mock/plumbing report | ✅ |
 | Deliverable 1 (commit history) | repository history | ⚠️ see the note below |
 | Deliverable 4 (week-13 presentation) | pending | ⬜ |
 

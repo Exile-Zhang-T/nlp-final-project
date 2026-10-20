@@ -401,6 +401,7 @@ def test_report_flags_meaningless_mock_timings(tmp_path: Path) -> None:
     )
     text = render_report(metrics=scenario.metrics)
     assert "Timing caveat" in text
+    assert "Plumbing-only report" in text
 
 
 def test_report_handles_zero_runs() -> None:
