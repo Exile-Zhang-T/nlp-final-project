@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Recompute the external-benchmark pilot numbers from committed run logs.
 
-The pilot is small (8 tasks per benchmark, one run), but the numbers should
-still be reproducible.  This script reads the same evidence files the
-experiment record cites and exits non-zero if a count drifts.
+The pilot is small (8 tasks per benchmark, one run; MuSiQue also has a
+3-repeat check), but the numbers should still be reproducible.  This script
+reads the same evidence files the experiment record cites and exits non-zero
+if a count drifts.
 """
 
 from __future__ import annotations
@@ -22,6 +23,12 @@ EXPECTED = {
     "musique": (8, 5),
     "musique-preflight": (8, 4),
     "musique-rescore": (8, 6),
+    "musique-3x": (24, 17),
+}
+
+VALUE_EXPECTED = {
+    "musique-rescore": (8, 7),
+    "musique-3x": (24, 21),
 }
 
 
@@ -66,31 +73,39 @@ def main() -> int:
             failures += 1
 
     gold_path = DOCS / "external-musique-gold.json"
-    rescore_path = DOCS / "evidence-external-musique-rescore.runs.jsonl"
-    value_ok = 0
-    if gold_path.exists() and rescore_path.exists():
-        gold = json.loads(gold_path.read_text(encoding="utf-8"))
+    gold = (
+        json.loads(gold_path.read_text(encoding="utf-8"))
+        if gold_path.exists()
+        else {}
+    )
+    for name, (expected_runs, expected_value) in VALUE_EXPECTED.items():
+        path = DOCS / f"evidence-external-{name}.runs.jsonl"
+        if not path.exists():
+            print(f"FAIL {name}: missing {path}")
+            failures += 1
+            continue
         rows = [
             json.loads(line)
-            for line in rescore_path.read_text(encoding="utf-8").splitlines()
+            for line in path.read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
-        value_ok = sum(
+        value = sum(
             contains_answer(
                 "\n".join((row.get("artifact_samples") or {}).values()),
                 gold.get(row["task_id"], ""),
             )
             for row in rows
         )
-    value_pass = value_ok == 7
-    print(
-        f"{'OK  ' if value_pass else 'FAIL'} musique value-level  "
-        f"{value_ok}/8 (expected 7/8)"
-    )
-    if not value_pass:
-        failures += 1
+        ok = len(rows) == expected_runs and value == expected_value
+        print(
+            f"{'OK  ' if ok else 'FAIL'} {name + ' value':18s} "
+            f"{value}/{len(rows)} (expected "
+            f"{expected_value}/{expected_runs})"
+        )
+        if not ok:
+            failures += 1
 
-    checks = len(EXPECTED) + 1
+    checks = len(EXPECTED) + len(VALUE_EXPECTED)
     print(f"{checks - failures}/{checks} external pilot checks reproduced")
     return 0 if failures == 0 else 1
 

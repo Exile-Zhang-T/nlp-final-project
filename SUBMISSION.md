@@ -27,7 +27,7 @@
 
 第二组主线结果是接口效应：结果放在聊天窗口还是任务板、转录有没有结构、判分器是否归一化、计划在什么时候进入 prompt，都会改变几十个点。论文草稿 [docs/paper-draft.md](docs/paper-draft.md) 把这些串成"Interfaces, Not Agents"。
 
-外部基准 pilot 也跑通了：GSM8K test 8/8、2WikiMultiHopQA dev 8/8，但两者在 12 步下已是天花板；MuSiQue validation 第一组 5/8（62.5%），配对重判 run 为 strict 6/8、value-level 7/8，是三个里唯一有头部空间的。它们各只有 8 题、1 次，见 [docs/实验记录-外部基准.md](docs/实验记录-外部基准.md)，不要当成 full benchmark。
+外部基准 pilot 也跑通了：GSM8K test 8/8、2WikiMultiHopQA dev 8/8，但两者在 12 步下已是天花板；MuSiQue validation 第一组 5/8（62.5%），配对重判 run 为 strict 6/8、value-level 7/8，3 repeats pooled strict 17/24（70.8%）、value-level 21/24（87.5%），是三个里唯一有头部空间的。它们仍只是小样本 pilot，见 [docs/实验记录-外部基准.md](docs/实验记录-外部基准.md)，不要当成 full benchmark。
 
 ---
 
