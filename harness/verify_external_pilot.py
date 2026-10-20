@@ -9,6 +9,8 @@ experiment record cites and exits non-zero if a count drifts.
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,7 +21,22 @@ EXPECTED = {
     "2wiki": (8, 8),
     "musique": (8, 5),
     "musique-preflight": (8, 4),
+    "musique-rescore": (8, 6),
 }
+
+
+def normalise(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text).casefold()
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def contains_answer(text: str, answer: str) -> bool:
+    text, answer = normalise(text), normalise(answer)
+    if not text or not answer:
+        return False
+    return bool(
+        re.search(r"(?<!\w)" + re.escape(answer) + r"(?!\w)", text)
+    )
 
 
 def main() -> int:
@@ -47,7 +64,34 @@ def main() -> int:
         )
         if not ok:
             failures += 1
-    print(f"{len(EXPECTED) - failures}/{len(EXPECTED)} external pilot checks reproduced")
+
+    gold_path = DOCS / "external-musique-gold.json"
+    rescore_path = DOCS / "evidence-external-musique-rescore.runs.jsonl"
+    value_ok = 0
+    if gold_path.exists() and rescore_path.exists():
+        gold = json.loads(gold_path.read_text(encoding="utf-8"))
+        rows = [
+            json.loads(line)
+            for line in rescore_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        value_ok = sum(
+            contains_answer(
+                "\n".join((row.get("artifact_samples") or {}).values()),
+                gold.get(row["task_id"], ""),
+            )
+            for row in rows
+        )
+    value_pass = value_ok == 7
+    print(
+        f"{'OK  ' if value_pass else 'FAIL'} musique value-level  "
+        f"{value_ok}/8 (expected 7/8)"
+    )
+    if not value_pass:
+        failures += 1
+
+    checks = len(EXPECTED) + 1
+    print(f"{checks - failures}/{checks} external pilot checks reproduced")
     return 0 if failures == 0 else 1
 
 

@@ -18,6 +18,10 @@
   second-model result is a router-boundary check, not a preflight efficacy
   test.
 
+### Verification
+
+- 644 tests pass, 1 skipped.
+
 ## [0.2.0] - 2026-10-20
 
 ### Added

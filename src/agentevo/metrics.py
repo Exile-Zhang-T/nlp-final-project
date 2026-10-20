@@ -42,6 +42,11 @@ class RunRecord:
     human_questions: int = 0
     episode_id: str = ""
     error: str | None = None
+    #: Truncated final artifact contents, keyed by path.  Keeping a sample in
+    #: the run log makes external-benchmark answers rescoreable after the
+    #: workspace has been reused for the next task; without it, strict and
+    #: value-level scoring cannot be compared on the same run.
+    artifact_samples: dict[str, str] = field(default_factory=dict)
     #: How many lessons / skills retrieval actually handed to the agent before
     #: it started this task. Without these two counters an ablation cannot tell
     #: "memory did not help" apart from "memory was never consulted" -- and the
@@ -128,6 +133,7 @@ class RunRecord:
             "run_label": self.run_label,
             "episode_id": self.episode_id,
             "error": self.error,
+            "artifact_samples": dict(self.artifact_samples),
             "recorded_at": self.recorded_at,
         }
 

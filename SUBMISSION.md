@@ -27,7 +27,7 @@
 
 第二组主线结果是接口效应：结果放在聊天窗口还是任务板、转录有没有结构、判分器是否归一化、计划在什么时候进入 prompt，都会改变几十个点。论文草稿 [docs/paper-draft.md](docs/paper-draft.md) 把这些串成"Interfaces, Not Agents"。
 
-外部基准 pilot 也跑通了：GSM8K test 8/8、2WikiMultiHopQA dev 8/8，但两者在 12 步下已是天花板；MuSiQue validation 5/8（62.5%），是三个里唯一有头部空间的。它们各只有 8 题、1 次，见 [docs/实验记录-外部基准.md](docs/实验记录-外部基准.md)，不要当成 full benchmark。
+外部基准 pilot 也跑通了：GSM8K test 8/8、2WikiMultiHopQA dev 8/8，但两者在 12 步下已是天花板；MuSiQue validation 第一组 5/8（62.5%），配对重判 run 为 strict 6/8、value-level 7/8，是三个里唯一有头部空间的。它们各只有 8 题、1 次，见 [docs/实验记录-外部基准.md](docs/实验记录-外部基准.md)，不要当成 full benchmark。
 
 ---
 
@@ -38,13 +38,17 @@ conda activate agentevo
 
 # 1. 工程与测试
 python -m pytest tests/ -p no:cacheprovider
-# 期望：643 passed, 1 skipped
+# 期望：644 passed, 1 skipped
 
 # 2. 论文数字从证据重算
 python harness/verify_paper_numbers.py
 # 期望：72/72 claims reproduced（脚本会拒绝重复 claim 标签）
 
-# 3. 端到端演示（离线、确定性）
+# 3. 外部基准 pilot 数字
+python harness/verify_external_pilot.py
+# 期望：6/6 external pilot checks reproduced
+
+# 4. 端到端演示（离线、确定性）
 python demo/run_demo.py
 # 期望：最后打印 Task Completion Rate、耗时、工具调用数与产物目录
 ```

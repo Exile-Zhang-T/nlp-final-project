@@ -299,6 +299,30 @@ def test_artifacts_land_in_isolated_directories(tmp_path: Path) -> None:
         assert workspace.root.name == name
 
 
+def test_metrics_keep_artifact_samples_for_rescoring(tmp_path: Path) -> None:
+    """The workspace is reused, so the run log must keep the final answer.
+
+    External benchmarks need strict and value-level scoring on the *same*
+    run.  Keeping a truncated artifact sample in the record makes that
+    possible; otherwise ``--fresh-workspace`` overwrites every answer before
+    it can be rescored.
+    """
+    scenario = build_scenario(tmp_path / "run")
+    specs = [
+        spec
+        for spec in load_dev_set()
+        if spec.task_id in ("dev-note-01", "dev-extract-01")
+    ]
+    scenario.run_specs(specs, run_label="r", distill_every=0)
+    records = {record.task_id: record for record in scenario.metrics.records()}
+    assert records["dev-note-01"].artifact_samples["notes.md"].strip()
+    assert records["dev-extract-01"].artifact_samples["fields.txt"].strip()
+    round_trip = type(records["dev-note-01"]).from_dict(
+        records["dev-note-01"].as_dict()
+    )
+    assert round_trip.artifact_samples["notes.md"].strip()
+
+
 def test_determinism_same_seed_same_result(tmp_path: Path) -> None:
     """The mock backend must make a run reproducible."""
     first = build_scenario(tmp_path / "a")

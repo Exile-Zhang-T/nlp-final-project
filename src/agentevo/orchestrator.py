@@ -721,6 +721,7 @@ class Orchestrator:
                     memory_enabled=use_memory,
                     run_label=run_label,
                     error=result.error,
+                    artifact_samples=dict(result.artifact_samples),
                     retrieved_lessons=sum(
                         1 for item in result.recalled if item.kind == "lesson"
                     ),
