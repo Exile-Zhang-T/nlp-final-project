@@ -210,4 +210,5 @@ python harness/run_eval.py --backend deepseek --out docs/report-real.md
 - [自进化机制设计](docs/自进化机制设计.md) — 记忆 schema 与进化算法
 - [系统架构文档](docs/architecture.md) — 交付物 2
 - [**真实模型评测报告**](docs/report-real-guarded-noroom.md) — 交付物 3 的主报告（`docs/report.md` 是 mock 管道验证，不是最终性能报告）
+- [外部基准 pilot](docs/实验记录-外部基准.md) — 2WikiMultiHopQA / MuSiQue / GSM8K 各 8 题，验证 `--tasks` 外部任务入口
 - [**审查说明书**](docs/审查说明书.md) — 给非工程背景读者的逐步验证指南
