@@ -33,12 +33,12 @@ from __future__ import annotations
 
 import json
 import os
-import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterator
 
+from .locking import exclusive_file_lock
 from .schema import (
     SCHEMA_KEY,
     SCHEMA_VERSION,
@@ -54,60 +54,11 @@ def corrupt_path(path: Path) -> Path:
     return path.with_name(path.name + ".corrupt")
 
 
-_APPEND_LOCKS: dict[str, threading.RLock] = {}
-_APPEND_LOCKS_GUARD = threading.Lock()
-"""One lock object per log path, so threads in this process queue up.
-
-Keyed by path and never reclaimed: a store has a handful of logs, and a lock
-registry that silently replaces a live lock is worse than a dictionary that
-grows by a few entries per test.
-"""
-
-
-def _thread_lock(path: Path) -> threading.RLock:
-    key = str(path)
-    with _APPEND_LOCKS_GUARD:
-        lock = _APPEND_LOCKS.get(key)
-        if lock is None:
-            lock = threading.RLock()
-            _APPEND_LOCKS[key] = lock
-        return lock
-
-
 @contextmanager
 def _append_exclusive(path: Path) -> Iterator[None]:
-    """Serialise one append against every other writer of the same file.
-
-    Two layers, because there are two kinds of writer:
-
-    * **Threads** in this process share the ``RLock`` from :func:`_thread_lock`.
-      Reentrant, because repairing a torn tail appends to the sidecar while the
-      original lock is held.
-    * **Processes** take an ``flock`` on a sidecar. ``O_APPEND`` makes the
-      *offset* update atomic, but not the data write -- and a fifth of the
-      records in this project's own run logs are larger than 4 KB, which is
-      exactly the size where two concurrent appends can interleave into one
-      unreadable line.
-
-    The sidecar is deliberately **not** the store-level lock that ``Team``
-    holds across its read-modify-write: taking the same file twice from one
-    process would deadlock, and the ordering everywhere else is store-lock
-    outer, append-lock inner.
-    """
-    lock_path = path.with_name(path.name + ".append.lock")
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with _thread_lock(path):
-        try:
-            import fcntl
-        except ImportError:  # pragma: no cover - Windows
-            yield
-            return
-        with lock_path.open("a+") as handle:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    """Append lock is separate from the outer store read-modify-write lock."""
+    with exclusive_file_lock(path.with_name(path.name + ".append.lock")):
+        yield
 
 
 def append_line(

@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Iterator, Literal
 
+from .locking import exclusive_file_lock
 from .journal import TailReader, append_line as journal_append
 from .errors import (
     DependencyCycle,
@@ -200,30 +201,9 @@ class Team:
 
     @contextmanager
     def _exclusive(self) -> Iterator[None]:
-        """Serialise a commit against other *processes*, when the OS allows it.
-
-        Threads alone are not the interesting case: two agents that each get
-        their own process both project this log at construction, so without a
-        file lock they both see revision 0 and both believe they claimed the
-        same task -- measured, not theorised: six processes, six winners.
-
-        ``flock`` is advisory and POSIX-only. Where it is unavailable the
-        commit still happens, unserialised; the guarantee is then what it
-        always was, process-local.
-        """
-        lock_path = self.log_path.with_name(self.log_path.name + ".lock")
-        lock_path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            import fcntl
-        except ImportError:  # pragma: no cover - Windows
+        """Serialise the complete read-modify-write on every supported OS."""
+        with exclusive_file_lock(self.log_path.with_name(self.log_path.name + ".lock")):
             yield
-            return
-        with lock_path.open("a+") as handle:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
     def _reload(self) -> None:
         """Rebuild every projection from the log on disk.

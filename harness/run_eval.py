@@ -168,7 +168,7 @@ def _run_once(
     backend: str,
     distill_every: int,
     limit: int = 0,
-    sandbox: str = "subprocess",
+    sandbox: str = "docker",
     model: str = "deepseek-flash",
     max_steps: int = 12,
     families: tuple[str, ...] = (),
@@ -234,20 +234,23 @@ def _run_once(
         # an agent from reaching out on its own, so it stays explicit here.
         allow_network=True,
     )
-    specs = load_task_specs(task_file) if task_file is not None else load_dev_set(dev_set)
-    if families:
-        wanted = set(families)
-        specs = [spec for spec in specs if spec.family in wanted]
-    if limit > 0:
-        specs = specs[:limit]
-    goal = scenario.run_specs(
-        specs,
-        run_label=run_label,
-        goal="Complete the development task set",
-        distill_every=distill_every,
-        parallel=parallel,
-    )
-    return scenario, goal
+    try:
+        specs = load_task_specs(task_file) if task_file is not None else load_dev_set(dev_set)
+        if families:
+            wanted = set(families)
+            specs = [spec for spec in specs if spec.family in wanted]
+        if limit > 0:
+            specs = specs[:limit]
+        goal = scenario.run_specs(
+            specs,
+            run_label=run_label,
+            goal="Complete the development task set",
+            distill_every=distill_every,
+            parallel=parallel,
+        )
+        return scenario, goal
+    finally:
+        scenario.close()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -267,11 +270,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--sandbox",
-        choices=("guarded", "seatbelt", "subprocess", "docker", "auto"),
+        choices=("docker", "auto", "guarded"),
         default=None,
         help=(
             "execution isolation backend for tools that run commands "
-            "(default: AGENTEVO_SANDBOX, or guarded)"
+            "(default: AGENTEVO_SANDBOX, or docker)"
         ),
     )
     parser.add_argument(

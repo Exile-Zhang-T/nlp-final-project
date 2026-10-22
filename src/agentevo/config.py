@@ -34,7 +34,7 @@ FALSY = frozenset({"", "0", "false", "no", "off"})
 #: Kept in step with :func:`agentevo.sandbox.choose_sandbox`, and with the
 #: harness's ``--sandbox`` choices. A configuration layer that accepts a value
 #: the runtime rejects is worse than one that accepts nothing.
-SANDBOX_BACKENDS = ("auto", "guarded", "seatbelt", "docker", "subprocess")
+SANDBOX_BACKENDS = ("docker", "auto", "guarded")
 DEFAULT_MAX_PARALLEL = 4
 
 
@@ -112,8 +112,8 @@ class Settings:
     log_path: str = ""
     """Where structured logs go. Empty means standard error."""
 
-    sandbox: str = "guarded"
-    """Default sandbox backend: ``guarded`` (macOS Seatbelt) or ``docker``."""
+    sandbox: str = "docker"
+    """Docker Linux containers on both macOS and Windows."""
 
     max_parallel: int = DEFAULT_MAX_PARALLEL
     """Widest scheduler the orchestrator may use when parallelism is asked for."""
@@ -125,7 +125,7 @@ class Settings:
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
         env = os.environ if env is None else env
         root = env.get("AGENTEVO_ROOT", "").strip()
-        sandbox = env.get("AGENTEVO_SANDBOX", "guarded").strip() or "guarded"
+        sandbox = env.get("AGENTEVO_SANDBOX", "docker").strip() or "docker"
         if sandbox not in SANDBOX_BACKENDS:
             raise ConfigError(
                 f"AGENTEVO_SANDBOX={sandbox!r} is not one of {SANDBOX_BACKENDS}"

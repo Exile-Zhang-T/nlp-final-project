@@ -48,7 +48,7 @@ def _clean_logging():
 def test_an_empty_environment_gives_the_documented_defaults() -> None:
     settings = Settings.from_env({})
     assert settings.root == Path.home() / ".agentevo"
-    assert settings.sandbox == "guarded"
+    assert settings.sandbox == "docker"
     assert settings.live_search is False
     assert settings.max_parallel == 4
     assert settings.log_level == "warning"
@@ -86,7 +86,7 @@ def test_every_sandbox_this_layer_accepts_can_actually_be_built() -> None:
     """Keeps the accepted list and the run-time list from drifting apart."""
     from agentevo.sandbox import SandboxError, choose_sandbox
 
-    for backend in ("auto", "guarded", "seatbelt", "subprocess"):
+    for backend in ("docker", "auto", "guarded"):
         assert choose_sandbox(backend) is not None
     with pytest.raises(SandboxError):
         choose_sandbox("jail")

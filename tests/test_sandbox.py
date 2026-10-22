@@ -147,13 +147,15 @@ def test_docker_argv_is_assembled_correctly(tmp_path: Path) -> None:
     )
     joined = " ".join(argv)
     assert argv[0] == "docker" and argv[1] == "run"
-    assert "--rm" in argv
+    assert "--detach" in argv and "--init" in argv
+    assert "--pull=never" in argv
+    assert "--cap-drop" in argv and "no-new-privileges" in argv
     assert f"{ws.resolve()}:/workspace" in argv
     assert "--network none" in joined, "container must not have network by default"
     assert "--read-only" in argv
     assert "--memory" in argv and "--cpus" in argv and "--pids-limit" in argv
     assert argv[-3:] == ["python3", "-c", "print(1)"]
-    assert "python:3.12-alpine" in argv
+    assert "agentevo-sandbox:latest" in argv
 
 
 def test_docker_network_can_be_opted_in(tmp_path: Path) -> None:
@@ -185,7 +187,7 @@ def test_the_subprocess_backend_confines_by_convention_not_by_kernel(
     """
     (ws.parent / "answer-key.txt").write_text("EXPECTED-VALUE", encoding="utf-8")
     escaped = SubprocessSandbox().run(
-        ["cat", "../answer-key.txt"], workspace_root=ws, timeout=20
+        [sys.executable, "-c", "from pathlib import Path; print(Path('../answer-key.txt').read_text())"], workspace_root=ws, timeout=20
     )
     assert "EXPECTED-VALUE" in escaped.stdout, (
         "if this ever fails, the subprocess backend has grown real confinement "
@@ -193,14 +195,10 @@ def test_the_subprocess_backend_confines_by_convention_not_by_kernel(
     )
 
 
-@pytest.mark.skipif(
-    not (DockerSandbox().available() and DockerSandbox().image_present()),
-    reason="docker daemon or image unavailable",
-)
-def test_the_container_backend_refuses_the_same_escape(ws: Path) -> None:
+def test_the_container_backend_refuses_the_same_escape(ws: Path, docker_runtime: DockerSandbox) -> None:
     """The counterpart to the test above: the boundary the container provides."""
     (ws.parent / "answer-key.txt").write_text("EXPECTED-VALUE", encoding="utf-8")
-    escaped = DockerSandbox().run(
+    escaped = docker_runtime.run(
         ["sh", "-c", "cat ../answer-key.txt 2>&1 || echo NO-ESCAPE"],
         workspace_root=ws,
         timeout=120,
@@ -209,7 +207,7 @@ def test_the_container_backend_refuses_the_same_escape(ws: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# seatbelt backend: a kernel-enforced blacklist, and the new default
+# legacy seatbelt helper (not selectable in application configuration)
 # ---------------------------------------------------------------------------
 def test_seatbelt_profile_denies_the_tree_then_reallows_the_workspace(
     ws: Path,
@@ -221,8 +219,8 @@ def test_seatbelt_profile_denies_the_tree_then_reallows_the_workspace(
     deny_at = profile.index("(deny file-read*")
     allow_at = profile.index("(allow file-read* file-write* (subpath")
     assert deny_at < allow_at, "the workspace re-allow must come after the deny"
-    assert ws.parent.resolve().as_posix() in profile
-    assert ws.resolve().as_posix() in profile
+    assert str(ws.parent.resolve()).replace("\\", "\\\\") in profile
+    assert str(ws.resolve()).replace("\\", "\\\\") in profile
 
 
 def test_seatbelt_denies_a_root_that_does_not_contain_the_workspace(
@@ -241,7 +239,7 @@ def test_seatbelt_denies_a_root_that_does_not_contain_the_workspace(
     unrelated = tmp_path / "elsewhere"
     unrelated.mkdir()
     profile = SeatbeltSandbox(deny_roots=(unrelated,)).profile(ws)
-    assert unrelated.resolve().as_posix() in profile
+    assert str(unrelated.resolve()).replace("\\", "\\\\") in profile
     assert "(deny file-read*" in profile
     assert profile.index("(deny file-read*") < profile.index(
         "(allow file-read* file-write* (subpath"
@@ -311,24 +309,16 @@ def test_seatbelt_leaves_normal_work_alone(ws: Path) -> None:
     assert (ws / "out.txt").read_text().strip() == "42"
 
 
-@pytest.mark.skipif(
-    not (DockerSandbox().available() and DockerSandbox().image_present()),
-    reason="docker daemon or image unavailable",
-)
-def test_docker_isolates_the_host_filesystem(ws: Path) -> None:
+def test_docker_isolates_the_host_filesystem(ws: Path, docker_runtime: DockerSandbox) -> None:
     """The property the path guard cannot provide: the host is not visible."""
-    result = DockerSandbox().run(
+    result = docker_runtime.run(
         ["sh", "-c", "ls /Users 2>&1 || echo NOT-VISIBLE"], workspace_root=ws, timeout=120
     )
     assert "NOT-VISIBLE" in result.stdout or "No such file" in result.stdout
     assert os.path.expanduser("~") not in result.stdout
 
 
-@pytest.mark.skipif(
-    not (DockerSandbox().available() and DockerSandbox().image_present()),
-    reason="docker daemon or image unavailable",
-)
-def test_a_timed_out_container_really_stops(ws: Path) -> None:
+def test_a_timed_out_container_really_stops(ws: Path, docker_runtime: DockerSandbox) -> None:
     """A timeout must stop the *work*, not just the client that started it.
 
     Regression: ``_run_with_timeout`` killed the process group of ``docker
@@ -340,7 +330,7 @@ def test_a_timed_out_container_really_stops(ws: Path) -> None:
     """
     import time
 
-    sandbox = DockerSandbox(startup_grace_sec=1.0)
+    sandbox = docker_runtime
     marker = ws / "survived-the-timeout.txt"
     result = sandbox.run(
         ["sh", "-c", f"sleep 5 && echo SURVIVED > /workspace/{marker.name}"],
@@ -354,28 +344,20 @@ def test_a_timed_out_container_really_stops(ws: Path) -> None:
     )
 
 
-@pytest.mark.skipif(
-    not (DockerSandbox().available() and DockerSandbox().image_present()),
-    reason="docker daemon or image unavailable",
-)
-def test_docker_shares_only_the_workspace(ws: Path) -> None:
+def test_docker_shares_only_the_workspace(ws: Path, docker_runtime: DockerSandbox) -> None:
     (ws / "shared.txt").write_text("from-host")
-    read = DockerSandbox().run(["cat", "shared.txt"], workspace_root=ws, timeout=120)
+    read = docker_runtime.run(["cat", "shared.txt"], workspace_root=ws, timeout=120)
     assert read.stdout.strip() == "from-host"
 
-    write = DockerSandbox().run(
+    write = docker_runtime.run(
         ["sh", "-c", "echo from-container > written.txt"], workspace_root=ws, timeout=120
     )
     assert write.exit_code == 0
     assert (ws / "written.txt").read_text().strip() == "from-container"
 
 
-@pytest.mark.skipif(
-    not (DockerSandbox().available() and DockerSandbox().image_present()),
-    reason="docker daemon or image unavailable",
-)
-def test_docker_has_no_network_by_default(ws: Path) -> None:
-    result = DockerSandbox().run(
+def test_docker_has_no_network_by_default(ws: Path, docker_runtime: DockerSandbox) -> None:
+    result = docker_runtime.run(
         [
             "python3",
             "-c",
@@ -396,37 +378,21 @@ def test_docker_has_no_network_by_default(ws: Path) -> None:
 # ---------------------------------------------------------------------------
 # selection
 # ---------------------------------------------------------------------------
-def test_choose_sandbox_honours_an_explicit_request() -> None:
-    assert isinstance(choose_sandbox("subprocess"), SubprocessSandbox)
-    assert isinstance(choose_sandbox("docker"), DockerSandbox)
-    assert isinstance(choose_sandbox("seatbelt"), SeatbeltSandbox)
+@pytest.mark.parametrize("preference", ["docker", "auto", "guarded"])
+def test_all_supported_preferences_use_docker(preference: str) -> None:
+    assert isinstance(choose_sandbox(preference), DockerSandbox)
 
 
-def test_choose_sandbox_auto_always_returns_something_usable() -> None:
-    chosen = choose_sandbox("auto")
-    assert chosen.name in {"subprocess", "seatbelt", "docker"}
-    assert chosen.available()
-
-
-def test_the_default_preference_takes_a_boundary_when_one_exists() -> None:
-    """``guarded`` is the default, and it must not silently be the weak one."""
-    chosen = choose_sandbox("guarded")
-    if SeatbeltSandbox().available():
-        assert chosen.name == "seatbelt"
-    else:  # pragma: no cover - depends on the host
-        assert chosen.name == "subprocess"
-    assert chosen.available()
-
-
-def test_choose_sandbox_rejects_nonsense() -> None:
+@pytest.mark.parametrize("preference", ["seatbelt", "subprocess", "firecracker"])
+def test_choose_sandbox_rejects_other_backends(preference: str) -> None:
     with pytest.raises(SandboxError):
-        choose_sandbox("firecracker")
+        choose_sandbox(preference)
 
 
-def test_backend_inventory_is_descriptive() -> None:
-    rows = {row["name"]: row for row in describe_backends()}
-    assert set(rows) == {"subprocess", "seatbelt", "docker"}
-    assert "isolation" in rows["subprocess"] and "isolation" in rows["docker"]
-    # The weak backend has to say so, in the inventory the diagnostics command
-    # prints. If this line ever softens, the caveat has drifted.
-    assert "no filesystem boundary" in rows["subprocess"]["isolation"]
+def test_backend_inventory_is_descriptive(monkeypatch) -> None:
+    monkeypatch.setattr(DockerSandbox, "available", lambda self: False)
+    monkeypatch.setattr(DockerSandbox, "image_present", lambda self: False)
+    rows = describe_backends()
+    assert len(rows) == 1 and rows[0]["name"] == "docker"
+    assert rows[0]["available"] is False
+    assert "container" in rows[0]["isolation"]
