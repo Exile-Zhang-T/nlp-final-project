@@ -185,6 +185,10 @@ class Scenario:
     def memory_stats(self) -> dict:
         return {name: memory.stats() for name, memory in self.memories.items()}
 
+    def run_goal(self, goal: str, **kwargs):
+        from .goals import run_goal
+        return run_goal(self, goal, **kwargs)
+
     def room_stats(self) -> dict:
         return self.room.stats()
 
@@ -217,6 +221,7 @@ def build_scenario(
     use_memory: bool = True,
     teammates: Iterable[tuple[str, Iterable[str]]] = DEFAULT_TEAMMATES,
     llm_factory: Callable[[str], LLM] | None = None,
+    lead_llm: LLM | None = None,
     evolver_llm: LLM | None = None,
     max_steps: int = 12,
     clean: bool = True,
@@ -368,7 +373,7 @@ def build_scenario(
     orchestrator = Orchestrator(
         team,
         agents,
-        lead_llm=None,
+        lead_llm=lead_llm,
         evolver=evolver,
         metrics=metrics,
         room=room,
