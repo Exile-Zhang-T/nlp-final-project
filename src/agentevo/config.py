@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Mapping
 
 from .log import LEVELS
+from .llm import DEFAULT_HKGAI_BASE_URL, DEFAULT_HKGAI_MODEL, resolve_hkgai_api_key
 
 TRUTHY = frozenset({"1", "true", "yes", "on"})
 FALSY = frozenset({"", "0", "false", "no", "off"})
@@ -120,6 +121,9 @@ class Settings:
 
     deepseek_api_key: str = field(default="", repr=False)
     """Held so it is read once. Never rendered; see :meth:`describe`."""
+    hkgai_api_key: str = field(default="", repr=False)
+    hkgai_base_url: str = DEFAULT_HKGAI_BASE_URL
+    hkgai_model: str = DEFAULT_HKGAI_MODEL
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
@@ -143,6 +147,9 @@ class Settings:
                 env, "AGENTEVO_MAX_PARALLEL", default=DEFAULT_MAX_PARALLEL
             ),
             deepseek_api_key=env.get("DEEPSEEK_API_KEY", "").strip(),
+            hkgai_api_key=resolve_hkgai_api_key(env),
+            hkgai_base_url=env.get("HKGAI_BASE_URL", "").strip() or DEFAULT_HKGAI_BASE_URL,
+            hkgai_model=env.get("HKGAI_MODEL", "").strip() or DEFAULT_HKGAI_MODEL,
         )
 
     def describe(self) -> dict:
@@ -158,6 +165,9 @@ class Settings:
             "sandbox": self.sandbox,
             "max_parallel": self.max_parallel,
             "deepseek_api_key": "set" if self.deepseek_api_key else "not set",
+            "hkgai_api_key": "set" if self.hkgai_api_key else "not set",
+            "hkgai_base_url": self.hkgai_base_url,
+            "hkgai_model": self.hkgai_model,
         }
 
     def memory_root(self) -> Path:

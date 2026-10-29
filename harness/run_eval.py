@@ -5,13 +5,13 @@ Usage
 -----
 ::
 
-    # single run, memory on
+    # single run, memory on; HKGAI using hkgai.local.json by default
     python harness/run_eval.py --out docs/report.md
 
     # ablation: same task set with memory off and on, compared side by side
     python harness/run_eval.py --ablation --out docs/report.md
 
-    # use the real DeepSeek backend instead of the deterministic mock
+    # use DeepSeek instead of the default HKGAI backend
     DEEPSEEK_API_KEY=... python harness/run_eval.py --backend deepseek
 
     # give the model room, and repeat the whole set to see the variance
@@ -81,15 +81,19 @@ def _recover_memory_stats(work_dir: Path, *, run_label: str) -> dict:
     return totals
 
 
-def _llm_factory(backend: str, model: str):
+def _llm_factory(backend: str, model: str | None = None):
+    if backend == "hkgai":
+        from agentevo import HKGAILLM
+
+        return lambda name: HKGAILLM(model=model or "")
     if backend == "deepseek":
         from agentevo import DeepSeekLLM
 
-        return lambda name: DeepSeekLLM(model=model)
+        return lambda name: DeepSeekLLM(**({"model": model} if model else {}))
     if backend == "local":
         from agentevo import LocalLLM
 
-        return lambda name: LocalLLM(model=model)
+        return lambda name: LocalLLM(model=model or "deepseek-flash")
     return lambda name: RuleLLM(make_responder(), name=f"mock:{name}")
 
 
@@ -169,7 +173,7 @@ def _run_once(
     distill_every: int,
     limit: int = 0,
     sandbox: str = "docker",
-    model: str = "deepseek-flash",
+    model: str | None = None,
     max_steps: int = 12,
     families: tuple[str, ...] = (),
     room_in_prompt: bool = True,
@@ -262,11 +266,14 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="run twice (memory off vs on) and compare",
     )
-    parser.add_argument("--backend", choices=("mock", "deepseek", "local"), default="mock")
+    parser.add_argument(
+        "--backend", choices=("mock", "deepseek", "hkgai", "local"),
+        default="hkgai", help="model backend (default: hkgai; use mock for offline runs)",
+    )
     parser.add_argument(
         "--model",
-        default="deepseek-flash",
-        help="model name for the deepseek backend (account-specific)",
+        default=None,
+        help="model name; defaults to HKGAI_MODEL for hkgai, deepseek-flash otherwise",
     )
     parser.add_argument(
         "--sandbox",
@@ -557,6 +564,8 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     if args.sandbox is None:
         args.sandbox = settings.sandbox
+    if args.model is None:
+        args.model = settings.hkgai_model if args.backend == "hkgai" else "deepseek-flash"
     log.configure_from_settings(settings)
 
     families = tuple(f.strip() for f in args.families.split(",") if f.strip())

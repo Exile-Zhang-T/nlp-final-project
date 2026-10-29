@@ -23,5 +23,8 @@ tasks/generated/
 .env
 .env.*
 
+# Local course API credential; loaded automatically by the HKGAI client.
+/hkgai.local.json
+
 # OS noise
 .DS_Store
