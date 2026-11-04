@@ -1,58 +1,20 @@
-"""Execution isolation for agent-issued commands.
+"""Docker execution boundary shared by macOS and Windows.
 
-`workspace.py` guards *paths*; this module guards *processes*. They answer
-different questions:
-
-* Workspace: "may this agent touch this file?"
-* Sandbox:   "how is the command that agent asked for actually run?"
-
-Two backends ship here, and the interface is deliberately narrow so a third
-can be added later without touching callers.
-
-``SubprocessSandbox``
-    Runs the command on the host with the working directory pinned inside the
-    agent's workspace, a scrubbed environment, a wall-clock timeout, and output
-    caps. This is **confinement by convention**: it stops an agent from
-    wandering the filesystem by accident, and it stops accidental secret
-    leakage through inherited variables. It is *not* a security boundary --
-    a determined command can still read anything the user can read.
-
-``SeatbeltSandbox``
-    Wraps the command in ``sandbox-exec`` with a profile that hides the
-    directories the agent has no business reading -- the repository itself and
-    the user's home -- while re-allowing the agent's own workspace. This is a
-    **kernel-enforced denial**, so a shell cannot walk around it the way it
-    walks around a path guard. It is a blacklist, not a whitelist: everything
-    not named in the profile stays reachable. It exists because the subprocess
-    backend demonstrably leaked the answer key (see the note below), and
-    because the container is not always running.
-
-``DockerSandbox``
-    Runs the command inside a container with only the agent's workspace bind
-    mounted, no network by default, a read-only root filesystem, and CPU,
-    memory and PID limits. This **is** a real boundary, at the cost of needing
-    a container runtime and paying container start-up latency.
-
-.. warning::
-
-   ``SubprocessSandbox`` is not a security boundary, and that is not a
-   hypothetical. In the round-4 real-model evaluation an agent ran
-   ``git rev-parse --show-toplevel``, read ``src/agentevo/tasks.py`` -- which
-   contains the acceptance criteria for the task it was failing -- and also
-   read artefacts left by earlier runs. The path guard in ``workspace.py``
-   protects the file tools; it does not protect a shell. Use ``seatbelt`` or
-   ``docker`` for anything whose numbers will be quoted.
+Only the requested workspace is mounted. Coordination, memory, approval and
+LLM calls stay on the host. Legacy host backends remain for trusted unit tests
+but cannot be selected by application configuration.
 """
 
 from __future__ import annotations
 
+import atexit
 import os
 import shlex
-import shutil
 import signal
 import subprocess
 import sys
 import time
+import threading
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -68,7 +30,8 @@ MAX_OUTPUT_BYTES = 64 * 1024
 #: stray DEEPSEEK_API_KEY or cloud credential in the parent shell never reaches
 #: code the model wrote.
 ENV_ALLOWLIST: frozenset[str] = frozenset(
-    {"PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TERM", "PYTHONHASHSEED"}
+    {"PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TERM", "PYTHONHASHSEED",
+     "SystemRoot", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP"}
 )
 
 
@@ -159,7 +122,7 @@ def _run_with_timeout(
 
     ``on_timeout`` runs after the process group is killed. It exists for
     backends whose real work happens *behind* the process that was started:
-    see :meth:`DockerSandbox._kill_container`.
+    see :meth:`DockerSandbox._remove`.
     """
     started = time.monotonic()
     process = subprocess.Popen(  # noqa: S603 - argv is validated by the caller
@@ -169,7 +132,7 @@ def _run_with_timeout(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         stdin=subprocess.DEVNULL,
-        start_new_session=True,  # own process group, so we can kill children too
+        start_new_session=os.name != "nt",
     )
     timed_out = False
     try:
@@ -177,12 +140,38 @@ def _run_with_timeout(
     except subprocess.TimeoutExpired:
         timed_out = True
         try:
-            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):  # pragma: no cover
-            process.kill()
-        if on_timeout is not None:
-            on_timeout()
-        stdout, stderr = process.communicate()
+            if os.name == "nt":
+                # Kill the client tree; Docker work is stopped separately by
+                # on_timeout because it is owned by the daemon, not this PID.
+                try:
+                    subprocess.run(
+                        ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                        capture_output=True, timeout=10,
+                    )
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+            else:
+                try:
+                    os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                except PermissionError:
+                    process.kill()
+        finally:
+            # Cleanup must run even if the host's termination API fails.
+            try:
+                if on_timeout is not None:
+                    on_timeout()
+            finally:
+                try:
+                    stdout, stderr = process.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.stdout.close()
+                    process.stderr.close()
+                    process.wait(timeout=5)
+                    stdout, stderr = b"", b"client pipes did not close after timeout"
     return process.returncode, stdout, stderr, time.monotonic() - started, timed_out
 
 
@@ -191,9 +180,10 @@ def _run_with_timeout(
 # ---------------------------------------------------------------------------
 @dataclass
 class SubprocessSandbox:
-    """Confinement by convention: pinned cwd, scrubbed env, hard timeout."""
+    """Legacy trusted-test helper; never selected by application configuration."""
 
     name: str = "subprocess"
+    python_executable: str = sys.executable
     executable_allowlist: frozenset[str] = field(
         default_factory=lambda: frozenset(
             {
@@ -230,7 +220,7 @@ class SubprocessSandbox:
         root = _require_workspace_root(workspace_root)
         timeout = _clamp_timeout(timeout)
 
-        program = Path(argv[0]).name
+        program = Path(argv[0]).stem if os.name == "nt" else Path(argv[0]).name
         if self.executable_allowlist and program not in self.executable_allowlist:
             raise SandboxError(
                 f"{program!r} is not on this sandbox's executable allowlist: "
@@ -381,223 +371,221 @@ class SeatbeltSandbox:
 # ---------------------------------------------------------------------------
 # backend 3: a container
 # ---------------------------------------------------------------------------
-DEFAULT_DOCKER_IMAGE = "python:3.12-alpine"
+DEFAULT_DOCKER_IMAGE = "agentevo-sandbox:latest"
+
+
+def _docker_env() -> dict[str, str]:
+    """Preserve Docker Desktop context discovery, without forwarding it inside."""
+    keys = ENV_ALLOWLIST | {
+        "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "DOCKER_HOST",
+        "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH",
+    }
+    return {key: value for key, value in os.environ.items() if key in keys}
 
 
 @dataclass
 class DockerSandbox:
-    """A real boundary: workspace-only mount, no network, resource caps."""
+    """One reusable Linux container per resolved workspace, owned by this pool.
+
+    Calls to the same workspace are serialised; different agents run in
+    parallel. A timeout destroys the whole container (including detached child
+    processes), preserving only workspace files. close() releases all owned
+    containers and waits for in-flight calls. Use a context manager or close
+    explicitly; atexit is a best-effort fallback for ordinary interpreter exit.
+    """
 
     image: str = DEFAULT_DOCKER_IMAGE
     name: str = "docker"
+    python_executable: str = "/usr/local/bin/python"
     network_enabled: bool = False
     memory_limit: str = "256m"
     cpu_limit: str = "1.0"
     pids_limit: int = 128
     read_only_root: bool = True
-    #: Seconds added to the caller's timeout before the *client* is killed, to
-    #: leave room for container start-up. Exposed so the timeout behaviour can
-    #: be tested without waiting twenty seconds for it.
     startup_grace_sec: float = 20.0
+    _containers: dict[Path, str] = field(default_factory=dict, init=False, repr=False)
+    _locks: dict[Path, threading.RLock] = field(default_factory=dict, init=False, repr=False)
+    _guard: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False)
+    _poisoned: set[Path] = field(default_factory=set, init=False, repr=False)
+    _closed: bool = field(default=False, init=False, repr=False)
+    _registered: bool = field(default=False, init=False, repr=False)
+
+    def _control(self, args: Sequence[str], *, timeout: float = 10) -> subprocess.CompletedProcess:
+        try:
+            return subprocess.run(
+                ["docker", *args], capture_output=True, timeout=timeout,
+                env=_docker_env(),
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise SandboxError(f"Docker control command failed ({args[0]}): {exc}") from exc
 
     def available(self) -> bool:
-        return shutil.which("docker") is not None and self._daemon_reachable()
+        try:
+            probe = self._control(["info", "--format", "{{.OSType}}"])
+            return probe.returncode == 0 and probe.stdout.strip() == b"linux"
+        except SandboxError:
+            return False
 
     def image_present(self) -> bool:
-        if shutil.which("docker") is None:
-            return False
-        probe = subprocess.run(  # noqa: S603
-            ["docker", "image", "inspect", self.image],
-            capture_output=True,
-        )
-        return probe.returncode == 0
-
-    def _daemon_reachable(self) -> bool:
         try:
-            probe = subprocess.run(  # noqa: S603
-                ["docker", "info", "--format", "{{.ServerVersion}}"],
-                capture_output=True,
-                timeout=10,
-            )
-        except (OSError, subprocess.TimeoutExpired):  # pragma: no cover - env dependent
+            return self._control(["image", "inspect", self.image]).returncode == 0
+        except SandboxError:
             return False
-        return probe.returncode == 0
 
     def build_argv(
-        self,
-        argv: Sequence[str],
-        *,
-        workspace_root: Path,
-        env: dict[str, str] | None = None,
-        name: str | None = None,
+        self, argv: Sequence[str], *, workspace_root: Path,
+        env: dict[str, str] | None = None, name: str | None = None,
     ) -> list[str]:
-        """Assemble the ``docker run`` invocation. Pure, so it is testable.
-
-        ``name`` is supplied by :meth:`run` so a timed-out container can be
-        stopped by name; it is left out when not asked for, keeping this
-        function deterministic for the argv tests.
-        """
+        """Build a persistent container launch. Only this root crosses the boundary."""
         root = _require_workspace_root(workspace_root)
-        command = ["docker", "run", "--rm"]
+        command = ["docker", "run", "--detach", "--init", "--pull=never"]
         if name is not None:
-            command += ["--name", name]
+            command += ["--name", name, "--label", "agentevo.sandbox=true"]
         command += [
-            "--interactive",
-            "--network",
-            "bridge" if self.network_enabled else "none",
-            "--memory",
-            self.memory_limit,
-            "--cpus",
-            self.cpu_limit,
-            "--pids-limit",
-            str(self.pids_limit),
-            "--workdir",
-            "/workspace",
-            "--volume",
-            f"{root}:/workspace",
-            "--tmpfs",
-            "/tmp:rw,size=64m",
+            "--network", "bridge" if self.network_enabled else "none",
+            "--memory", self.memory_limit, "--cpus", self.cpu_limit,
+            "--pids-limit", str(self.pids_limit),
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+            "--workdir", "/workspace",
+            "--volume", f"{root}:/workspace",
+            "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m",
         ]
         if self.read_only_root:
             command += ["--read-only"]
-        command += ["--env", "HOME=/workspace"]
+        command += ["--env", "HOME=/workspace", "--env", "PYTHONDONTWRITEBYTECODE=1"]
         for key, value in (env or {}).items():
             command += ["--env", f"{key}={value}"]
-        command += [self.image, *[str(part) for part in argv]]
-        return command
+        return [*command, self.image, *map(str, argv)]
+
+    def _lock_for(self, root: Path) -> threading.RLock:
+        with self._guard:
+            if self._closed:
+                raise SandboxError("Docker sandbox is closed")
+            return self._locks.setdefault(root, threading.RLock())
+
+    def _remove(self, root: Path) -> None:
+        name = self._containers.get(root)
+        if name is None:
+            return
+        # A failed removal must never allow this possibly still-running
+        # container to be reused. The next call retries cleanup first.
+        self._poisoned.add(root)
+        result = self._control(["rm", "--force", name], timeout=20)
+        if result.returncode and b"No such container" not in result.stderr:
+            raise SandboxError(f"Cannot stop container {name}: {_decode(result.stderr)[0]}")
+        del self._containers[root]
+        self._poisoned.discard(root)
+
+    def _ensure_container(self, root: Path) -> str:
+        if root in self._poisoned:
+            self._remove(root)
+        if root in self._containers:
+            name = self._containers[root]
+            probe = self._control(["inspect", "--format", "{{.State.Running}}", name])
+            if probe.returncode == 0 and probe.stdout.strip() == b"true":
+                return name
+            self._remove(root)
+        if not self.available():
+            raise SandboxError("Docker Linux engine is unavailable; start Docker Desktop. No host fallback is permitted.")
+        if not self.image_present():
+            raise SandboxError(
+                f"Sandbox image {self.image!r} is missing. Build it with: "
+                "docker build -t agentevo-sandbox:latest sandbox"
+            )
+        name = f"agentevo-{uuid.uuid4().hex}"
+        self._containers[root] = name
+        with self._guard:
+            if not self._registered:
+                atexit.register(self.close)
+                self._registered = True
+        command = self.build_argv(
+            [self.python_executable, "-c", "import time; time.sleep(10**9)"],
+            workspace_root=root, name=name,
+        )
+        try:
+            launch = self._control(command[1:], timeout=max(1, self.startup_grace_sec))
+            if launch.returncode:
+                raise SandboxError(f"Cannot create sandbox: {_decode(launch.stderr)[0]}")
+        except BaseException:
+            self._remove(root)
+            raise
+        return name
 
     def run(
-        self,
-        argv: Sequence[str],
-        *,
-        workspace_root: Path,
-        timeout: float = DEFAULT_TIMEOUT_SEC,
-        env: dict[str, str] | None = None,
+        self, argv: Sequence[str], *, workspace_root: Path,
+        timeout: float = DEFAULT_TIMEOUT_SEC, env: dict[str, str] | None = None,
     ) -> ExecResult:
         if not argv:
             raise SandboxError("empty argv")
-        if not self.available():
-            raise SandboxError("docker is not available on this host")
-        if not self.image_present():
-            raise SandboxError(
-                f"image {self.image!r} is not present; pull it before using the "
-                f"container backend"
+        timeout = _clamp_timeout(timeout)
+        root = _require_workspace_root(workspace_root)
+        with self._lock_for(root):
+            with self._guard:
+                if self._closed:
+                    raise SandboxError("Docker sandbox is closed")
+            name = self._ensure_container(root)
+            command = ["docker", "exec", "--workdir", "/workspace"]
+            for key, value in (env or {}).items():
+                command += ["--env", f"{key}={value}"]
+            # argv is container-native: never use a host interpreter path here.
+            command += [name, *map(str, argv)]
+            try:
+                code, out, err, duration, timed_out = _run_with_timeout(
+                    command, cwd=root, env=_docker_env(), timeout=timeout,
+                    on_timeout=lambda: self._remove(root),
+                )
+            except BaseException:
+                self._remove(root)
+                raise
+            stdout, cut_a = _decode(out)
+            stderr, cut_b = _decode(err)
+            return ExecResult(
+                ok=(code == 0 and not timed_out), exit_code=code,
+                stdout=stdout, stderr=stderr, duration_sec=duration,
+                backend=self.name, timed_out=timed_out, truncated=cut_a or cut_b,
+                argv=tuple(map(str, argv)),
             )
 
-        # A name is what makes the timeout enforceable: the process we start is
-        # the docker *client*, so killing it does not stop the container.
-        name = f"agentevo-{uuid.uuid4().hex[:12]}"
-        full = self.build_argv(
-            argv, workspace_root=workspace_root, env=env, name=name
-        )
-        # The container is given a generous timeout; the inner command's own
-        # timeout is the caller's business for now.
-        exit_code, out, err, duration, timed_out = _run_with_timeout(
-            full,
-            cwd=_require_workspace_root(workspace_root),
-            env=_scrub_env(None, home=_require_workspace_root(workspace_root)),
-            timeout=_clamp_timeout(timeout) + self.startup_grace_sec,
-            on_timeout=lambda: self._kill_container(name),
-        )
-        stdout, cut_a = _decode(out)
-        stderr, cut_b = _decode(err)
-        return ExecResult(
-            ok=(exit_code == 0 and not timed_out),
-            exit_code=exit_code,
-            stdout=stdout,
-            stderr=stderr,
-            duration_sec=duration,
-            backend=self.name,
-            timed_out=timed_out,
-            truncated=cut_a or cut_b,
-            argv=tuple(str(part) for part in argv),
-        )
+    def close(self) -> None:
+        with self._guard:
+            self._closed = True
+            locks = list(self._locks.items())
+        errors = []
+        for root, lock in locks:
+            with lock:
+                try:
+                    self._remove(root)
+                except SandboxError as exc:
+                    errors.append(str(exc))
+        if errors:
+            raise SandboxError("; ".join(errors))
+        if self._registered:
+            atexit.unregister(self.close)
+            self._registered = False
 
-    def _kill_container(self, name: str) -> None:
-        """Stop the container that a timed-out ``docker run`` left behind.
+    def __enter__(self) -> "DockerSandbox":
+        return self
 
-        ``_run_with_timeout`` kills the process group of the command it started,
-        and what it starts here is the docker *client*. Sending it SIGKILL
-        detaches the client; the container keeps running until its own command
-        finishes. Measured: after a call reported ``timed_out=True`` the
-        container was still up, and the file it was about to write appeared in
-        the mounted workspace 35 seconds later -- so the harness reported a
-        command dead while it was still mutating the workspace underneath the
-        next agent step.
-        """
-        for action in (["docker", "kill", name], ["docker", "rm", "--force", name]):
-            try:
-                subprocess.run(  # noqa: S603
-                    action, capture_output=True, timeout=20
-                )
-            except (OSError, subprocess.TimeoutExpired):  # pragma: no cover - env
-                continue
+    def __exit__(self, *exc: object) -> None:
+        self.close()
 
 
-# ---------------------------------------------------------------------------
-# selection
-# ---------------------------------------------------------------------------
-def choose_sandbox(prefer: str = "auto") -> Sandbox:
-    """Pick a backend.
-
-    ``auto`` takes the strongest backend that is ready: the container when the
-    runtime and image are both present, then the Seatbelt profile when the host
-    offers one, and only then the convention-only subprocess backend. Callers
-    that care about the guarantee should name a backend explicitly and handle
-    the error rather than rely on the ordering.
-    """
-    if prefer == "docker":
+def choose_sandbox(prefer: str = "docker") -> Sandbox:
+    """Docker on every host; old automatic preferences are safe aliases."""
+    if prefer in {"docker", "auto", "guarded"}:
         return DockerSandbox()
-    if prefer == "subprocess":
-        return SubprocessSandbox()
-    if prefer == "seatbelt":
-        return SeatbeltSandbox()
-    if prefer == "guarded":
-        # The default for anything that runs real work: take the kernel-enforced
-        # blacklist when the host offers one, and fall back to the convention
-        # backend rather than refuse to start. Named separately from "auto"
-        # because "auto" prefers the container, and a container per command is
-        # too slow for the evaluation harness.
-        seatbelt = SeatbeltSandbox()
-        return seatbelt if seatbelt.available() else SubprocessSandbox()
-    if prefer != "auto":
-        raise SandboxError(f"unknown sandbox preference: {prefer!r}")
-
-    docker = DockerSandbox()
-    if docker.available() and docker.image_present():
-        return docker
-    seatbelt = SeatbeltSandbox()
-    if seatbelt.available():
-        return seatbelt
-    return SubprocessSandbox()
+    raise SandboxError(
+        f"unsupported sandbox {prefer!r}; use 'docker' (Linux containers on all hosts)"
+    )
 
 
 def describe_backends() -> list[dict]:
-    """A small inventory, used by the report and the diagnostics command."""
     docker = DockerSandbox()
-    seatbelt = SeatbeltSandbox()
-    return [
-        {
-            "name": "subprocess",
-            "available": True,
-            "isolation": "convention only (cwd + scrubbed env + timeout) -- no "
-            "filesystem boundary; an agent can read the repository and its own "
-            "answer key",
-        },
-        {
-            "name": "seatbelt",
-            "available": seatbelt.available(),
-            "isolation": "kernel-enforced path blacklist (sandbox-exec); hides "
-            "the home tree, re-allows the workspace",
-        },
-        {
-            "name": "docker",
-            "available": docker.available(),
-            "image_present": docker.image_present(),
-            "image": docker.image,
-            "isolation": "container (mount, no network, resource caps)",
-        },
-    ]
+    return [{
+        "name": "docker", "available": docker.available(),
+        "image_present": docker.image_present(), "image": docker.image,
+        "isolation": "one reusable Linux container per workspace; no network by default",
+    }]
 
 
 def quote(argv: Iterable[str]) -> str:

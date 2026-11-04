@@ -62,32 +62,35 @@ def run_size(size: int, base: Path, tasks: int) -> dict:
         base / f"team-{size}",
         teammates=teammates_for(size),
     )
-    specs = load_dev_set()[:tasks] if tasks else load_dev_set()
-    scenario.run_specs(specs, run_label=f"n{size}", distill_every=0)
+    try:
+        specs = load_dev_set()[:tasks] if tasks else load_dev_set()
+        scenario.run_specs(specs, run_label=f"n{size}", distill_every=0)
 
-    views = []
-    for member in scenario.team.roster():
-        if member.is_lead:
-            continue
-        views.append(len(scenario.room.render_for(member.name)))
+        views = []
+        for member in scenario.team.roster():
+            if member.is_lead:
+                continue
+            views.append(len(scenario.room.render_for(member.name)))
 
-    records = scenario.metrics.records()
-    workers = len(views)
-    return {
-        "size": size,
-        "messages": scenario.room.stats()["messages"],
-        "view_chars_mean": statistics.fmean(views) if views else 0.0,
-        "view_chars_max": max(views) if views else 0,
-        # Per-agent context is bounded by the window; the *total* context the
-        # team spends reading the same transcript is not.
-        "aggregate_chars": (statistics.fmean(views) if views else 0.0) * workers,
-        "window": DEFAULT_VIEW_LIMIT,
-        "saturated": scenario.room.stats()["messages"] > DEFAULT_VIEW_LIMIT,
-        "tool_calls": statistics.fmean(r.num_tool_calls for r in records)
-        if records
-        else 0.0,
-        "runs": len(records),
-    }
+        records = scenario.metrics.records()
+        workers = len(views)
+        return {
+            "size": size,
+            "messages": scenario.room.stats()["messages"],
+            "view_chars_mean": statistics.fmean(views) if views else 0.0,
+            "view_chars_max": max(views) if views else 0,
+            # Per-agent context is bounded by the window; the *total* context the
+            # team spends reading the same transcript is not.
+            "aggregate_chars": (statistics.fmean(views) if views else 0.0) * workers,
+            "window": DEFAULT_VIEW_LIMIT,
+            "saturated": scenario.room.stats()["messages"] > DEFAULT_VIEW_LIMIT,
+            "tool_calls": statistics.fmean(r.num_tool_calls for r in records)
+            if records
+            else 0.0,
+            "runs": len(records),
+        }
+    finally:
+        scenario.close()
 
 
 def render(rows: list[dict], *, tasks: int) -> str:

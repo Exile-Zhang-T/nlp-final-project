@@ -148,7 +148,20 @@ class Scenario:
     tracer: Tracer
     use_memory: bool = True
     teammates: tuple[tuple[str, tuple[str, ...]], ...] = DEFAULT_TEAMMATES
+    create_member: Callable | None = field(default=None, repr=False)
     _created_at: float = field(default=0.0, repr=False)
+
+    def close(self) -> None:
+        """Release execution containers without deleting artefacts or messages."""
+        close = getattr(self.sandbox, "close", None)
+        if close is not None:
+            close()
+
+    def __enter__(self) -> "Scenario":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
 
     def run_specs(
         self,
@@ -172,6 +185,10 @@ class Scenario:
 
     def memory_stats(self) -> dict:
         return {name: memory.stats() for name, memory in self.memories.items()}
+
+    def run_goal(self, goal: str, **kwargs):
+        from .goals import run_goal
+        return run_goal(self, goal, **kwargs)
 
     def room_stats(self) -> dict:
         return self.room.stats()
@@ -205,10 +222,11 @@ def build_scenario(
     use_memory: bool = True,
     teammates: Iterable[tuple[str, Iterable[str]]] = DEFAULT_TEAMMATES,
     llm_factory: Callable[[str], LLM] | None = None,
+    lead_llm: LLM | None = None,
     evolver_llm: LLM | None = None,
     max_steps: int = 12,
     clean: bool = True,
-    sandbox: str | Sandbox = "guarded",
+    sandbox: str | Sandbox = "docker",
     human: HumanChannel | None = None,
     search: SearchBackend | None = None,
     allow_network: bool = False,
@@ -237,12 +255,9 @@ def build_scenario(
     ``use_memory=False`` is the ablation configuration: agents still record
     episodes (so nothing else changes) but never retrieve from them.
 
-    The sandbox defaults to ``"guarded"``: a kernel-enforced path blacklist
-    (macOS ``sandbox-exec``) when the host offers one, and the convention-only
-    subprocess backend otherwise. The default used to be ``"subprocess"``, and
-    that is how a real-model run came to read its own answer key out of
-    ``src/agentevo/tasks.py``. Pass ``"docker"`` for a full boundary, or
-    ``"auto"`` to take the container whenever one is ready.
+    Docker is the execution boundary on all hosts. Only private workspaces
+    are mounted; messages, memory and the LLM remain on the host. Use this
+    scenario as a context manager, or call close() after the final run_specs.
     """
     base = Path(base_dir).expanduser().resolve()
     if clean:
@@ -303,7 +318,9 @@ def build_scenario(
     # what makes "why was this run slow" answerable without editing code first.
     tracer = Tracer()
 
-    for name, skills in teammate_specs:
+    def create_member(name, skills):
+        factory = llm_factory or (lambda _name: RuleLLM(make_responder(), name="mock"))
+        model = factory(name)
         team.add_member(name, role="teammate", skills=skills)
         room.join(name, role="teammate")
         workspace = registry.for_agent(name)
@@ -317,7 +334,7 @@ def build_scenario(
         factory = llm_factory or (lambda _name: RuleLLM(make_responder(), name="mock"))
         agents[name] = Agent(
             name,
-            factory(name),
+            model,
             workspace,
             memory=federation,
             tools=tools,
@@ -342,6 +359,9 @@ def build_scenario(
             memory_top_k=memory_top_k,
         )
 
+    for name, skills in teammate_specs:
+        create_member(name, skills)
+
     metrics = Metrics(base / "metrics" / "runs.jsonl")
     # Distillation is per-agent: each teammate's episodes become that
     # teammate's own lessons, which is what requirement 2.2 asks for.
@@ -359,7 +379,7 @@ def build_scenario(
     orchestrator = Orchestrator(
         team,
         agents,
-        lead_llm=None,
+        lead_llm=lead_llm,
         evolver=evolver,
         metrics=metrics,
         room=room,
@@ -384,6 +404,7 @@ def build_scenario(
         tracer=tracer,
         use_memory=use_memory,
         teammates=teammate_specs,
+        create_member=create_member,
     )
 
 

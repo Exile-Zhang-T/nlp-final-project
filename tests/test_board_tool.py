@@ -406,7 +406,7 @@ def test_a_run_can_only_touch_the_task_it_was_handed(tmp_path: Path) -> None:
         tmp_path / "run",
         teammates=(("solo", ("f",)),),
         llm_factory=lambda name: ScriptedLLM(list(replies), name=name),
-        sandbox="subprocess",
+        sandbox="docker",
     )
     specs = [
         TaskSpec(task_id="a", family="f", description="d", artifacts=("x.md",), min_bytes=0),
@@ -448,7 +448,7 @@ def test_an_agent_releasing_its_own_task_does_not_kill_the_run(
         tmp_path / "run",
         teammates=(("solo", ("f",)),),
         llm_factory=lambda name: ScriptedLLM(list(replies), name=name),
-        sandbox="subprocess",
+        sandbox="docker",
     )
     specs = [
         TaskSpec(task_id="a", family="f", description="d", artifacts=("x.md",), min_bytes=0),

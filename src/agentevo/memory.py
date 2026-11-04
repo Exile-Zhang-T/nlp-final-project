@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Iterator, Literal
 
+from .locking import exclusive_file_lock
 from .errors import UnknownLesson
 from .journal import TailReader, append_line
 
@@ -304,37 +305,9 @@ class AgentMemory:
     # -- concurrent writers ------------------------------------------------
     @contextmanager
     def _write_lock(self) -> Iterator[None]:
-        """Serialise a write against other *processes* sharing this store.
-
-        The ids in this store (``ep-00001``, ``ls-0001``, ``sk-0001``) are
-        derived from the log, so the decision has to sit in the same critical
-        section as the append. Two processes that each project an empty log
-        both compute ``ls-0001``; the replay keeps the last event per id, so one
-        lesson vanishes -- and any feedback naming the lost id is then replayed
-        onto the survivor, which is exactly the desynchronisation the derived
-        design claims to make impossible.
-
-        Measured before this existed: four processes over one store were all
-        handed ``ls-0001``, four events landed on disk, and a fresh load saw one
-        lesson -- three statements silently gone.
-
-        ``flock`` is advisory and POSIX-only; where it is unavailable the
-        guarantee is process-local, which is what it was before. Readers do not
-        take the lock: an append is a single ``write`` of one line, so a reader
-        sees the store either wholly before or wholly after it.
-        """
-        try:
-            import fcntl
-        except ImportError:  # pragma: no cover - Windows
+        """Serialise the complete read-modify-write on every supported OS."""
+        with exclusive_file_lock(self.root / ".memory.lock"):
             yield
-            return
-        lock_path = self.root / ".memory.lock"
-        with lock_path.open("a+") as handle:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
     # -- loading -----------------------------------------------------------
     def _reset_state(self) -> None:

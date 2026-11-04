@@ -8,12 +8,12 @@ NLP 期末项目（MAIE5221 / ARIN5202）：一个**与任何 agent 框架解耦
 
 - **团队协作**：Lead + 命名队友；持久邮箱（离线成员消息排队、恢复后送达）；带依赖关系与版本校验（CAS）的共享任务板
 - **群聊 + 私聊两种拓扑**：`post_message` 的 `target="team"` 广播到共享转录，写成员名则走邮箱私聊——**两者互斥，私聊不会退化成广播**。agent 在每条子任务开始时读取并确认收件箱
-- **实验控制**：`--no-room` / `--no-inbox` 可以按住这两条内容通道，`--sandbox docker` 换真实执行边界，`--repeats` 重复整轮，报告会自动警告"召回覆盖率过低"和"某个任务族被步数预算卡住"
+- **实验控制**：`--no-room` / `--no-inbox` 可以按住这两条内容通道，`--sandbox docker` 使用统一容器执行边界，`--repeats` 重复整轮，报告会自动警告"召回覆盖率过低"和"某个任务族被步数预算卡住"
 - **存储可靠性**：追加日志**耐久写入**（flush + fsync）、**容错读取**（坏行进 `.corrupt` 并计数、不静默吞）、**写入代价与历史无关**（实测 0.2 ms/次，改前 100→2000 条会从 0.42 涨到 8.81 ms）；`PYTHONPATH=src python -m agentevo.doctor` 可体检与修复
 - **交付汇总**：`--handover DIR` 把一次运行的全部产出物按 task id 分命名空间收集起来并生成 `manifest.md`——每 agent 独立目录是 2.2 的要求，但没有汇总层它就不是交付物
 - **同能力轮转**：多个队友具备同一能力时轮流接手，而不是永远派给第一个；这也是"团队规模"这个变量能真正连上通信开销实验的前提
 - **按能力委派**：Lead 按任务的 family 匹配队友的技能标签派活，并记录全过程
-- **双层隔离**：① 工作区路径守卫（拒绝绝对路径、`..` 逃逸、符号链接逃逸）；② 执行沙箱三个后端——**`sandbox-exec` 内核路径黑名单（默认）**、子进程后端、**Docker 容器后端**（只挂载工作区、默认无网络、只读根文件系统、CPU/内存/PID 限额）。⚠️ 第①层只保护文件工具，`run_command` 会绕过它；第②层的黑名单能挡住真实发生过的逃逸，但仍是黑名单——见下面"做不到"第一条
+- **双层隔离**：① 工作区路径守卫；② macOS / Windows 统一使用 Docker Linux 容器，只挂载指定工作区，默认无网络、只读根文件系统，并限制 CPU/内存/PID。每个 agent 的工作区复用独立容器；超时销毁对应容器，下次调用重建。消息和共享记忆留在宿主机。见 [容器边界与接口](docs/docker-runtime.md)。
 - **完整工具集（作业 2.3 四类）**：联网检索 `web_search`、文件增删改查、**执行代码** `run_command` / `run_python`、**版本控制** `git`
 - **Human-in-the-Loop**：agent 遇到歧义主动暂停提问；不可逆动作（如 `git push`）需要人类批准；每次问答写入审计日志
 - **三层记忆**：`episodes.jsonl`（情景）→ 蒸馏 → `lessons.jsonl`（语义）+ `skills/*.md`（程序性），全部纯文本
@@ -57,7 +57,7 @@ dsh 会把五个工具暴露成 `mcp__agentevo__memory_retrieve` 等。两条路
 ## 现在**不**能做到的（明确边界）
 
 - **插件接的是 dsh 的工具层与系统提示词，没有替换 dsh 的 agent loop**。团队编排仍然用 dsh 自带的 agent-team，本项目补的是记忆与进化；要替换循环得改 dsh 自己的 agent 组件，那不是这个插件要做的事
-- **⚠️ 沙箱边界是"够用"而不是"完整"**。默认的 `guarded` 走 macOS `sandbox-exec`，已能挡住真实发生过的逃逸（读源码答案、读别的运行的产物、`git rev-parse`），代价约 7 ms/次；但它是**黑名单**，不在名单里的路径（如 `/etc/passwd`）仍可读。**Linux 上 `guarded` 会退回没有边界的 `subprocess`**——这是已知缺口。要完整边界请用 `--sandbox docker`。相关测试在 `tests/test_sandbox.py`
+- **运行代码需要 Docker**：默认沙箱为 `docker`，旧 `auto` / `guarded` 配置也统一指向 Docker，不再退回宿主机执行。macOS 和 Windows 均需运行 Docker Linux 引擎，并先构建沙箱镜像。旧评测报告中的 Seatbelt 性能数据不代表当前 Docker 实现。
 - **"学习效果"只在受控条件下被证实了一部分**。干净可归因的结果只有一条：`team_convention` 家族里，两个"学生"任务关记忆 **0/4 通过**、开记忆 **4/4 通过**。至于"记忆让真实模型整体变强"——**未被证实**，因为步数预算给够之后两臂都是 100%，这套任务集测不出来
 - 容器后端已实现，但**默认不用它**（每条命令起一个容器太慢）；默认是 macOS 的 `sandbox-exec` 路径黑名单，在 Linux 上会退回没有边界的 `subprocess`
 - **默认顺序执行；`parallel` 是实验变量，不是速度开关**。`Orchestrator.run_specs(parallel=N)` 已实现并测过（4 个任务、模型每次 sleep 0.08s：0.64s → 0.32s，且断言参与线程数 ≥ 2）。但并行会改变蒸馏发生的时机：默认实验设置下 40 个任务里有 1 个结果不同，而且并行重复跑不能复现自己。所以默认是 0，harness 不传它；任务板的并发保护另测过（8 线程 / 6 进程同时抢一个任务，都恰好 1 个赢家）
@@ -74,6 +74,9 @@ conda activate agentevo     # Python 3.12 + pytest + hypothesis + httpx
 # 不装也能跑，但下面每一条都要写成 `PYTHONPATH=src python -m agentevo.…`，
 # 因为 `src/` 布局下解释器默认找不到这个包（pytest 有 conftest 兜着，命令行没有）。
 pip install -e .
+
+# 执行代码前：启动 Docker Desktop（Linux 容器），构建统一运行镜像
+docker build -t agentevo-sandbox:latest sandbox
 
 # 1. 先看这台机器实际具备哪些能力
 python harness/diagnostics.py
