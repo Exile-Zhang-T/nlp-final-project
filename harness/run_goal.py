@@ -9,7 +9,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from agentevo import HKGAILLM, build_scenario
+from agentevo import HKGAILLM, build_scenario, ConsoleChannel, UnavailableChannel
 from agentevo.goals import ClarificationRequired, PlanError
 
 
@@ -36,7 +36,8 @@ def main(argv=None):
         base = args.work_dir / (datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:8])
         with build_scenario(base, clean=False, lead_llm=HKGAILLM(),
                 llm_factory=lambda name: HKGAILLM(), max_steps=args.max_steps,
-                with_web_tools=False, allow_network=False) as scenario:
+                with_web_tools=False, allow_network=False,
+                human=ConsoleChannel() if sys.stdin.isatty() else UnavailableChannel()) as scenario:
             result = scenario.run_goal(goal, inputs=inputs, parallel=args.parallel, max_tasks=args.max_tasks,
                 max_replans=args.max_replans,
                 on_event=lambda event: print(f"[v{event['version']}] {event['message']}", flush=True))

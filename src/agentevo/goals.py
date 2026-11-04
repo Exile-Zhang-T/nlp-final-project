@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
+from .capabilities import prepare_change, apply_change
 from .llm import Message
 from .orchestrator import LEAD_NAME
 from .journal import append_line
@@ -178,7 +179,11 @@ def run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         "Plan the user's goal using only existing members. Interpret arbitrary wording; "
         "do not require user capability tags. Assign by task meaning, tools and skills. "
         "Create independent tasks in parallel where possible; declare every data dependency. "
-        "No new members, skills, tools, network permissions or fabricated input data. "
+        "You may propose ONE team_change per plan if capabilities are insufficient: "
+        '{"action":"create" or "add_skill","agent":"name","reason":"why",'
+        '"skill":"skill name","procedure":"concrete steps, inputs, outputs and checks"}. '
+        "All changes require explicit human approval. Prefer existing members. "
+        "No new tools, network permissions or fabricated input data. "
         "Ask questions only if essential information is missing. All deliverables must cover "
         "the original goal. Documents are Markdown/text; code files are allowed. "
         "Acceptance criteria must be specific and include execution evidence if requested. "
@@ -192,7 +197,13 @@ def run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
     for attempt in range(3):
         raw = lead.complete(messages)
         try:
-            plan = validate_plan(_json_reply(raw), scenario.agents, max_tasks)
+            proposed = _json_reply(raw)
+            change = prepare_change(scenario, proposed.get("team_change"))
+            candidates = set(scenario.agents)
+            if change and change["action"] == "create":
+                candidates.add(change["agent"])
+            plan = validate_plan(proposed, candidates, max_tasks)
+            apply_change(scenario, change)
             break
         except ClarificationRequired:
             raise
@@ -338,7 +349,7 @@ def run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
             return False
         decisions += 1  # invalid, keep and stop responses consume the same budget
         emit("lead_deciding", f"Lead 正在处理执行反馈（第 {decisions}/{max_replans} 次调整决策）。")
-        payload = {"goal": goal, "plan": plan, "members": roster, "inputs": inputs,
+        payload = {"goal": goal, "plan": plan, "members": [{"name": n, "skills": [s.name for s in scenario.memories[n].skills()], "tools": a.tools.names()} for n, a in scenario.agents.items()], "inputs": inputs,
                    "feedback": feedback, "results": records}
         try:
             if len(json.dumps(payload)) > 150_000:
@@ -366,7 +377,12 @@ def run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                 return False
             if action != "replan":
                 raise PlanError("unknown feedback action")
-            revised = validate_revision(plan, decision, records, scenario.agents, max_tasks, seen_plans)
+            change = prepare_change(scenario, decision.get("team_change"))
+            candidates = set(scenario.agents)
+            if change and change["action"] == "create":
+                candidates.add(change["agent"])
+            revised = validate_revision(plan, decision, records, candidates, max_tasks, seen_plans)
+            apply_change(scenario, change)
             new_ids = {k: board_ids[k] for k, r in records.items() if r["status"] == "success"}
             created = []
             try:
@@ -405,6 +421,10 @@ def run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                  f"调整 {changes['changed']}；撤销 {changes['removed']}。{assignments}。"
                  "已完成结果继续保留。", **changes, tasks=affected)
             return True
+        except ClarificationRequired as exc:
+            stopped = True
+            emit("needs_attention", str(exc))
+            return False
         except Exception as exc:
             emit("replan_rejected", f"计划调整未应用：{type(exc).__name__}: {exc}")
             return False

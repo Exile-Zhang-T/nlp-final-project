@@ -121,8 +121,7 @@ results. Model output cannot grant network access or new tools.
 
 ## Scope and limits
 
-There are no new members, automatic skill acquisition, restart recovery or blind
-automatic retries. Lead may retry corrected work through a validated new plan.
+There is no restart recovery or blind automatic retry. Lead may retry corrected work through a validated new plan.
 The planner still makes fallible semantic
 decisions. Structural checks are deterministic; substantive acceptance uses LLM
 review of evidence and can be wrong. This is not a universal program-test runner:
@@ -130,3 +129,40 @@ when a task requires runnable code, request tests and execution evidence explici
 Generated test claims alone are not independent proof of correctness. Input and
 review payload budgets are 100,000 characters each; oversized review evidence
 fails rather than being silently truncated.
+
+
+## Human-approved skills and dynamic teams
+
+Initial plans and replanning decisions may include one `team_change` object:
+
+```json
+{"action":"create","agent":"analyst","reason":"Need data analysis",
+ "skill":"analysis","procedure":"Read input, calculate totals, verify, write report."}
+```
+
+Use `add_skill` for an existing member. Procedures must explain concrete steps,
+inputs, outputs and checks. New agents and all new procedures require explicit
+human approval (conservatively including small additions); loading existing
+memory does not ask again. This is procedural guidance, not model training or
+proof of expertise. Procedures stay in the member's own memory and are included
+in its instructions; existing feedback mechanisms can evaluate their use later.
+
+The Lead posts the exact proposal in the Room, then the human channel asks for
+`yes`/`no`. An interactive CLI attaches ConsoleChannel automatically. Noninteractive
+runs, missing responses, empty responses and refusal do not authorize changes.
+Initial approval issues return a clarification request; during execution they
+return `needs_attention`. Resubmit with an available human channel to proceed.
+Approval decisions are recorded in `human/capability-approvals.jsonl`.
+
+Changes apply only before execution or after current workers drain. Completed
+work stays unchanged. A revised graph is validated against proposed membership
+before asking for approval. Each plan allows at most one capability proposal;
+the existing replanning budget and team member cap prevent unlimited expansion.
+
+New agents reuse the scenario's model factory and tool/security configuration,
+but have separate model clients, workspaces and memory. They join the Room,
+scheduler and evolution registry. No proposal can grant tools, network access
+or Git push rights. Creation failure stops that proposal; it is not permission
+to silently choose an unapproved alternative. There is no browser approval UI
+in this change: the Room records messages and the interactive terminal receives
+answers through the HumanChannel interface.

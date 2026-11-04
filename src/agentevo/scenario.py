@@ -148,6 +148,7 @@ class Scenario:
     tracer: Tracer
     use_memory: bool = True
     teammates: tuple[tuple[str, tuple[str, ...]], ...] = DEFAULT_TEAMMATES
+    create_member: Callable | None = field(default=None, repr=False)
     _created_at: float = field(default=0.0, repr=False)
 
     def close(self) -> None:
@@ -317,7 +318,9 @@ def build_scenario(
     # what makes "why was this run slow" answerable without editing code first.
     tracer = Tracer()
 
-    for name, skills in teammate_specs:
+    def create_member(name, skills):
+        factory = llm_factory or (lambda _name: RuleLLM(make_responder(), name="mock"))
+        model = factory(name)
         team.add_member(name, role="teammate", skills=skills)
         room.join(name, role="teammate")
         workspace = registry.for_agent(name)
@@ -331,7 +334,7 @@ def build_scenario(
         factory = llm_factory or (lambda _name: RuleLLM(make_responder(), name="mock"))
         agents[name] = Agent(
             name,
-            factory(name),
+            model,
             workspace,
             memory=federation,
             tools=tools,
@@ -355,6 +358,9 @@ def build_scenario(
             system_notes=system_notes,
             memory_top_k=memory_top_k,
         )
+
+    for name, skills in teammate_specs:
+        create_member(name, skills)
 
     metrics = Metrics(base / "metrics" / "runs.jsonl")
     # Distillation is per-agent: each teammate's episodes become that
@@ -398,6 +404,7 @@ def build_scenario(
         tracer=tracer,
         use_memory=use_memory,
         teammates=teammate_specs,
+        create_member=create_member,
     )
 
 
