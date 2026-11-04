@@ -1,4 +1,4 @@
-# Natural-language goals (stage 1)
+# Natural-language goals with Lead feedback
 
 The new entry point accepts free text without `family` or `assignee` fields.
 It uses HKGAI for the Lead and existing researcher/engineer/writer members.
@@ -45,13 +45,61 @@ to 3 and is bounded to 1..16. Each invocation creates a new directory under
    input directory. Unique run/task path prefixes prevent prior outputs from
    silently satisfying new work. Members do not read each other's private roots.
 5. A final review checks the original goal against all published results to catch
-   omissions in the plan. Any failed/blocked task or failed final review prevents
-   overall success. Exit code 0 means accepted, 1 means unsuccessful execution.
+   omissions in the plan. Lead may add missing work after a failed final review.
+   Unresolved failures prevent success. Exit code 0 means accepted, 1 means
+   unsuccessful execution, and 2 means user attention is required.
 
 Evidence is written beneath the run's `metrics/goals/<id>/` directory:
 `plan.json`, `tasks.json`, `result.json` and `artifacts/<task>/<file>`.
 Per-task review decisions are distinct from the final overall decision. The
 task-board events and individual agent memories remain available as usual.
+
+## Lead feedback and bounded replanning
+
+The scheduler waits for completion events; it does not poll the model while
+workers are busy. Task failure, review-detected decomposition problems, or failed
+final acceptance trigger a Lead decision. Successful routine task completion
+does not trigger a new planning call. Feedback is currently collected at task
+completion/verification boundaries, not in the middle of a tool command.
+
+On significant feedback, stop dispatching new work and let already-running
+tasks finish. The Lead then chooses `keep`, `replan`, or `stop` with a reason.
+All worker reviews and Lead decisions serialize access to the Lead model.
+There are no concurrent model requests modifying the shared plan.
+
+Anti-churn rules:
+
+- `--max-replans` defaults to 2 (allowed 0..5). This bounds **decision attempts**,
+  including keep, invalid proposals and stop; 0 disables this feature.
+- Coalesce feedback while workers drain and deduplicate it within a plan version.
+- Completed tasks and their verified outputs are immutable and reused.
+- Reject identical/previous plans, explanation-only changes, unchanged retries
+  of failed tasks, and removal of existing acceptance criteria from retained tasks.
+- Validate every new graph before applying it. A failed/invalid decision leaves
+  the existing plan in place; there is no unbounded repair loop during execution.
+- New versions use distinct worker output paths. Superseded unfinished board
+  entries are cancelled and replaced; completed entries retain their IDs.
+
+The task count limit applies to each complete plan, including retained completed
+tasks. With R allowed decisions and T tasks, at most (R+1)*T task attempts can be
+dispatched. The final check still uses the original goal, even if Lead replaces
+or removes an obsolete task. A `stop` decision returns `needs_attention`; there
+is no automatic resume yet.
+
+## User-visible updates
+
+The same notifications are sent to the project's shared Room as Lead messages,
+printed immediately by the CLI (`flush=True`), and persisted in `events.jsonl`.
+They show task starts/results, waiting, decision reasons, budget exhaustion and
+versioned changes (added/removed/changed IDs, new owners and dependencies).
+`plan.json` holds the latest plan; `plan-vN.json` and `tasks-vN.json` preserve
+prior plans and execution evidence when a change is applied.
+
+Python callers can pass `on_event=callback` to `scenario.run_goal`. Each event
+includes sequence, UTC timestamp, kind, version and message plus relevant task
+details. Observer exceptions cannot abort a run, and callbacks receive detached
+data. Keep callbacks short/nonblocking. A future UI can stream these callbacks
+or read Room/events; this change does not add a browser UI or external messenger.
 
 ## Python interface
 
@@ -73,8 +121,9 @@ results. Model output cannot grant network access or new tools.
 
 ## Scope and limits
 
-This is stage 1: no new members, automatic skill acquisition, replanning, restart
-recovery or automatic task retry. The planner still makes fallible semantic
+There are no new members, automatic skill acquisition, restart recovery or blind
+automatic retries. Lead may retry corrected work through a validated new plan.
+The planner still makes fallible semantic
 decisions. Structural checks are deterministic; substantive acceptance uses LLM
 review of evidence and can be wrong. This is not a universal program-test runner:
 when a task requires runnable code, request tests and execution evidence explicitly.

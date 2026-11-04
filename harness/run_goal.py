@@ -23,6 +23,7 @@ def main(argv=None):
     parser.add_argument("--parallel", type=int, default=3)
     parser.add_argument("--max-tasks", type=int, default=12)
     parser.add_argument("--max-steps", type=int, default=12)
+    parser.add_argument("--max-replans", type=int, default=2, help="bounded feedback decisions; 0 disables replanning")
     args = parser.parse_args(argv)
     try:
         goal = args.goal if args.goal is not None else args.goal_file.read_text(encoding="utf-8-sig")
@@ -36,9 +37,11 @@ def main(argv=None):
         with build_scenario(base, clean=False, lead_llm=HKGAILLM(),
                 llm_factory=lambda name: HKGAILLM(), max_steps=args.max_steps,
                 with_web_tools=False, allow_network=False) as scenario:
-            result = scenario.run_goal(goal, inputs=inputs, parallel=args.parallel, max_tasks=args.max_tasks)
+            result = scenario.run_goal(goal, inputs=inputs, parallel=args.parallel, max_tasks=args.max_tasks,
+                max_replans=args.max_replans,
+                on_event=lambda event: print(f"[v{event['version']}] {event['message']}", flush=True))
         print(f"Outcome: {result.outcome}\nEvidence: {result.directory}\nReview: {result.review['detail']}")
-        return 0 if result.outcome == "success" else 1
+        return 0 if result.outcome == "success" else (2 if result.outcome == "needs_attention" else 1)
     except ClarificationRequired as exc:
         print(f"Clarification needed: {exc}", file=sys.stderr)
         return 2

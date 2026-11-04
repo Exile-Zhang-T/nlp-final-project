@@ -6,6 +6,7 @@ import pytest
 
 from agentevo import ScriptedLLM, build_scenario
 from agentevo.goals import ClarificationRequired, PlanError, validate_plan
+from agentevo.goals import validate_revision, _plan_signature
 
 
 def task(ident, owner="engineer", deps=()):
@@ -167,3 +168,148 @@ def test_preexisting_output_cannot_satisfy_new_goal(tmp_path):
         result = scenario.run_goal("Produce a fresh result")
         assert result.outcome == "failure"
         assert result.tasks["a"]["artifacts"] == {}
+
+
+def decision(rows=None, action="replan", reason="Correct decomposition based on observed feedback"):
+    return json.dumps(dict(action=action, reason=reason, tasks=rows))
+
+
+def test_replan_drains_running_tasks_reuses_success_and_notifies(tmp_path):
+    a, b = task("a", "engineer"), task("b", "researcher")
+    c = task("c", "writer", ["a", "b"])
+    fixed_a = {**a, "description": "Use a corrected method"}
+    lead = ScriptedLLM([json.dumps({"tasks": [a, b, c]}), verdict(False), verdict(),
+                        decision([fixed_a, b, c]), verdict(), verdict(), verdict()])
+    events, executions = [], []
+    release_b = threading.Event()
+    def event_sink(event):
+        events.append(event)
+        if event["kind"] == "task_finished" and event["task_id"] == "a":
+            release_b.set()
+    with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
+        seen = fake_workers(scenario)
+        for agent in scenario.agents.values():
+            original = agent.run
+            def wrapped(*, task_id, _run=original, **kwargs):
+                executions.append(task_id)
+                if task_id == "b":
+                    assert release_b.wait(5)
+                return _run(task_id=task_id, **kwargs)
+            agent.run = wrapped
+        result = scenario.run_goal("Parallel work with a correction", parallel=2, on_event=event_sink)
+        assert result.outcome == "success"
+        assert executions.count("a") == 2
+        assert executions.count("b") == executions.count("c") == 1
+        assert seen["c"] == ["useful text from a", "useful text from b"]
+        changed = next(i for i, e in enumerate(events) if e["kind"] == "plan_changed")
+        b_finished = next(i for i, e in enumerate(events) if e["kind"] == "task_finished" and e["task_id"] == "b")
+        assert changed > b_finished
+        assert events[changed]["changed"] == ["a"]
+        from pathlib import Path
+        assert (Path(result.directory) / "tasks-v1.json").exists()
+        assert (Path(result.directory) / "plan-v2.json").exists()
+        saved = [json.loads(line) for line in (Path(result.directory) / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+        assert saved == events
+        assert any("计划更新为 v2" in m.content for m in scenario.room.transcript())
+
+
+@pytest.mark.parametrize("change", ["completed", "weaken", "cosmetic", "failed_retry"])
+def test_revision_constraints(change):
+    current = validate_plan({"tasks": [task("a"), task("b")]}, {"engineer"})
+    proposed = json.loads(json.dumps(current))
+    records = {}
+    if change == "completed":
+        records["a"] = {"status": "success"}
+        proposed["tasks"][0]["description"] = "different"
+    elif change == "weaken":
+        proposed["tasks"][0]["acceptance"] = ["anything is acceptable"]
+    elif change == "cosmetic":
+        proposed["tasks"][0]["assignment_reason"] = "cosmetic explanation"
+    else:
+        records["a"] = {"status": "failure"}
+        proposed["tasks"][1]["description"] = "change unrelated task"
+    with pytest.raises(PlanError):
+        validate_revision(current, proposed, records, {"engineer"}, 12, {_plan_signature(current)})
+
+
+def test_final_review_can_add_missing_work_without_rerunning_success(tmp_path):
+    a, b = task("a"), task("b", "writer", ["a"])
+    lead = ScriptedLLM([json.dumps({"tasks": [a]}), verdict(), verdict(False),
+                        decision([a, b]), verdict(), verdict()])
+    with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
+        seen = fake_workers(scenario)
+        result = scenario.run_goal("Include a summary")
+        assert result.outcome == "success"
+        assert seen["b"] == ["useful text from a"]
+        assert len(scenario.team.list_tasks()) == 2
+
+
+def test_replanning_budget_stops_repeated_failures(tmp_path):
+    a = task("a")
+    fixed_a = {**a, "description": "different method"}
+    lead = ScriptedLLM([json.dumps({"tasks": [a]}), verdict(False),
+                        decision([fixed_a]), verdict(False)])
+    events = []
+    with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
+        fake_workers(scenario)
+        result = scenario.run_goal("Difficult work", max_replans=1, on_event=events.append)
+        assert result.outcome == "failure"
+        assert len([e for e in events if e["kind"] == "lead_deciding"]) == 1
+        assert any(e["kind"] == "replan_limit" for e in events)
+        assert len(lead.calls) == 4
+
+
+def test_keep_does_not_trigger_more_decisions_for_same_failure(tmp_path):
+    lead = ScriptedLLM([json.dumps({"tasks": [task("a"), task("b", "writer", ["a"])]}),
+                        verdict(False), decision(action="keep")])
+    with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
+        fake_workers(scenario)
+        result = scenario.run_goal("Do work")
+        assert result.tasks["b"]["status"] == "blocked"
+        assert len(lead.calls) == 3
+
+
+def test_stop_requires_user_attention_and_observer_errors_are_isolated(tmp_path):
+    lead = ScriptedLLM([json.dumps({"tasks": [task("a"), task("b", "writer", ["a"])]}),
+                        verdict(False), decision(action="stop", reason="Need original data")])
+    def broken_observer(event):
+        raise RuntimeError("UI disconnected")
+    with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
+        fake_workers(scenario)
+        result = scenario.run_goal("Do work", on_event=broken_observer)
+        assert result.outcome == "needs_attention"
+        assert result.tasks["b"]["status"] == "blocked"
+
+
+def test_zero_replans_preserves_fixed_graph_behavior(tmp_path):
+    lead = ScriptedLLM([json.dumps({"tasks": [task("a")]}), verdict(False)])
+    with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
+        fake_workers(scenario)
+        assert scenario.run_goal("Do work", max_replans=0).outcome == "failure"
+        assert len(lead.calls) == 2
+
+
+def test_invalid_revision_never_mutates_task_board(tmp_path):
+    a = task("a")
+    invalid = {**a, "assignee": "imaginary_worker"}
+    lead = ScriptedLLM([json.dumps({"tasks": [a]}), verdict(False), decision([invalid])])
+    events = []
+    with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
+        fake_workers(scenario)
+        result = scenario.run_goal("Do work", on_event=events.append)
+        assert result.outcome == "failure"
+        assert len(scenario.team.list_tasks()) == 1
+        assert not any(e["kind"] == "plan_changed" for e in events)
+        assert any(e["kind"] == "replan_rejected" for e in events)
+
+
+def test_review_can_request_plan_change_even_when_task_passed(tmp_path):
+    a, b = task("a"), task("b", "writer", ["a"])
+    lead = ScriptedLLM([json.dumps({"tasks": [a]}),
+        json.dumps({"passed": True, "detail": "Missing downstream synthesis", "needs_replan": True}),
+        decision([a, b]), verdict(), verdict()])
+    with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
+        fake_workers(scenario)
+        result = scenario.run_goal("Analyze and synthesize")
+        assert result.outcome == "success"
+        assert result.tasks["b"]["status"] == "success"
