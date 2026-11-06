@@ -183,3 +183,89 @@ per-task working directory. `goal_runs` is reserved and cannot be an output name
 Replanning receives original member capability tags as well as learned skills.
 Its instructions identify structured failures as authoritative over worker claims;
 keeping a plan does not retry a failed task or unblock its dependents.
+
+### Diagnostic logging
+
+Every `Scenario.run_goal` invocation creates
+`<base>/diagnostics/<diagnostic-run-id>/diagnostics.jsonl` **before planning**.
+This includes rejected plans that never create a goal evidence directory.
+Entries have UTC timestamps and a diagnostic run ID. Worker entries also carry
+task ID, agent and plan version. Model request/response pairs share a call ID;
+requests include full messages and responses preserve raw model text. Review
+entries identify the requirement being checked. The final entry links to the
+ordinary goal evidence directory.
+
+Recorded events cover planning and repair attempts, member model calls, tool
+starts/results (arguments, output and errors), task boundaries, reviews,
+replanning, and uncaught run failures. Caught planning, action parsing, tool,
+worker and review exceptions preserve the exception type, message and Python
+traceback. No traceback locals or HTTP authorization headers are captured.
+Credential-shaped fields, bearer values and sk-prefixed keys are redacted.
+Logs contain task inputs and generated content; keep them local when sharing
+bug reports. `.eval-work` remains ignored by Git.
+
+This is application-level logging, not a raw HTTP packet log: individual retries
+inside the model transport and outputs already truncated by tools are not
+reconstructed. It does not retroactively recover earlier missing replies.
+Log writes are durable and failures are surfaced rather than silently dropping
+diagnostics. Logging does not automatically turn review errors into success or
+add new model retries.
+
+### Evidence-based review and bounded recovery
+
+Workers expose host-collected tool invocations to verification (actual arguments,
+outputs and success/error flags). These records are retained in task results and
+passed to final review and dependent-task review, separately from agent claims.
+Command results include the process exit status produced by the execution layer.
+Review still evaluates coverage and requirements; a model assertion is not proof.
+
+A worker may supplement the planned files using the exact `submission_manifest`
+path supplied in its request. This is a JSON array of at most 20 portable filenames
+relative to that task's `outputs` directory, e.g. `["smoke_test.py"]`. Files must
+exist there, pass workspace guards and stay within the evidence budget. Required
+outputs remain mandatory. Only accepted snapshots go to downstream workers;
+root backups do not substitute for undeclared files in other tasks.
+
+Reviews return `status: passed|failed|error` plus the compatible boolean `passed`.
+Malformed replies or call failures receive at most three review attempts, without
+rerunning workers. Exhaustion yields `needs_attention`; it does not trigger task
+replanning. Business-level rejection still enters bounded replanning.
+
+Replanning accepts `updates: [{"id":"task_id", "description":"...",
+"outputs":["extra.py"], "acceptance":["additional requirement"]}]` as an
+alternative to a full tasks array. The host preserves all original requirements
+and required outputs for retained tasks. Existing criteria keep their position;
+review labels them `<task>:AC-01`, etc. Successful tasks remain immutable.
+`request_human` requires both `question` and `blocking_reason`; legacy `stop`
+requires the same fields and never means successful completion. Success is
+computed only after all tasks and final review pass.
+
+### Native API protocol and independent validation
+
+HKGAI now defaults to native function calls (`tools`, `tool_choice=required`,
+`parallel_tool_calls=false`) for worker actions. Only one recognized function
+with schema-valid arguments is accepted; zero/multiple calls are rejected before
+any execution. `finish_task` is a separate function, not a claimed tool result.
+The adapter rebuilds the conversation's tool-call / `role=tool` result pairs
+from host-executed actions. Ordinary text/DSML is not interpreted as native calls.
+`HKGAILLM(native_tools=False)` explicitly selects the legacy text action mode;
+there is no silent fallback when native parsing fails.
+
+Lead planning, review and replanning use `response_format: json_schema` on HKGAI.
+`protocol.py` independently uses JSON Schema Draft 2020-12 to validate structure,
+required fields, nested argument types and allowed extra fields without coercion.
+It rejects duplicate keys, non-JSON numbers, multiple JSON documents and string
+booleans. This layer does not decide whether facts are correct, files satisfy a
+goal or a plan is sensible: existing semantic validators and acceptance retain
+those responsibilities. Custom native tools must expose a `parameters` schema.
+
+A live course gateway probe accepted both native tools and JSON Schema. The
+requested `t2_hkgai-v3_fp8_1m_e7` was reported by the server as
+`t2_hkgai-v3_fp8_1m_e10`; native logs preserve requested and served models plus
+request IDs. Capability support is not a guarantee that every response is valid,
+so local validation and bounded correction remain mandatory.
+
+Previously workers were prompted to emit one JSON action in ordinary assistant
+text. Some responses instead contained several hypothetical actions or DSML
+markup. That was a model/protocol mismatch, not evidence that those actions had
+executed. The new adapter never treats invented success text as a tool result.

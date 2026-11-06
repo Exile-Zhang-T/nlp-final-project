@@ -42,7 +42,8 @@ def test_reply_wrapped_in_prose_is_recovered() -> None:
 
 
 def test_missing_args_defaults_to_empty_object() -> None:
-    assert parse_action('{"tool": "list_files"}').args == {}
+    with pytest.raises(MalformedResponse):
+        parse_action('{"tool": "list_files"}')
 
 
 @pytest.mark.parametrize(
@@ -68,15 +69,11 @@ def test_none_reply_raises() -> None:
         parse_action(None)  # type: ignore[arg-type]
 
 
-def test_final_wins_over_tool_when_both_present() -> None:
-    """A reply carrying both fields finishes the task rather than looping."""
-    action = parse_action('{"tool": "write_file", "final": "already done"}')
-    assert action.is_final
+def test_tool_and_final_together_are_rejected() -> None:
+    with pytest.raises(MalformedResponse):
+        parse_action('{"tool":"write_file","final":"already done"}')
 
 
-# ---------------------------------------------------------------------------
-# deterministic backends
-# ---------------------------------------------------------------------------
 def test_scripted_llm_returns_replies_in_order() -> None:
     llm = ScriptedLLM(["a", "b"])
     assert llm.complete([]) == "a"

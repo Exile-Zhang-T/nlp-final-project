@@ -156,7 +156,7 @@ def test_repair_then_run_and_invalid_review_fails_closed(tmp_path):
     with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
         fake_workers(scenario)
         result = scenario.run_goal("Do work")
-        assert result.outcome == "failure"
+        assert result.outcome == "needs_attention"
         assert len(scenario.team.list_tasks()) == 1
 
 
@@ -271,7 +271,7 @@ def test_keep_does_not_trigger_more_decisions_for_same_failure(tmp_path):
 
 def test_stop_requires_user_attention_and_observer_errors_are_isolated(tmp_path):
     lead = ScriptedLLM([json.dumps({"tasks": [task("a"), task("b", "writer", ["a"])]}),
-                        verdict(False), decision(action="stop", reason="Need original data")])
+                        verdict(False), json.dumps({"action":"request_human","reason":"Need original data", "question":"Provide original data?", "blocking_reason":"Input missing"})])
     def broken_observer(event):
         raise RuntimeError("UI disconnected")
     with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
@@ -357,3 +357,71 @@ def test_canonical_wins_when_root_backup_disagrees(tmp_path):
     ws.write('goal_runs/new/outputs/result.md', 'canonical')
     _collect_outputs(ws, {'result.md': 'goal_runs/new/outputs/result.md'}, before)
     assert ws.read('result.md') == 'canonical'
+
+
+def test_review_format_retries_without_rerunning_worker(tmp_path):
+    model = ScriptedLLM([json.dumps({'tasks':[task('a')]}), '{"passed":"true"}', verdict(), verdict()])
+    with build_scenario(tmp_path/'run', lead_llm=model) as scenario:
+        seen = fake_workers(scenario)
+        result = scenario.run_goal('work', max_replans=0)
+        assert result.outcome == 'success'
+        assert list(seen) == ['a']
+
+
+def test_partial_revision_preserves_original_requirements():
+    from agentevo.goals import merge_revision
+    original = {'tasks':[task('a')]}
+    merged = merge_revision(original, {'updates':[{'id':'a','description':'Deliver test script',
+        'outputs':['test.py'], 'acceptance':['Tests are reproducible']}]})
+    row = merged['tasks'][0]
+    assert row['acceptance'] == ['Contains useful text','Tests are reproducible']
+    assert row['outputs'] == ['result.md','test.py']
+    validate_revision(original, merged, {'a':{'status':'failure'}}, {'engineer'}, 5, {_plan_signature(original)})
+
+
+def test_supplement_manifest_handoff_and_execution_review(tmp_path):
+    model = ScriptedLLM([json.dumps({'tasks':[task('a'), task('b','writer',['a'])]})]+[verdict()]*3)
+    with build_scenario(tmp_path/'run', lead_llm=model) as scenario:
+        seen = fake_workers(scenario)
+        agent = scenario.agents['engineer']
+        def run(*, description, verify, **kwargs):
+            payload=json.loads(description)
+            root=payload['output_files']['result.md'].rsplit('/',1)[0]
+            agent.workspace.write(root+'/result.md','done')
+            agent.workspace.write(root+'/test.py','assert True')
+            agent.workspace.write(payload['submission_manifest'],json.dumps(['test.py']))
+            verify.execution_evidence=[{'tool':'run_command','ok':True,'args':{'argv':['python',root+'/test.py']},'output':'[docker] exit=0'}]
+            ok,_,detail=verify(agent.workspace)
+            return SimpleNamespace(outcome='success' if ok else 'failure',error=None if ok else detail)
+        agent.run=run
+        result=scenario.run_goal('work',max_replans=0)
+        assert result.outcome=='success'
+        assert result.tasks['a']['artifacts']['test.py']=='assert True'
+        assert 'assert True' in seen['b']
+        assert result.tasks['a']['execution'][0]['ok'] is True
+
+
+def test_stop_cannot_mean_success(tmp_path):
+    model=ScriptedLLM([json.dumps({'tasks':[task('a')]}),verdict(False),
+        json.dumps({'action':'stop','reason':'Everything is complete'})])
+    events=[]
+    with build_scenario(tmp_path/'run',lead_llm=model) as scenario:
+        fake_workers(scenario)
+        result=scenario.run_goal('work',on_event=events.append)
+        assert result.outcome=='failure'
+        assert any(e['kind']=='replan_rejected' for e in events)
+
+@pytest.mark.parametrize('entry', ['../inputs/private.txt', '/etc/passwd', 'missing.py'])
+def test_supplement_cannot_escape_or_reference_missing_files(tmp_path, entry):
+    model=ScriptedLLM([json.dumps({'tasks':[task('a')]})])
+    with build_scenario(tmp_path/'run',lead_llm=model) as scenario:
+        agent=scenario.agents['engineer']
+        def run(*,description,verify,**kwargs):
+            payload=json.loads(description)
+            agent.workspace.write(payload['output_files']['result.md'],'text')
+            agent.workspace.write(payload['submission_manifest'],json.dumps([entry]))
+            verify(agent.workspace)
+        agent.run=run
+        result=scenario.run_goal('work',max_replans=0)
+        assert result.outcome=='failure'
+        assert result.tasks['a']['artifacts']=={}

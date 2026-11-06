@@ -20,6 +20,8 @@ enforceable in one place instead of case by case.
 
 from __future__ import annotations
 
+from . import diagnostics as diag
+
 import html
 import json
 import re
@@ -202,14 +204,19 @@ class ToolRegistry:
         try:
             return tool.run(args, ctx)
         except WorkspaceEscape as exc:
+            diag.failure("tool_execution", exc, tool=name, args=args)
             return ToolResult.failure(str(exc))
         except SandboxError as exc:
+            diag.failure("tool_execution", exc, tool=name, args=args)
             return ToolResult.failure(f"sandbox refused: {exc}")
         except ToolNotPermitted as exc:
+            diag.failure("tool_execution", exc, tool=name, args=args)
             return ToolResult.failure(f"refused: {exc}")
         except FileNotFoundError as exc:
+            diag.failure("tool_execution", exc, tool=name, args=args)
             return ToolResult.failure(str(exc))
         except Exception as exc:  # a broken tool must not kill the run
+            diag.failure("tool_execution", exc, tool=name, args=args)
             return ToolResult.failure(f"{type(exc).__name__}: {exc}")
 
 

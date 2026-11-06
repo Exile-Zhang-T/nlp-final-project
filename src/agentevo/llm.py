@@ -235,6 +235,16 @@ class HKGAILLM(DeepSeekLLM):
                 "HKGAILLM needs an API key: pass api_key= or set HKGAI_API_KEY"
             )
 
+    native_tools: bool = True
+
+    def complete_action(self, messages, registry):
+        from .native import action
+        return action(self, messages, registry) if self.native_tools else self.complete(messages)
+
+    def complete_structured(self, messages, schema):
+        from .native import structured
+        return structured(self, messages, schema)
+
     @property
     def name(self) -> str:
         return f"hkgai:{self.model}"
@@ -416,7 +426,8 @@ def parse_action(text: str) -> Action:
         payload = payload[start : end + 1]
 
     try:
-        data = json.loads(payload)
+        from .protocol import loads, ACTION
+        data = loads(payload, ACTION)
     except json.JSONDecodeError as exc:
         raise MalformedResponse(f"reply is not valid JSON: {exc}") from exc
 

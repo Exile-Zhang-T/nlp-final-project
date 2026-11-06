@@ -22,9 +22,10 @@ from __future__ import annotations
 import json
 import contextlib
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, asdict
 from typing import Callable, Literal
 
+from . import diagnostics as diag
 from .errors import MalformedResponse, WorkspaceEscape
 from .evolution import SAMPLE_LIMIT
 from .hitl import ApprovalPolicy, HumanChannel, Question
@@ -335,9 +336,10 @@ class Agent:
                         Message(
                             role="user",
                             content=(
-                                "Your previous reply could not be parsed. Reply with "
-                                "exactly one JSON object containing either 'tool' or "
-                                "'final'."
+                                ("Your previous reply was invalid. Return exactly ONE native function call "
+                                 "with schema-valid arguments, or finish_task when done; no text JSON or DSML."
+                                 if getattr(self.llm, "native_tools", False) else
+                                 "Your previous reply could not be parsed. Reply with exactly one JSON object containing either tool and args or final.")
                             ),
                         )
                     )
@@ -352,6 +354,7 @@ class Agent:
                     task_id=task_id,
                     agent=self.name,
                 ):
+                    diag.record("tool_started", agent=self.name, task_id=task_id, action=action)
                     invocation, asked = self._execute(
                         action,
                         task_id=task_id,
@@ -360,6 +363,7 @@ class Agent:
                     )
                 if asked:
                     questions_asked += 1
+                diag.record("tool_result", agent=self.name, task_id=task_id, invocation=invocation)
                 invocations.append(invocation)
                 messages.append(
                     Message(role="assistant", content=_render_action(action))
@@ -379,14 +383,19 @@ class Agent:
             else:
                 error = f"hit the {self.max_steps}-step budget without finishing"
         except WorkspaceEscape as exc:  # defensive: the tool layer already guards
+            diag.failure("agent_execution", exc, agent=self.name, task_id=task_id)
             error = f"workspace escape: {exc}"
         except Exception as exc:  # a tool or model failure must not kill the run
+            diag.failure("agent_execution", exc, agent=self.name, task_id=task_id)
             error = f"{type(exc).__name__}: {exc}"
 
         ok, score, detail = False, 0.0, ""
         try:
+            if getattr(verify, "capture_execution", False):
+                verify.execution_evidence = [asdict(item) for item in invocations]
             ok, score, detail = verify(self.workspace)
         except Exception as exc:
+            diag.failure("agent_verification", exc, agent=self.name, task_id=task_id)
             detail = f"verification error: {exc}"
 
         outcome = _outcome(ok, score, error)
@@ -502,10 +511,12 @@ class Agent:
 
     def _ask(self, messages: list[Message]) -> Action | None:
         """Call the model; return ``None`` when the reply cannot be parsed."""
-        raw = self.llm.complete(messages)
+        raw = None
         try:
+            raw = diag.complete(self.llm, messages, phase="worker", agent=self.name, action_registry=self.tools)
             return parse_action(raw)
-        except MalformedResponse:
+        except MalformedResponse as exc:
+            diag.failure("action_parsing", exc, agent=self.name, raw=raw)
             return None
 
     def _span(self, name: str, **fields):
