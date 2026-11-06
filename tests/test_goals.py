@@ -313,3 +313,47 @@ def test_review_can_request_plan_change_even_when_task_passed(tmp_path):
         result = scenario.run_goal("Analyze and synthesize")
         assert result.outcome == "success"
         assert result.tasks["b"]["status"] == "success"
+
+@pytest.mark.parametrize('location', ['root', 'canonical'])
+def test_output_contract_mirrors_and_hands_off(tmp_path, location):
+    lead = ScriptedLLM([json.dumps({'tasks': [task('a'), task('b', 'writer', ['a'])]})] + [verdict()] * 3)
+    with build_scenario(tmp_path / 'run', lead_llm=lead) as scenario:
+        seen = fake_workers(scenario)
+        agent = scenario.agents['engineer']
+        def run(*, description, verify, **kwargs):
+            payload = json.loads(description)
+            canonical = payload['output_files']['result.md']
+            agent.workspace.write('result.md' if location == 'root' else canonical, 'fresh evidence')
+            ok, _, detail = verify(agent.workspace)
+            assert agent.workspace.read(canonical) == agent.workspace.read('result.md') == 'fresh evidence'
+            return SimpleNamespace(outcome='success' if ok else 'failure', error=None if ok else detail)
+        agent.run = run
+        result = scenario.run_goal('Produce and combine', max_replans=0)
+        assert result.outcome == 'success'
+        assert seen['b'] == ['fresh evidence']
+
+
+def test_stale_root_backup_is_not_a_new_deliverable(tmp_path):
+    lead = ScriptedLLM([json.dumps({'tasks': [task('a')]})])
+    with build_scenario(tmp_path / 'run', lead_llm=lead) as scenario:
+        agent = scenario.agents['engineer']
+        agent.workspace.write('result.md', 'old success')
+        def run(*, verify, **kwargs):
+            ok, _, detail = verify(agent.workspace)
+            return SimpleNamespace(outcome='success' if ok else 'failure', error=None if ok else detail)
+        agent.run = run
+        result = scenario.run_goal('New task', max_replans=0)
+        assert result.outcome == 'failure'
+        assert 'missing artifact' in result.tasks['a']['review']['detail']
+
+
+def test_canonical_wins_when_root_backup_disagrees(tmp_path):
+    from agentevo.goals import _collect_outputs, _artifact_stamp
+    from agentevo.workspace import Workspace
+    ws = Workspace('test', tmp_path)
+    ws.write('result.md', 'old')
+    before = {'result.md': _artifact_stamp(ws, 'result.md')}
+    ws.write('result.md', 'wrong')
+    ws.write('goal_runs/new/outputs/result.md', 'canonical')
+    _collect_outputs(ws, {'result.md': 'goal_runs/new/outputs/result.md'}, before)
+    assert ws.read('result.md') == 'canonical'

@@ -166,3 +166,20 @@ or Git push rights. Creation failure stops that proposal; it is not permission
 to silently choose an unapproved alternative. There is no browser approval UI
 in this change: the Room records messages and the interactive terminal receives
 answers through the HumanChannel interface.
+
+### Output paths and root backups
+
+Task-scoped `goal_runs/<run>/v<version>/<task>/outputs/...` files are the
+canonical deliverables. The host mirrors them to the same relative filenames
+under the member workspace root for convenient backup access. If a worker writes
+only a root filename, the host imports it only when it was created or changed
+since that task started; an untouched backup cannot satisfy a new task. Canonical
+files win if both locations differ. Root backups represent the latest task using
+that filename; published per-task snapshots retain earlier accepted versions.
+Only verified published snapshots are copied to dependent tasks. Input paths and
+output paths in the worker request are relative to the workspace root, not to a
+per-task working directory. `goal_runs` is reserved and cannot be an output name.
+
+Replanning receives original member capability tags as well as learned skills.
+Its instructions identify structured failures as authoritative over worker claims;
+keeping a plan does not retry a failed task or unblock its dependents.
