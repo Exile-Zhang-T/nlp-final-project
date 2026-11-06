@@ -610,6 +610,27 @@ class AskUserTool:
         return ToolResult.success(f"human answered: {answer}")
 
 
+class SubmitArtifactTool:
+    name = "submit_artifact"
+    summary = 'Register a deliverable: title plus exactly one of path (existing workspace file), content (text), upstream_id (accepted dependency artifact). Optional format: md/txt/py/json/csv/js/html/css/yaml/toml. Host allocates IDs, versions, storage and manifests.'
+    policy = ToolPolicy()
+    def run(self, args, ctx):
+        submit = ctx.extra.get("submit_artifact")
+        if submit is None: return ToolResult.failure("artifact registration is unavailable outside goal tasks")
+        return ToolResult.success(json.dumps(submit(**args), ensure_ascii=False))
+
+
+class ReadMessageTool:
+    name = "read_message"
+    summary = 'Read an authorized message attachment: {"message_id":"...","channel":"room|private","offset":0,"limit":8192}'
+    policy = ToolPolicy()
+    def run(self, args, ctx):
+        reader = ctx.extra.get("read_message")
+        if reader is None: return ToolResult.failure("message reader unavailable")
+        return ToolResult.success(json.dumps(reader(args.get("channel", "room"), args["message_id"],
+            args.get("offset",0), args.get("limit",8192)), ensure_ascii=False))
+
+
 class PostMessageTool:
     """Talk to the team: the room when ``target`` is ``team``, private otherwise.
 
@@ -790,6 +811,8 @@ def default_tools(*, with_execution: bool = True, with_web: bool = False) -> Too
         SearchFilesTool(),
         AskUserTool(),
         PostMessageTool(),
+        ReadMessageTool(),
+        SubmitArtifactTool(),
         TaskBoardTool(),
     ]
     if with_execution:

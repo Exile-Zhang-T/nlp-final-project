@@ -52,3 +52,15 @@ CHANGE=obj({'action':{'enum':['create','add_skill']},'agent':S,'reason':S,'skill
 PLAN=obj({'questions':SA,'tasks':{'type':'array','items':TASK},'team_change':CHANGE})
 PATCH=obj(TASK['properties'],['id'])
 DECISION=obj({'action':{'enum':['keep','replan','request_human','stop']},'reason':S,'question':S,'blocking_reason':S,'tasks':{'type':'array','items':TASK},'updates':{'type':'array','items':PATCH},'team_change':CHANGE},['action','reason'])
+
+TOOL_ARGS["read_message"] = obj({"message_id":S,"channel":{"enum":["room","private"]},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":8192}},["message_id"])
+
+TOOL_ARGS["submit_artifact"] = {**obj({"title":S,"path":S,"content":S,"upstream_id":S,
+    "format":{"enum":["md","txt","py","json","csv","js","html","css","yaml","toml"]}},["title"]),
+    "oneOf":[{"required":["path"]},{"required":["content"]},{"required":["upstream_id"]}]}
+TASK["properties"].update({"key":S,"deliverables":SA,"managed":{"type":"boolean"}})
+TASK["required"]=["assignee","description","assignment_reason","acceptance"]
+PATCH["properties"].update(TASK["properties"])
+
+PATCH["required"]=[]
+PATCH["anyOf"]=[{"required":["id"]},{"required":["key"]}]

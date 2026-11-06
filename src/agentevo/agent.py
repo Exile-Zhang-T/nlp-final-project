@@ -496,7 +496,7 @@ class Agent:
             # labelled, so an agent can tell what the whole team saw apart from
             # what was said to it alone.
             lines = ["Private messages addressed to you:"]
-            lines += [f"- from {m.sender}: {m.content}" for m in inbox]
+            lines += [f"- [{m.message_id}] from {m.sender}: {m.content}" for m in inbox]
             system = f"{system}\n" + "\n".join(lines) + "\n"
         if not recalled_block and self.memory is not None and recalled:
             # Direct callers (tests, tooling) may pass `recalled` without the
@@ -678,6 +678,8 @@ class Agent:
             repo_root=self.repo_root,
             search=self.search,
             extra={
+                "submit_artifact": getattr(self, "submit_artifact", None),
+                "read_message": lambda channel, mid, offset, limit: (self.room if channel == "room" else self.team).read_message(self.name, mid, offset, limit),
                 "task_id": task_id,
                 "questions_asked": questions_asked,
                 # The board's id for the work item this run was handed. Unlike

@@ -9,6 +9,7 @@ import time
 import traceback
 import uuid
 from .journal import append_line
+from .attachments import TextStore
 
 _current = ContextVar('goal_diagnostics', default=None)
 _scope = ContextVar('diagnostic_scope', default={})
@@ -34,11 +35,17 @@ class Diagnostics:
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.run_id = self.directory.name
+        self.attachments = TextStore(self.directory / "attachments")
 
     def write(self, kind, **data):
-        append_line(self.directory / 'diagnostics.jsonl', _clean(dict(
-            at=datetime.now(timezone.utc).isoformat(), run_id=self.run_id,
-            kind=kind, **data)))
+        payload = _clean(dict(at=datetime.now(timezone.utc).isoformat(), run_id=self.run_id, kind=kind, **data))
+        def externalize(value):
+            if isinstance(value,str) and len(value)>8192:
+                return {"text_attachment":self.attachments.put(value)}
+            if isinstance(value,dict): return {k:externalize(v) for k,v in value.items()}
+            if isinstance(value,list): return [externalize(v) for v in value]
+            return value
+        append_line(self.directory / 'diagnostics.jsonl', externalize(payload))
 
 
 def record(kind, **data):

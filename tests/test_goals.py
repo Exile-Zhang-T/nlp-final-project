@@ -425,3 +425,42 @@ def test_supplement_cannot_escape_or_reference_missing_files(tmp_path, entry):
         result=scenario.run_goal('work',max_replans=0)
         assert result.outcome=='failure'
         assert result.tasks['a']['artifacts']=={}
+
+
+def test_upstream_submission_uses_verified_snapshot(tmp_path):
+    from agentevo.goals import collect_submission
+    from agentevo.workspace import Workspace
+    ws=Workspace('writer',tmp_path)
+    ws.write('task/inputs/a/code.py','tampered input copy')
+    evidence={'report.md':'report'}
+    provenance=collect_submission(ws,'task',[{'task':'a','artifact':'code.py','as':'package/code.py'}],{'a':{'code.py':'verified original'}},evidence)
+    assert ws.read('task/outputs/package/code.py')=='verified original'
+    assert evidence['package/code.py']=='verified original'
+    assert provenance['package/code.py']=={'task':'a','artifact':'code.py'}
+
+
+def test_legacy_manifest_resolves_unique_upstream(tmp_path):
+    from agentevo.goals import collect_submission
+    from agentevo.workspace import Workspace
+    ws=Workspace('writer',tmp_path)
+    evidence={}
+    collect_submission(ws,'task',['rules.md'],{'a':{'rules.md':'rules'}},evidence)
+    assert evidence=={'rules.md':'rules'}
+
+
+@pytest.mark.parametrize('manifest,deps',[
+    ([{'task':'unrelated','artifact':'a.py'}],{'a':{'a.py':'x'}}),
+    (['a.py'],{'a':{'a.py':'x'},'b':{'a.py':'y'}}),
+    ([{'task':'a','artifact':'a.py','as':'../escape.py'}],{'a':{'a.py':'x'}}),
+    ([{'task':'a','artifact':'a.py','as':'report.md'}],{'a':{'a.py':'x'}}),
+])
+def test_upstream_reference_rejects_ambiguity_and_collisions(tmp_path,manifest,deps):
+    from agentevo.goals import collect_submission
+    from agentevo.workspace import Workspace
+    with pytest.raises(PlanError):
+        collect_submission(Workspace('writer',tmp_path),'task',manifest,deps,{'report.md':'new report'})
+
+
+def test_instruction_is_not_an_artifact_name():
+    with pytest.raises(PlanError,match='instructions in description'):
+        validate_plan({'tasks':[{**task('a'),'outputs':['report.md 已存在，无需重写内容，仅需补齐清单文件并重写 submission.json。']}]},{'engineer'})

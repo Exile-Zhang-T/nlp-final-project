@@ -1,0 +1,68 @@
+"""Host-owned artifact registration: immutable snapshots, provenance, delivery."""
+from pathlib import Path, PurePosixPath
+import hashlib
+import json
+import uuid
+from .workspace import Workspace
+from .journal import append_line
+
+class ArtifactSession:
+    def __init__(self, root, workspace, task_id, agent, version, upstream):
+        self.store=Workspace('artifact-registry',root)
+        self.workspace=workspace
+        self.task_id,self.agent,self.version=task_id,agent,version
+        self.upstream=upstream
+        self.entries=[]
+
+    def submit(self, title, *, path=None, content=None, format='md', upstream_id=None):
+        if not isinstance(title,str) or not title.strip(): raise ValueError('title is required')
+        if sum(x is not None for x in (path,content,upstream_id))!=1:
+            raise ValueError('provide exactly one of path, content or upstream_id')
+        if format not in {'md','txt','py','json','csv','js','html','css','yaml','toml'}:
+            raise ValueError('unsupported artifact format')
+        source=None
+        if upstream_id is not None:
+            if upstream_id not in self.upstream: raise ValueError('artifact is not an accepted direct dependency')
+            parent=self.upstream[upstream_id]
+            text=parent['content']; filename=parent['filename'];source=upstream_id
+        elif path is not None:
+            if not isinstance(path,str): raise ValueError('path must be text')
+            text=self.workspace.read(path)
+            filename=PurePosixPath(path.replace('\\','/')).name
+        else:
+            if not isinstance(content,str): raise ValueError('content must be text')
+            text=content;filename=None
+        ident='artifact-'+uuid.uuid4().hex
+        filename=filename or ident+'.'+format
+        revision=1+sum(e['title']==title for e in self.entries)
+        relative=f'{self.task_id}/v{self.version}/{ident}/{filename}'
+        self.store.write(relative,text)
+        record=dict(id=ident,title=title,filename=filename,task_id=self.task_id,agent=self.agent,
+            plan_version=self.version,revision=revision,sha256=hashlib.sha256(text.encode()).hexdigest(),
+            source_artifact=source,snapshot=relative)
+        self.entries.append(record)
+        append_line(self.store.root/'registry.jsonl',record)
+        return {k:v for k,v in record.items() if k!='snapshot'}
+
+    def selected(self):
+        # Latest registration for a title wins; old versions stay in the registry.
+        return list({e['title']:e for e in self.entries}.values())
+
+    def evidence(self):
+        result={}
+        for e in self.selected():
+            if e['filename'].casefold() in {x.casefold() for x in result}:
+                raise ValueError('artifact filenames collide; register with distinct source filenames or titles via content')
+            text=self.store.read(e['snapshot'])
+            if hashlib.sha256(text.encode()).hexdigest()!=e['sha256']:raise ValueError('registered snapshot changed')
+            result[e['filename']]=text
+        return result
+
+    def catalog(self):
+        return [{k:v for k,v in e.items() if k!='snapshot'} for e in self.selected()]
+
+    def publish(self, delivery):
+        files=self.evidence()
+        for e in self.selected():
+            delivery.write(f'{self.task_id}/{e["filename"]}',files[e['filename']])
+        delivery.write(f'_manifests/{self.task_id}.json',json.dumps(self.catalog(),ensure_ascii=False,indent=2))

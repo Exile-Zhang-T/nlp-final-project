@@ -1,5 +1,9 @@
 # Natural-language goals with Lead feedback
 
+For the current architecture, see [top-level design](top-level-design.md).
+The framework-managed protocol at the end of this document is the default;
+earlier explicit-output and submission-manifest sections describe compatibility paths.
+
 The new entry point accepts free text without `family` or `assignee` fields.
 It uses HKGAI for the Lead and existing researcher/engineer/writer members.
 The fixed task-set evaluation interface remains separate.
@@ -269,3 +273,96 @@ Previously workers were prompted to emit one JSON action in ordinary assistant
 text. Some responses instead contained several hypothetical actions or DSML
 markup. That was a model/protocol mismatch, not evidence that those actions had
 executed. The new adapter never treats invented success text as a tool result.
+
+### Message history and model-context layers
+
+Persistent room and private-message histories now inline short text (up to 2048
+characters) and store longer text in immutable SHA-256-addressed UTF-8 attachments.
+Each message retains its sender, recipient (private messages), ID and timestamp;
+repeated content shares a blob but does not merge message events. Rendered history
+shows a preview and message ID, not the full long body. `read_message` reads at
+most 8192 characters per call with offset/length and full-size metadata. Room
+reads require membership; private reads are restricted to sender and recipient,
+even after inbox acknowledgement. Human posts use the same room storage.
+Attachments are not collaborative documents and cannot be edited via this API.
+Historical logs without attachments remain readable. In-memory rooms without a
+log path retain their existing in-memory behavior. Attachments have an 8 MiB cap;
+configured message/envelope and mailbox limits still apply.
+
+Diagnostics also externalize long text fields (over 8192 characters) after
+redaction. `text_attachment` resolves under the diagnostic run's `attachments`
+directory; raw replies and full exception traces remain recoverable there.
+
+Review context is separate from history. Long/repeated strings in input files,
+outputs and actual execution records are packed once with content references.
+The budget counts Unicode JSON characters (`ensure_ascii=False`), not escaped
+Chinese sequences. If unique evidence still exceeds the 80000-character context
+budget, every attachment is inspected in 12000-character fragments and linked
+observations are assembled for final review. Fragments include offsets; failures
+or exceeding 64 chunks stop review rather than silently dropping material. This
+is model-assisted evidence assessment, not a formal proof of complete semantic
+coverage. Full blobs are retained for audit. The task's acceptance requirements
+and execution events remain separate; deduplication never deletes past events.
+
+Regression: the archived dynamic-team failure from 20261106-194645 had 153406
+escaped characters; deduplicated Unicode context was 44774 characters with 13
+unique text blobs. Re-review of those unchanged artifacts via HKGAI passed and
+is saved under `.eval-work/attachment-validation`. This does not rewrite the
+original run's `needs_attention` result or claim a new full team execution.
+
+### Legacy explicit-output mode: upstream references and final packaging
+
+`depends_on` defines direct upstream tasks. Workers receive an
+`upstream_artifacts` catalog containing only accepted snapshots from those tasks.
+`outputs` declares new local deliverables. A submission manifest may contain
+local filenames and references such as
+`{"task":"engineer_classifier","artifact":"classifier.py","as":"classifier.py"}`.
+The host resolves references from the accepted snapshot, copies them into this
+task's outputs and root backup, and records provenance in the task result. It
+never trusts a worker-modified copy in inputs as the source. Unrelated tasks,
+missing files, ambiguous names and destination collisions are rejected.
+
+For older filename-only manifests, a missing local file can resolve to exactly
+one matching direct-upstream artifact; multiple matches require an explicit
+reference. Agents no longer need to copy input files merely to package them.
+
+Output and submission names use letters (including Chinese), digits, underscore,
+hyphen and dot, with slash-separated directories, maximum 240 characters.
+Whitespace and sentence punctuation are rejected: instructions belong in task
+descriptions, not the outputs array. This restriction validates naming syntax,
+not whether every syntactically valid filename is semantically sensible.
+
+### Framework-managed tasks and deliverables (current default planning protocol)
+
+Lead now plans with temporary task `key`s, descriptions, assignees, dependencies,
+semantic `deliverables` and acceptance criteria. The host replaces keys with
+stable task IDs and owns the DAG. Existing task IDs survive replanning; newly
+added keyed tasks receive host IDs. Legacy explicit-output plans remain supported
+for old harnesses/tests but are no longer the default planning instruction.
+
+Members use `submit_artifact(title, content=..., format=...)` for documents or
+`submit_artifact(title, path=...)` to register existing workspace code/test files.
+Exactly one source is required. The framework assigns opaque artifact IDs, stores
+immutable snapshots outside worker mounts, records hash/author/task/plan version,
+and retains every registration revision. Re-registering a title selects its
+latest version for submission. Editing the original file does not change a
+registered snapshot. Members must re-register after editing. Tools do not imply
+acceptance: only successful execution plus Lead review publishes deliverables.
+
+Dependent tasks receive a catalog of accepted direct-upstream artifact IDs and
+materialized inputs. `submit_artifact(title, upstream_id=...)` includes an accepted
+upstream snapshot without copying files or constructing a manifest. Workers do
+not write submission.json in managed mode. Host delivery is organized under
+`metrics/goals/<run>/delivery/<task>/`, with generated manifests in `_manifests`
+and a run-wide manifest.json. Registry snapshots and registration history reside
+in `registry/`. Same-filename conflicts must be resolved explicitly; source
+provenance is retained on copied references.
+
+`experience.jsonl` records observation-only task outcome events with agent, task,
+plan version, review, artifact catalog and diagnostic-run reference.
+`run_goal(on_experience=...)` accepts an optional observer; it receives a copied
+payload and cannot mutate the task result. Observer errors are logged, not used
+to fail tasks. `experience.ExperienceSink` is the extension seam for future
+recursive improvement research. No automatic self-modification is enabled.
+Future proposals should carry evidence, a baseline version, independent
+validation and human approval before applying substantial capability changes.
