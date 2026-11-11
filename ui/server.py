@@ -127,6 +127,7 @@ class RunState:
     outcome: str | None = None
     error: str | None = None
     promoted: list[dict] = field(default_factory=list)
+    artifacts: list[dict] = field(default_factory=list)
     run_dir: str = ""
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -146,6 +147,7 @@ class RunState:
                 "elapsed": round(self.elapsed, 2),
                 "events": list(self.events),
                 "promoted": list(self.promoted),
+                "artifacts": list(self.artifacts),
                 "run_dir": self.run_dir,
             }
 
@@ -315,11 +317,22 @@ class Workbench:
                 on_event=run.add_event,
             )
             promoted = self.team.promote_run(run.goal, result)
+            artifacts = [
+                {
+                    "task_id": task_id,
+                    "name": path,
+                    "chars": len(content),
+                    "content": content[:5000],
+                }
+                for task_id, record in result.tasks.items()
+                for path, content in (record.get("artifacts") or {}).items()
+            ]
             with run._lock:
                 run.outcome = result.outcome
                 run.status = result.outcome
                 run.elapsed = time.monotonic() - run.started
                 run.promoted = promoted
+                run.artifacts = artifacts
                 run.run_dir = result.directory
             if promoted:
                 self.scenario.room.post(
@@ -385,6 +398,7 @@ class Workbench:
             recent_run = self.runs[self.active_run_id].snapshot()
         elif self.runs:
             recent_run = list(self.runs.values())[-1].snapshot()
+        artifacts = (recent_run or {}).get("artifacts", [])
         return {
             "session": {
                 "id": self.session_id,
@@ -401,6 +415,7 @@ class Workbench:
             "agents": agents,
             "tasks": tasks,
             "assets": assets,
+            "artifacts": artifacts,
             "episodes": episodes[:30],
             "questions": {
                 "pending": self._pending_questions(),

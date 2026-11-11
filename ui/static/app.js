@@ -376,6 +376,7 @@
     const renderer = {
       members: asideMembers,
       tasks: asideTasks,
+      files: asideFiles,
       assets: asideAssets,
       evolution: asideEvolution,
     }[state.tab];
@@ -480,6 +481,27 @@
           <div class="asset-body">${escapeHtml(item.reason || "")}</div>
         </div>`).join("");
     }
+    return html;
+  }
+
+  function asideFiles() {
+    const files = state.data.artifacts || [];
+    let html = `
+      <div class="panel-title">
+        <h3>运行产物</h3>
+        <span>${files.length} 个文件</span>
+      </div>`;
+    if (!files.length) {
+      return html + `<div class="empty-panel">这次运行还没有产物。<br>目标通过验收后，各任务写出的 Markdown / 文本会出现在这里。</div>`;
+    }
+    html += files.map((file) => `
+      <details class="file-card">
+        <summary>
+          <span class="file-name">${escapeHtml(file.name)}</span>
+          <span class="task-id">${escapeHtml(file.task_id)}</span>
+        </summary>
+        <pre>${escapeHtml(file.content)}</pre>
+      </details>`).join("");
     return html;
   }
 
