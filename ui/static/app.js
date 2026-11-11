@@ -27,6 +27,9 @@
       "aside-body", "aside", "search", "sidebar-title", "sidebar-sub", "library",
       "mode-label", "mode-dot", "session-id", "goal-dialog", "goal-input",
       "goal-form", "goal-submit", "goal-hint", "goal-cancel", "toast",
+      "context-dialog", "context-title", "context-subtitle",
+      "context-usage", "context-fill", "context-sections",
+      "context-note", "context-close",
     ]) el[id] = document.getElementById(id);
     bindEvents();
     await poll();
@@ -78,6 +81,7 @@
       button.addEventListener("click", openGoalDialog);
     });
     el["goal-cancel"].addEventListener("click", () => el["goal-dialog"].close());
+    el["context-close"].addEventListener("click", () => el["context-dialog"].close());
     el["goal-form"].addEventListener("submit", submitGoal);
     document.querySelectorAll("#goal-examples button").forEach((button) => {
       button.addEventListener("click", () => {
@@ -427,6 +431,7 @@
           <div class="context-policy">${escapeHtml(agent.context_policy)}</div>
           ${budget}
           <div class="skill-tags">${tags}</div>
+          <button type="button" class="text-btn context-link" data-action="inspect-context" data-agent="${escapeAttr(agent.name)}">查看上下文预览</button>
         </div>
       </div>`;
   }
@@ -825,6 +830,35 @@
       } finally {
         button.disabled = false;
       }
+    }
+    if (button.dataset.action === "inspect-context") {
+      openContext(button.dataset.agent);
+    }
+  }
+
+  async function openContext(agent) {
+    const dialog = el["context-dialog"];
+    if (!dialog.open) dialog.showModal();
+    el["context-title"].textContent = "读取上下文…";
+    el["context-subtitle"].textContent = agent;
+    el["context-sections"].innerHTML = "";
+    el["context-note"].textContent = "";
+    try {
+      const data = await api(`/api/agents/${encodeURIComponent(agent)}/context`);
+      el["context-title"].textContent = data.title;
+      el["context-subtitle"].textContent = `${data.kind === "worker" ? "任务级空白 Worker" : data.kind === "lead" ? "固定主控" : "固定专家"} · 上下文约 ${data.used_chars} / ${data.budget_chars} 字符`;
+      el["context-usage"].textContent = `${data.used_pct}%`;
+      el["context-fill"].style.width = `${Math.min(100, data.used_pct)}%`;
+      el["context-sections"].innerHTML = data.sections.map((section) => `
+        <section class="context-section">
+          <div class="context-section-head"><span>${escapeHtml(section.label)}</span><span>${section.chars} 字符</span></div>
+          <pre>${escapeHtml(section.text)}</pre>
+        </section>`).join("");
+      el["context-note"].textContent = data.note;
+    } catch (error) {
+      el["context-title"].textContent = "上下文读取失败";
+      el["context-subtitle"].textContent = "";
+      el["context-note"].textContent = error.message;
     }
   }
 

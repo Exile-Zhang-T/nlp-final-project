@@ -12,6 +12,8 @@
   shared skill store. Promoted assets are retrievable by every role.
 - The asset library accepts human “effective / ineffective” feedback; weights
   update immediately and five negative judgments retire a shared item.
+- Each member exposes a bounded context preview: role policy, latest task,
+  retrieved assets and the exact room window size for that role.
 - Deterministic `goal_task` handling in the mock model so the no-key UI demo
   writes the namespaced output paths required by the real goal verifier.
 

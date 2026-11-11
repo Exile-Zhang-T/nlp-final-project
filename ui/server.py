@@ -472,6 +472,92 @@ class Workbench:
         assets["private"] = self._private_assets(titles)
         return assets
 
+    def context_view(self, name: str) -> dict:
+        """Explain, from live data, what a role would carry into a task.
+
+        This is a bounded preview rather than a dump of the hidden final
+        prompt: it uses the same role policy, memory query, retrieved assets
+        and room compaction that the agent sees, but omits tool schemas and
+        framework boilerplate.
+        """
+        agents = {agent["name"]: agent for agent in self.team.agent_view()}
+        if name not in agents:
+            raise ValueError(f"unknown agent: {name}")
+        profile = self.team.roles[name]
+        memory = self.scenario.memories.get(name)
+        episodes = memory.episodes() if memory is not None else []
+        last = episodes[-1] if episodes else None
+        owned = [
+            task
+            for task in self.scenario.team.list_tasks(include_cancelled=True)
+            if task.owner == name
+        ]
+        query = (
+            last.task_description
+            if last is not None
+            else owned[-1].details
+            if owned
+            else profile.mission
+        )
+        store = memory or self.scenario.shared_memory
+        recalled = store.retrieve(
+            query, k=profile.memory_top_k, task_family="goal_task"
+        )
+        asset_text = store.render_for_prompt(recalled) or "(没有召回到相关共享资产)"
+        if last is not None:
+            task_text = (
+                f"{last.episode_id} · {last.outcome}\n"
+                f"{last.task_description[:1600]}\n"
+                f"工具调用 {last.num_tool_calls} 次 · 重试 {last.num_retries} 次"
+            )
+        elif owned:
+            task = owned[-1]
+            task_text = f"{task.task_id} · {task.status}\n{task.details[:1600]}"
+        elif name == "lead":
+            tasks = self.scenario.team.list_tasks(include_cancelled=True)[-6:]
+            task_text = "最近任务图：\n" + "\n".join(
+                f"- {task.task_id} [{task.status}] {task.title} → {task.owner or '未分配'}"
+                for task in tasks
+            ) if tasks else "(还没有任务图；等待人类目标)"
+        else:
+            task_text = "(还没有分配到这个角色的任务)"
+        room_text = (
+            self.scenario.room.render_for(name, content_limit=profile.room_chars)
+            or "(群聊还没有消息)"
+        )
+        sections = [
+            {
+                "id": "role",
+                "label": "角色与上下文策略",
+                "text": f"{profile.title}\n{profile.mission}\n\n{profile.context_policy}",
+            },
+            {"id": "task", "label": "最近任务", "text": task_text},
+            {"id": "assets", "label": f"召回资产（top {profile.memory_top_k}）", "text": asset_text},
+            {"id": "room", "label": f"群聊窗口（最多 {profile.room_chars} 字符）", "text": room_text},
+        ]
+        budget = profile.room_chars + 2400
+        remaining = budget
+        for section in sections:
+            text = section["text"]
+            if len(text) > remaining:
+                marker = "… [context budget exhausted]"
+                keep = max(0, remaining - len(marker))
+                text = (text[:keep].rstrip() + marker) if keep else marker[:remaining]
+            section["text"] = text
+            section["chars"] = len(text)
+            remaining = max(0, remaining - len(text))
+        total = sum(section["chars"] for section in sections)
+        return {
+            "agent": name,
+            "title": profile.title,
+            "kind": profile.kind,
+            "budget_chars": budget,
+            "used_chars": total,
+            "used_pct": round(min(100.0, total / budget * 100.0), 1),
+            "sections": sections,
+            "note": "预览只展示角色策略、任务簿、召回资产与群聊窗口；不包含工具 schema 等框架固定开销。",
+        }
+
     def _metrics(self) -> dict:
         overall = self.scenario.metrics.overall()
         return {
@@ -528,6 +614,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "session": self.workbench.session_id})
             if path == "/api/state":
                 return self._json(self.workbench.state())
+            if path.startswith("/api/agents/") and path.endswith("/context"):
+                name = path[len("/api/agents/") : -len("/context")]
+                if not name or "/" in name:
+                    return self._json({"error": "not found"}, 404)
+                return self._json(self.workbench.context_view(name))
             if path.startswith("/static/"):
                 name = path.rsplit("/", 1)[-1]
                 if "/" in name or ".." in name:

@@ -2,9 +2,12 @@
 
 import threading
 import time
+from pathlib import Path
+
+import pytest
 
 from agentevo import Question
-from ui.server import UIHumanChannel
+from ui.server import UIHumanChannel, Workbench
 
 
 def test_ui_human_channel_waits_for_the_answer() -> None:
@@ -34,3 +37,25 @@ def test_ui_human_channel_waits_for_the_answer() -> None:
     assert holder["answer"].text == "yes"
     assert holder["answer"].answered_by == "human:ui"
     assert channel.pending_view() == []
+
+
+@pytest.mark.skipif(
+    not Path("/var/run/docker.sock").exists(),
+    reason="the unified sandbox requires Docker",
+)
+def test_context_preview_is_role_scoped_and_bounded(tmp_path: Path) -> None:
+    workbench = Workbench(work_root=tmp_path, sandbox="docker")
+    try:
+        workbench.scenario.room.post("lead", "x" * 20_000, kind="chat")
+        view = workbench.context_view("worker_1")
+        assert view["kind"] == "worker"
+        assert [section["id"] for section in view["sections"]] == [
+            "role",
+            "task",
+            "assets",
+            "room",
+        ]
+        assert view["used_chars"] <= view["budget_chars"]
+        assert "600" in view["sections"][3]["label"]
+    finally:
+        workbench.scenario.close()

@@ -128,6 +128,22 @@
     </form>
   </dialog>
 
+  <dialog class="context-dialog" id="context-dialog">
+    <div class="dialog-head">
+      <div>
+        <h3 id="context-title">上下文预览</h3>
+        <p id="context-subtitle">角色策略、最近任务、召回资产与群聊窗口</p>
+      </div>
+      <button class="icon-btn ghost" id="context-close" aria-label="关闭">×</button>
+    </div>
+    <div class="context-meter">
+      <div class="context-meter-head"><span>估算使用</span><span id="context-usage">0%</span></div>
+      <div class="context-track"><i id="context-fill"></i></div>
+    </div>
+    <div class="context-sections" id="context-sections"></div>
+    <p class="context-note" id="context-note"></p>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="/static/app.js"></script>
 </body>

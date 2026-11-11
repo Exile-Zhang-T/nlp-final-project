@@ -598,6 +598,7 @@ button { color: inherit; }
   padding: 0 4px;
   line-height: 14px;
 }
+.context-link { margin-top: 5px; padding: 0; font-size: 9px; color: #5e8f74; }
 
 .task-card {
   border: 1px solid #e8e8e8;
@@ -749,6 +750,52 @@ button { color: inherit; }
 .btn.primary { background: var(--green); color: #fff; }
 .btn.primary:hover { background: var(--green-dark); }
 .btn:disabled { opacity: .55; cursor: default; }
+
+.context-dialog {
+  width: min(720px, calc(100vw - 32px));
+  max-height: min(86vh, 760px);
+  overflow-y: auto;
+  border: 0;
+  border-radius: 12px;
+  padding: 20px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+.context-dialog::backdrop { background: rgba(0,0,0,.28); backdrop-filter: blur(2px); }
+.context-dialog .dialog-head { margin-bottom: 12px; }
+.context-meter { background: #f7f7f7; border-radius: 7px; padding: 9px 11px; }
+.context-meter-head {
+  display: flex;
+  justify-content: space-between;
+  color: #8e8e8e;
+  font-size: 9.5px;
+  margin-bottom: 5px;
+}
+.context-track { height: 6px; border-radius: 4px; background: #e8e8e8; overflow: hidden; }
+.context-track i { display: block; height: 100%; width: 0; border-radius: 4px; background: var(--green); transition: width .2s; }
+.context-sections { margin-top: 12px; }
+.context-section { border-bottom: 1px solid #efefef; padding: 10px 0; }
+.context-section:last-child { border-bottom: 0; }
+.context-section-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: #5d5d5d;
+  font-size: 10.5px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.context-section-head span:last-child { color: #aaa; font-weight: 400; font-size: 9px; }
+.context-section pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 10px/1.6 -apple-system, "PingFang SC", sans-serif;
+  color: #666;
+  max-height: 190px;
+  overflow: auto;
+}
+.context-note { margin: 11px 0 0; color: #a0a0a0; font-size: 9px; line-height: 1.55; }
 
 .toast {
   position: fixed;
