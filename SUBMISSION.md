@@ -40,7 +40,7 @@ conda activate agentevo
 
 # 1. 工程与测试
 python -m pytest tests/ -p no:cacheprovider
-# 期望：726 passed, 1 skipped（Docker/可选后端齐备时；缺少容器依赖会转为跳过）
+# 期望：727 passed, 1 skipped（Docker/可选后端齐备时；缺少容器依赖会转为跳过）
 
 # 2. 论文数字从证据重算
 python harness/verify_paper_numbers.py

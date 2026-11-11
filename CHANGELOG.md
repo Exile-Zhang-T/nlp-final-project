@@ -38,7 +38,7 @@
 
 ### Verification
 
-- 727 tests collected; current macOS run: 726 passed, 1 skipped.
+- 728 tests collected; current macOS run: 727 passed, 1 skipped.
 
 ## [0.2.1] - 2026-10-20
 
