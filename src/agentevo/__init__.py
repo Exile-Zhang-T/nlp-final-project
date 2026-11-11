@@ -30,6 +30,7 @@ from .hitl import (
 from .llm import (
     Action,
     DeepSeekLLM,
+    HKGAILLM,
     LLM,
     LocalLLM,
     Message,
@@ -93,6 +94,7 @@ __all__ = [
     "ConfigError",
     "ConsoleChannel",
     "DeepSeekLLM",
+    "HKGAILLM",
     "Delivery",
     "DockerSandbox",
     "DistillOutcome",

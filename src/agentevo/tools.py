@@ -365,6 +365,7 @@ class RunPythonTool:
     policy = ToolPolicy()
 
     def run(self, args: dict, ctx: ToolContext) -> ToolResult:
+        python = getattr(ctx.sandbox, "python_executable", "/usr/local/bin/python")
         code = args.get("code")
         if code is None:
             path = str(args.get("path", "")).strip()
@@ -375,10 +376,11 @@ class RunPythonTool:
             # working directory, whereas a host-absolute path means nothing
             # inside a container -- passing one made every execution fail under
             # the Docker backend while working fine under the subprocess one.
-            ctx.workspace.path_of(path)
-            argv = ["python3", path]
+            resolved = ctx.workspace.path_of(path)
+            relative = resolved.relative_to(ctx.workspace.root.resolve()).as_posix()
+            argv = [python, relative]
         else:
-            argv = ["python3", "-c", str(code)]
+            argv = [python, "-c", str(code)]
         result = ctx.sandbox.run(
             argv, workspace_root=ctx.workspace.root, timeout=ctx.timeout_sec
         )

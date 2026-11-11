@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Mapping
 
 from .log import LEVELS
+from .llm import DEFAULT_HKGAI_BASE_URL, DEFAULT_HKGAI_MODEL, resolve_hkgai_api_key
 
 TRUTHY = frozenset({"1", "true", "yes", "on"})
 FALSY = frozenset({"", "0", "false", "no", "off"})
@@ -34,7 +35,7 @@ FALSY = frozenset({"", "0", "false", "no", "off"})
 #: Kept in step with :func:`agentevo.sandbox.choose_sandbox`, and with the
 #: harness's ``--sandbox`` choices. A configuration layer that accepts a value
 #: the runtime rejects is worse than one that accepts nothing.
-SANDBOX_BACKENDS = ("auto", "guarded", "seatbelt", "docker", "subprocess")
+SANDBOX_BACKENDS = ("docker", "auto", "guarded")
 DEFAULT_MAX_PARALLEL = 4
 
 
@@ -112,20 +113,23 @@ class Settings:
     log_path: str = ""
     """Where structured logs go. Empty means standard error."""
 
-    sandbox: str = "guarded"
-    """Default sandbox backend: ``guarded`` (macOS Seatbelt) or ``docker``."""
+    sandbox: str = "docker"
+    """Docker Linux containers on both macOS and Windows."""
 
     max_parallel: int = DEFAULT_MAX_PARALLEL
     """Widest scheduler the orchestrator may use when parallelism is asked for."""
 
     deepseek_api_key: str = field(default="", repr=False)
     """Held so it is read once. Never rendered; see :meth:`describe`."""
+    hkgai_api_key: str = field(default="", repr=False)
+    hkgai_base_url: str = DEFAULT_HKGAI_BASE_URL
+    hkgai_model: str = DEFAULT_HKGAI_MODEL
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
         env = os.environ if env is None else env
         root = env.get("AGENTEVO_ROOT", "").strip()
-        sandbox = env.get("AGENTEVO_SANDBOX", "guarded").strip() or "guarded"
+        sandbox = env.get("AGENTEVO_SANDBOX", "docker").strip() or "docker"
         if sandbox not in SANDBOX_BACKENDS:
             raise ConfigError(
                 f"AGENTEVO_SANDBOX={sandbox!r} is not one of {SANDBOX_BACKENDS}"
@@ -143,6 +147,9 @@ class Settings:
                 env, "AGENTEVO_MAX_PARALLEL", default=DEFAULT_MAX_PARALLEL
             ),
             deepseek_api_key=env.get("DEEPSEEK_API_KEY", "").strip(),
+            hkgai_api_key=resolve_hkgai_api_key(env),
+            hkgai_base_url=env.get("HKGAI_BASE_URL", "").strip() or DEFAULT_HKGAI_BASE_URL,
+            hkgai_model=env.get("HKGAI_MODEL", "").strip() or DEFAULT_HKGAI_MODEL,
         )
 
     def describe(self) -> dict:
@@ -158,6 +165,9 @@ class Settings:
             "sandbox": self.sandbox,
             "max_parallel": self.max_parallel,
             "deepseek_api_key": "set" if self.deepseek_api_key else "not set",
+            "hkgai_api_key": "set" if self.hkgai_api_key else "not set",
+            "hkgai_base_url": self.hkgai_base_url,
+            "hkgai_model": self.hkgai_model,
         }
 
     def memory_root(self) -> Path:

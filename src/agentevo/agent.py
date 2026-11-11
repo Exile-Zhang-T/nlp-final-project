@@ -31,7 +31,7 @@ from .hitl import ApprovalPolicy, HumanChannel, Question
 from .llm import Action, LLM, Message, parse_action
 from .memory import AgentMemory, Episode, Recalled
 from .room import Room
-from .sandbox import Sandbox, SubprocessSandbox
+from .sandbox import Sandbox, DockerSandbox
 from .team import Team
 from .tools import ToolContext, ToolRegistry, default_tools
 from .trace import Tracer
@@ -207,7 +207,7 @@ class Agent:
         self.workspace = workspace
         self.memory = memory
         self.tools = tools if tools is not None else default_tools()
-        self.sandbox = sandbox if sandbox is not None else SubprocessSandbox()
+        self.sandbox = sandbox if sandbox is not None else DockerSandbox()
         self.human = human
         self.room = room
         self.approval = approval if approval is not None else ApprovalPolicy()

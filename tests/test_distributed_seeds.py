@@ -50,7 +50,7 @@ def _scenario(tmp_path: Path, replies_by_agent: dict[str, list[str]]):
         tmp_path / "run",
         teammates=(("a1", ("f",)), ("a2", ("f",))),
         llm_factory=factory,
-        sandbox="subprocess",
+        sandbox="docker",
     )
 
 

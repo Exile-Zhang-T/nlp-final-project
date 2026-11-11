@@ -260,11 +260,7 @@ def test_room_messages_persist_across_agents(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 # container backend end to end
 # ---------------------------------------------------------------------------
-@pytest.mark.skipif(
-    not (DockerSandbox().available() and DockerSandbox().image_present()),
-    reason="docker daemon or image unavailable",
-)
-def test_agent_runs_code_inside_a_container(tmp_path: Path) -> None:
+def test_agent_runs_code_inside_a_container(tmp_path: Path, docker_runtime: DockerSandbox) -> None:
     """The same loop, with a real isolation boundary behind the sandbox."""
     agent = Agent(
         "tester",
@@ -276,7 +272,7 @@ def test_agent_runs_code_inside_a_container(tmp_path: Path) -> None:
             ]
         ),
         Workspace("tester", tmp_path / "ws"),
-        sandbox=DockerSandbox(),
+        sandbox=docker_runtime,
     )
     result = agent.run(
         task_id="t", task_family="f", description="d", verify=_verify_present("out.txt")

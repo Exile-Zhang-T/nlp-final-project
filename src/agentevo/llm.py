@@ -1,6 +1,6 @@
 """Model backends.
 
-Two implementations share one interface:
+Model backends share one interface:
 
 * :class:`ScriptedLLM` / :class:`RuleLLM` -- deterministic, offline, free. All
   tests and the default demo use these, so results are reproducible without an
@@ -8,6 +8,8 @@ Two implementations share one interface:
 * :class:`DeepSeekLLM` -- the real backend. Assignment constraint 2.6 forbids
   OpenAI/Anthropic APIs, so this talks to DeepSeek over plain HTTP rather than
   going through the OpenAI SDK.
+* :class:`HKGAILLM` -- the course HKGAI gateway, using its own credentials.
+* :class:`LocalLLM` -- a compatible local model server.
 """
 
 from __future__ import annotations
@@ -15,7 +17,8 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
-from typing import Callable, Protocol
+from pathlib import Path
+from typing import Callable, Mapping, Protocol
 
 from .errors import LLMError, MalformedResponse, MissingAPIKey
 
@@ -24,6 +27,31 @@ DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 #: and is the right default for bulk evaluation; override it (or pass ``model=``)
 #: if your account exposes different names.
 DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
+DEFAULT_HKGAI_BASE_URL = "https://api1.hkgai.net/v1"
+DEFAULT_HKGAI_MODEL = "t2_hkgai-v3_fp8_1m_e7"
+_HKGAI_CONFIG_PATH = Path(__file__).resolve().parents[2] / "hkgai.local.json"
+
+
+def resolve_hkgai_api_key(env: Mapping[str, str] | None = None) -> str:
+    """Environment override, then the checkout's untracked local credential."""
+    env = os.environ if env is None else env
+    key = env.get("HKGAI_API_KEY", "").strip()
+    if key:
+        return key
+    try:
+        raw = _HKGAI_CONFIG_PATH.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return ""
+    except OSError:
+        raise MissingAPIKey("Cannot read hkgai.local.json") from None
+    try:
+        data = json.loads(raw)
+        key = data["api_key"]
+        if not isinstance(key, str):
+            raise TypeError
+    except (ValueError, KeyError, TypeError):
+        raise MissingAPIKey("hkgai.local.json must contain an api_key string") from None
+    return key.strip()
 
 
 @dataclass(frozen=True)
@@ -111,7 +139,7 @@ class RuleLLM:
 class DeepSeekLLM:
     """Thin wrapper over DeepSeek's chat-completions endpoint."""
 
-    api_key: str = field(default="")
+    api_key: str = field(default="", repr=False)
     model: str = DEFAULT_DEEPSEEK_MODEL
     base_url: str = DEFAULT_DEEPSEEK_BASE_URL
     temperature: float = 0.0
@@ -159,18 +187,57 @@ class DeepSeekLLM:
                 self.usage.prompt_tokens += int(usage.get("prompt_tokens", 0))
                 self.usage.completion_tokens += int(usage.get("completion_tokens", 0))
                 try:
-                    return body["choices"][0]["message"]["content"]
+                    content = body["choices"][0]["message"]["content"]
                 except (KeyError, IndexError, TypeError) as exc:
                     raise MalformedResponse(
-                        f"unexpected DeepSeek payload shape: {body!r}"
+                        f"unexpected {self.name} payload shape"
                     ) from exc
+                if not isinstance(content, str) or not content.strip():
+                    raise MalformedResponse(f"{self.name} returned no text content")
+                return content
             except MalformedResponse:
                 raise
             except Exception as exc:  # network / HTTP errors
                 last_error = exc
                 if attempt >= self.max_retries:
                     break
-        raise LLMError(f"DeepSeek call failed after retries: {last_error}")
+        raise LLMError(f"{self.name} call failed after retries: {last_error}")
+
+
+@dataclass
+class HKGAILLM(DeepSeekLLM):
+    """Course gateway using the shared chat-completions transport.
+
+    Explicit constructor values override HKGAI_* environment settings.
+    The key falls back to hkgai.local.json in the checkout root.
+    base_url includes the API prefix (normally /v1), not /chat/completions.
+    No DeepSeek credential or endpoint is used as a fallback.
+    """
+
+    model: str = ""
+    base_url: str = ""
+
+    def __post_init__(self) -> None:
+        self.api_key = self.api_key.strip() or resolve_hkgai_api_key()
+        self.model = (
+            self.model.strip()
+            or os.environ.get("HKGAI_MODEL", "").strip()
+            or DEFAULT_HKGAI_MODEL
+        )
+        self.base_url = (
+            self.base_url.strip()
+            or os.environ.get("HKGAI_BASE_URL", "").strip()
+            or DEFAULT_HKGAI_BASE_URL
+        )
+        if not self.api_key:
+            raise MissingAPIKey(
+                "HKGAILLM needs an API key: configure hkgai.local.json, "
+                "pass api_key= or set HKGAI_API_KEY"
+            )
+
+    @property
+    def name(self) -> str:
+        return f"hkgai:{self.model}"
 
 
 DEFAULT_LOCAL_BASE_URL = "http://127.0.0.1:1234/v1"
