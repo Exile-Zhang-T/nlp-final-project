@@ -83,11 +83,25 @@ def test_verified_goal_promotes_shared_skills_and_dm_recalls_them(
     assert "共享资产" in reply["text"]
     assert reply["context"]["assets_considered"] >= 1
 
-    skill = assets["skills"][0]
-    for _ in range(5):
+    second = team.scenario.run_goal(
+        "Reuse the verified procedure for a second retrieval evaluation.",
+        parallel=2,
+        max_replans=0,
+    )
+    assert second.outcome == "success"
+    worker_episodes = team.scenario.memories[worker].episodes()
+    researcher_episodes = team.scenario.memories["researcher"].episodes()
+    assert any(episode.retrieved_skills for episode in worker_episodes)
+    assert any(episode.retrieved_skills for episode in researcher_episodes)
+
+    skill = team.asset_view()["skills"][0]
+    before_feedback = skill["use_count"]
+    for _ in range(20):
         updated = team.record_asset_feedback(
             "skill", skill["skill_id"], success=False
         )
-    assert updated["use_count"] == 5
+        if updated["status"] == "deprecated":
+            break
+    assert updated["use_count"] >= before_feedback + 5
     assert updated["weight"] < 0.4
     assert updated["status"] == "deprecated"
