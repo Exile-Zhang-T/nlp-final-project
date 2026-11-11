@@ -146,6 +146,17 @@ PlanEntry = str | Callable[[list[Message]], str]
 
 
 def _plan(family: str, quality: int, messages: list[Message]) -> list[PlanEntry]:
+    if family == "goal_task":
+        # Free-text goals wrap each task as JSON with explicit input/output
+        # paths. The legacy mock wrote ``output.md`` in the workspace root,
+        # which cannot satisfy a goal verifier that requires the namespaced
+        # output path -- and that mismatch is a real interface failure, not a
+        # model-quality failure. Mirror the declared paths instead.
+        return [
+            _write(path, _goal_output(quality, messages, path))
+            for path in _goal_output_paths(messages)
+        ]
+
     if family == "note_taking":
         return [_write("notes.md", _notes(quality))]
 
@@ -232,6 +243,37 @@ def _plan(family: str, quality: int, messages: list[Message]) -> list[PlanEntry]
         ]
 
     return [_write("output.md", _notes(quality))]
+
+
+def _goal_output_paths(messages: list[Message]) -> list[str]:
+    """Read the declared output paths from a free-text task envelope."""
+    text = _latest_task(messages) or ""
+    _, _, body = text.partition("\n")
+    try:
+        payload = json.loads(body)
+    except (json.JSONDecodeError, TypeError):
+        return ["output.md"]
+    outputs = payload.get("output_files") if isinstance(payload, dict) else None
+    if not isinstance(outputs, dict):
+        return ["output.md"]
+    paths = [str(path) for path in outputs.values() if isinstance(path, str) and path]
+    return paths or ["output.md"]
+
+
+def _goal_output(quality: int, messages: list[Message], path: str) -> str:
+    text = _latest_task(messages) or ""
+    task = text.splitlines()[-1][:240]
+    bullets = [
+        "- The requested deliverable is recorded against the task's declared output path.",
+        "- Facts are separated from assumptions; the run directory holds the evidence.",
+        "- Acceptance checks are stated explicitly before the result is reported.",
+    ]
+    return (
+        f"# Deliverable\n\nOutput: `{path}`\n\n"
+        f"Task context: {task}\n\n"
+        + "\n".join(bullets[: max(1, quality)])
+        + "\n"
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from agentevo import TASKS, build_scenario, load_dev_set
+from agentevo.llm import ScriptedLLM
 from agentevo.metrics import Metrics, RunRecord
 from agentevo.report import render_report
 from agentevo.tasks import (
@@ -782,6 +783,51 @@ def test_the_handover_manifest_names_every_source(tmp_path: Path) -> None:
         assert agent in manifest
 
 
+def test_handover_preserves_each_task_s_artifact_version(tmp_path: Path) -> None:
+    replies = [
+        json.dumps(
+            {
+                "tool": "write_file",
+                "args": {"path": "answer.txt", "content": "version one\n"},
+            }
+        ),
+        json.dumps({"final": "first complete"}),
+        json.dumps(
+            {
+                "tool": "write_file",
+                "args": {"path": "answer.txt", "content": "version two\n"},
+            }
+        ),
+        json.dumps({"final": "second complete"}),
+    ]
+    scenario = build_scenario(
+        tmp_path / "run",
+        teammates=(("worker", ("f",)),),
+        llm_factory=lambda name: ScriptedLLM(replies, name=name),
+        sandbox="docker",
+    )
+    first = TaskSpec(
+        task_id="first",
+        family="f",
+        description="write version one",
+        artifacts=("answer.txt",),
+    )
+    second = TaskSpec(
+        task_id="second",
+        family="f",
+        description="write version two",
+        artifacts=("answer.txt",),
+    )
+
+    scenario.run_specs([first], run_label="one")
+    scenario.run_specs([second], run_label="two")
+    handover = scenario.collect_outputs(tmp_path / "export")
+
+    assert (tmp_path / "export/first/answer.txt").read_text() == "version one\n"
+    assert (tmp_path / "export/second/answer.txt").read_text() == "version two\n"
+    assert handover.count == 2
+
+
 def test_the_handover_reports_a_recorded_artefact_that_vanished(
     tmp_path: Path,
 ) -> None:
@@ -791,8 +837,11 @@ def test_the_handover_reports_a_recorded_artefact_that_vanished(
 
     agent = next(name for name, memory in scenario.memories.items() if memory.episodes())
     workspace = scenario.registry.for_agent(agent)
-    victim = scenario.memories[agent].episodes()[0].artifacts[0]
+    episode = scenario.memories[agent].episodes()[0]
+    victim = episode.artifacts[0]
     workspace.delete(victim)
+    snapshot = scenario.memories[agent].root / episode.artifact_snapshots[victim]
+    snapshot.unlink()
 
     handover = scenario.collect_outputs(tmp_path / "handover", include_failed=True)
     assert [path for _, path in handover.missing] == [victim]

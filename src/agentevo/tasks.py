@@ -218,6 +218,7 @@ class TaskSpec:
             },
             "exact_lines_in": {path: n for path, n in self.exact_lines_in},
             "golden": [path for path, _ in self.golden],
+            "golden_contents": {path: content for path, content in self.golden},
             "min_lines": self.min_lines,
             "min_bytes": self.min_bytes,
             "seed_files": [path for path, _ in self.seed_files],
@@ -226,7 +227,9 @@ class TaskSpec:
             # depends on reading a file becomes unpassable the moment it leaves
             # this module.
             "seed_contents": {path: content for path, content in self.seed_files},
+            "seed_owners": {path: owner for path, owner in self.seed_owners},
             "assignee": self.assignee,
+            "depends_on": list(self.depends_on),
             "probe": self.probe,
             "notes": self.notes,
         }
@@ -249,6 +252,12 @@ class TaskSpec:
             # seeds are irrelevant to passing; keep the paths so verification
             # still describes the task.
             seeds = tuple((path, "") for path in listed)
+        golden_contents = payload.get("golden_contents") or {}
+        golden = tuple(
+            (path, golden_contents[path])
+            for path in (payload.get("golden") or ())
+            if path in golden_contents
+        )
         return cls(
             task_id=str(payload["task_id"]),
             family=str(payload["family"]),
@@ -270,6 +279,7 @@ class TaskSpec:
                 (path, int(count))
                 for path, count in (payload.get("exact_lines_in") or {}).items()
             ),
+            golden=golden,
             min_lines=int(payload.get("min_lines", 1)),
             min_bytes=int(payload.get("min_bytes", 1)),
             seed_files=seeds,

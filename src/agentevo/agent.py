@@ -142,6 +142,9 @@ class AgentResult:
     completion_tokens: int = 0
     llm_calls: int = 0
     artifact_samples: dict[str, str] = field(default_factory=dict)
+    #: Full artifact copies, as ``artifact path -> path relative to memory root``.
+    #: Samples are truncated for distillation; delivery needs the complete file.
+    artifact_snapshots: dict[str, str] = field(default_factory=dict)
 
     def as_episode(self, *, task_family: str, description: str) -> Episode:
         return Episode(
@@ -164,6 +167,7 @@ class AgentResult:
             ],
             artifacts=list(self.artifacts),
             artifact_samples=dict(self.artifact_samples),
+            artifact_snapshots=dict(self.artifact_snapshots),
             error=self.error,
         )
 
@@ -276,8 +280,15 @@ class Agent:
         verify: Callable[[Workspace], tuple[bool, float, str]],
         use_memory: bool = True,
         board_task_id: str = "",
+        required_artifacts: tuple[str, ...] = (),
     ) -> AgentResult:
-        """Execute one task and judge the result with ``verify``."""
+        """Execute one task and judge the result with ``verify``.
+
+        ``required_artifacts`` are outputs this task must create or rewrite.
+        Existing files alone cannot satisfy them: without this distinction a
+        task that makes no tool calls can inherit success from an earlier task
+        that happened to use the same filename.
+        """
         started = self._clock()
         usage_before = _usage_of(self.llm)
         recalled: list[Recalled] = []
@@ -383,6 +394,16 @@ class Agent:
         except Exception as exc:  # a tool or model failure must not kill the run
             error = f"{type(exc).__name__}: {exc}"
 
+        touched = _touched(self.workspace, before)
+        missing_updates = [
+            path for path in required_artifacts if path not in touched
+        ]
+        if missing_updates and error is None:
+            error = (
+                "required artifact not modified by this task: "
+                + ", ".join(missing_updates)
+            )
+
         ok, score, detail = False, 0.0, ""
         try:
             ok, score, detail = verify(self.workspace)
@@ -402,7 +423,7 @@ class Agent:
             duration_sec=self._clock() - started,
             num_tool_calls=len(invocations),
             num_retries=retries,
-            artifacts=_touched(self.workspace, before),
+            artifacts=touched,
             recalled=recalled,
             invocations=invocations,
             error=error,
@@ -428,6 +449,10 @@ class Agent:
             except Exception:
                 continue
         result.artifact_samples = samples
+        if self.memory is not None and result.artifacts:
+            result.artifact_snapshots = self.memory.capture_artifacts(
+                self.workspace.root, result.artifacts
+            )
 
         if self.memory is not None:
             self.memory.record_episode(
@@ -883,6 +908,10 @@ def _usage_of(llm) -> tuple[int, int, int]:
 
 
 def _outcome(ok: bool, score: float, error: str | None) -> Outcome:
+    if error is not None:
+        # A terminal model/execution error is not erased by a workspace file
+        # that happens to satisfy the verifier, including a stale one.
+        return "failure"
     if ok:
         return "success"
     if score > 0.0:

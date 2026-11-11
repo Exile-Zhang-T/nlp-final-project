@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -94,6 +96,9 @@ class Episode:
     #: like", which is what distillation needs to learn a convention rather
     #: than a procedure.
     artifact_samples: dict[str, str] = field(default_factory=dict)
+    #: Immutable full copies captured when the episode finishes. Values are
+    #: relative to the owning AgentMemory root, so stores stay relocatable.
+    artifact_snapshots: dict[str, str] = field(default_factory=dict)
     error: str | None = None
 
     @property
@@ -119,6 +124,7 @@ class Episode:
             "tool_calls": list(self.tool_calls),
             "artifacts": list(self.artifacts),
             "artifact_samples": dict(self.artifact_samples),
+            "artifact_snapshots": dict(self.artifact_snapshots),
             "error": self.error,
         }
 
@@ -453,6 +459,25 @@ class AgentMemory:
 
     def episodes(self) -> list[Episode]:
         return list(self._episodes)
+
+    def capture_artifacts(
+        self, source_root: str | os.PathLike[str], artifacts: Iterable[str]
+    ) -> dict[str, str]:
+        """Copy full task outputs into an immutable per-attempt directory."""
+        relative_paths = [str(path) for path in artifacts]
+        if not relative_paths:
+            return {}
+        source_root = Path(source_root)
+        snapshot_id = uuid.uuid4().hex
+        snapshot_root = self.root / "artifacts" / snapshot_id
+        captured: dict[str, str] = {}
+        for relative in relative_paths:
+            source = source_root / relative
+            target = snapshot_root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+            captured[relative] = str(target.relative_to(self.root))
+        return captured
 
     def episodes_for_family(self, task_family: str) -> list[Episode]:
         return [e for e in self._episodes if e.task_family == task_family]
@@ -858,6 +883,11 @@ class MemoryFederation:
     # -- writes ------------------------------------------------------------
     def record_episode(self, episode: Episode) -> Episode:
         return self.own.record_episode(episode)
+
+    def capture_artifacts(
+        self, source_root: str | os.PathLike[str], artifacts: Iterable[str]
+    ) -> dict[str, str]:
+        return self.own.capture_artifacts(source_root, artifacts)
 
     def add_lesson(self, statement: str, **kwargs) -> Lesson:
         return self.own.add_lesson(statement, **kwargs)

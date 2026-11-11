@@ -1,5 +1,39 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- WeChat-shaped local workbench (`ui/`): group chat and private messages over the
+  same live scenario, plus member, task, shared-asset and evolution views. It
+  uses only the standard library and defaults to a deterministic demo model.
+- `supervisor.py`: fixed specialist roles with explicit context policies,
+  task-scoped blank workers, and promotion of verified goal procedures into the
+  shared skill store. Promoted assets are retrievable by every role.
+- Deterministic `goal_task` handling in the mock model so the no-key UI demo
+  writes the namespaced output paths required by the real goal verifier.
+
+### Fixed
+
+- Task outcomes now fail on terminal model/execution errors and on board
+  settlement failures instead of inheriting success from a valid artifact.
+- Required task artifacts must be created or rewritten by the current attempt;
+  files left by an earlier task can no longer satisfy acceptance by themselves.
+- Agent exceptions are converted into recorded failures, with the board item
+  released, member status restored, temporary seeds cleaned and a metric row
+  written.
+- Successful task outputs are captured as immutable full snapshots for
+  handover, so a later task cannot overwrite the content exported for an
+  earlier task.
+- `TaskSpec` JSON export now preserves `depends_on`, `seed_owners` and golden
+  solution contents.
+- The local HKGAI credential is no longer tracked; `hkgai.local.example.json`
+  documents the expected shape and the real file stays under `.gitignore`.
+
+### Verification
+
+- 727 tests collected; current macOS run: 726 passed, 1 skipped.
+
 ## [0.2.1] - 2026-10-20
 
 ### Fixed

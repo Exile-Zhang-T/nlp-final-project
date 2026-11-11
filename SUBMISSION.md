@@ -8,12 +8,12 @@
 
 ## 1. 四个交付物
 
-| # | 交付物 | 位置 | 状态 |
-|---|---|---|---|
-| 1 | GitHub 仓库 + commit 历史截图 | 本仓库；截图待补 | ⚠️ 见 §4 的 P0 |
-| 2 | System Architecture Document | [`docs/architecture.md`](docs/architecture.md) | ✅ |
-| 3 | Test Results & Performance Report | [`docs/report-real-guarded-noroom.md`](docs/report-real-guarded-noroom.md) | ✅ 真实模型主报告 |
-| 4 | 第 13 周现场展示 | [`docs/演示脚本.md`](docs/演示脚本.md) | ✅ 脚本；录屏待补 |
+| # | 交付物                               | 位置                                                                         | 状态           |
+| - | --------------------------------- | -------------------------------------------------------------------------- | ------------ |
+| 1 | GitHub 仓库 + commit 历史截图           | 本仓库；截图待补                                                                   | ⚠️ 见 §4 的 P0 |
+| 2 | System Architecture Document      | [`docs/architecture.md`](docs/architecture.md)                             | ✅            |
+| 3 | Test Results & Performance Report | [`docs/report-real-guarded-noroom.md`](docs/report-real-guarded-noroom.md) | ✅ 真实模型主报告    |
+| 4 | 第 13 周现场展示                        | [`docs/演示脚本.md`](docs/演示脚本.md)                                             | ✅ 脚本；录屏待补    |
 
 > `docs/report.md` 是 mock 后端的管道验证报告，**不是**交付物 3 的性能报告。它的耗时接近 0，只说明工具链能跑通。
 
@@ -27,6 +27,8 @@
 
 第二组主线结果是接口效应：结果放在聊天窗口还是任务板、转录有没有结构、判分器是否归一化、计划在什么时候进入 prompt，都会改变几十个点。论文草稿 [docs/paper-draft.md](docs/paper-draft.md) 把这些串成"Interfaces, Not Agents"。
 
+课程演示新增一个微信式本地工作台（`ui/`）：群聊与私聊共享同一份运行状态，右侧可看成员、任务板、共享技能资产与进化轨迹。团队在固定专家之外可按需启用空白 Worker；通过“执行 + 审查”的成功流程会写入共享 Skill，之后任何角色都能召回。
+
 外部基准 pilot 也跑通了：GSM8K test 8/8、2WikiMultiHopQA dev 8/8，但两者在 12 步下已是天花板；MuSiQue validation 第一组 5/8（62.5%），配对重判 run 为 strict 6/8、value-level 7/8，3 repeats pooled strict 17/24（70.8%）、value-level 21/24（87.5%），是三个里唯一有头部空间的。它们仍只是小样本 pilot，见 [docs/实验记录-外部基准.md](docs/实验记录-外部基准.md)，不要当成 full benchmark。
 
 ---
@@ -38,7 +40,7 @@ conda activate agentevo
 
 # 1. 工程与测试
 python -m pytest tests/ -p no:cacheprovider
-# 期望：644 passed, 1 skipped
+# 期望：726 passed, 1 skipped（Docker/可选后端齐备时；缺少容器依赖会转为跳过）
 
 # 2. 论文数字从证据重算
 python harness/verify_paper_numbers.py
@@ -51,6 +53,10 @@ python harness/verify_external_pilot.py
 # 4. 端到端演示（离线、确定性）
 python demo/run_demo.py
 # 期望：最后打印 Task Completion Rate、耗时、工具调用数与产物目录
+
+# 5. 微信式工作台（群聊/私聊/任务/资产/进化）
+python ui/server.py --port 8765
+# 打开 http://127.0.0.1:8765/；默认 demo 模型，无需 API key
 ```
 
 真实模型实验需要 `DEEPSEEK_API_KEY`；每条结论的证据文件在 `docs/evidence-*.runs.jsonl`，汇总在 [`docs/探索状态.md`](docs/探索状态.md)。

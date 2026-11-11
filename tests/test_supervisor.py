@@ -1,0 +1,84 @@
+"""Role/worker/assets layer used by the WeChat workbench."""
+
+from pathlib import Path
+
+import pytest
+
+from agentevo import RuleLLM, build_scenario
+from agentevo.mock import make_responder, make_search_backend
+from agentevo.supervisor import (
+    DemoLeadLLM,
+    SuperTeam,
+    default_teammates,
+    role_for,
+)
+
+
+pytestmark = pytest.mark.skipif(
+    not Path("/var/run/docker.sock").exists(),
+    reason="the unified sandbox requires Docker",
+)
+
+
+def make_team(tmp_path: Path) -> SuperTeam:
+    scenario = build_scenario(
+        tmp_path / "team",
+        clean=True,
+        teammates=default_teammates(),
+        lead_llm=DemoLeadLLM(),
+        llm_factory=lambda name: RuleLLM(make_responder(), name=name),
+        sandbox="docker",
+        max_members=9,
+        with_web_tools=True,
+        search=make_search_backend(),
+        allow_network=False,
+    )
+    return SuperTeam(scenario)
+
+
+def test_fixed_roles_and_blank_workers_have_distinct_context_policies(
+    tmp_path: Path,
+) -> None:
+    team = make_team(tmp_path)
+    researcher = team.scenario.agents["researcher"]
+    assert "Team role" in researcher.system_note
+    assert role_for("researcher").kind == "specialist"
+
+    worker = team.spawn_worker("lead")
+    blank = team.scenario.agents[worker]
+    assert team.roles[worker].kind == "worker"
+    assert blank.room_compact == 600
+    assert "Worker" in blank.system_note
+    assert team.roles[worker].context_policy != role_for("lead").context_policy
+    assert researcher.memory_top_k == 4
+    assert blank.memory_top_k == 2
+    assert blank.room_compact < researcher.room_compact
+
+
+def test_verified_goal_promotes_shared_skills_and_dm_recalls_them(
+    tmp_path: Path,
+) -> None:
+    team = make_team(tmp_path)
+    worker = team.spawn_worker("lead")
+    assert worker == "worker_1"
+
+    run = team.scenario.run_goal(
+        "Compare three retrieval evaluation metrics and leave evidence.",
+        parallel=2,
+        max_replans=0,
+    )
+    assert run.outcome == "success"
+    created = team.promote_run(run.plan["tasks"][0]["description"], run)
+    assert created
+    assets = team.asset_view()
+    assert assets["totals"]["skills"] >= 3
+    assert all(skill["body"] for skill in assets["skills"])
+
+    reply = team.dm_reply(
+        "researcher",
+        "What verified procedure should I reuse?",
+        [],
+    )
+    assert reply["recalled"]
+    assert "共享资产" in reply["text"]
+    assert reply["context"]["assets_considered"] >= 1

@@ -601,22 +601,6 @@ class Orchestrator:
         use_memory: bool,
         run_label: str,
     ) -> StepResult:
-        # Before the seeds go in, not after: the seeds are this task's input and
-        # clearing afterwards would delete them.
-        if self.fresh_workspace:
-            agent.workspace.clear()
-
-        # Seed any source material the task needs before the agent starts.
-        #
-        # A file may belong to a *different* agent's workspace: that is how a
-        # task set makes coordination necessary instead of optional. Everything
-        # with no declared owner still goes to the agent running the task.
-        planted: list[tuple[str, str]] = []
-        for name, teammate in self.agents.items():
-            for path, content in spec.seeds_for(name, agent.name).items():
-                teammate.workspace.write(path, content)
-                planted.append((name, path))
-
         board_task = self.team.get_task(step.task_id)
         try:
             self.team.claim(
@@ -649,24 +633,56 @@ class Orchestrator:
                 task_status=self.team.get_task(step.task_id).status,
             )
 
-        result = agent.run(
-            task_id=spec.task_id,
-            task_family=spec.family,
-            description=spec.description,
-            verify=spec.verify,
-            use_memory=use_memory,
-            board_task_id=step.task_id,
-        )
+        started = self._clock()
+        planted: list[tuple[str, str]] = []
+        try:
+            # Claim before mutating any workspace: a rejected claim must not
+            # erase or seed the agent's files.
+            if self.fresh_workspace:
+                agent.workspace.clear()
 
-        # Seeds are this task's *input*, not part of the agent's workspace.
-        # Leaving them behind would let a later task of the same family re-read
-        # material it is supposed to have learned, which is exactly the
-        # distinction the house_style family exists to test.
-        for owner, path in planted:
-            try:
-                self.agents[owner].workspace.delete(path)
-            except Exception:  # pragma: no cover - cleanup must never fail a run
-                pass
+            # A file may belong to a *different* agent's workspace: that is how
+            # a task set makes coordination necessary instead of optional.
+            for name, teammate in self.agents.items():
+                for path, content in spec.seeds_for(name, agent.name).items():
+                    teammate.workspace.write(path, content)
+                    planted.append((name, path))
+
+            result = agent.run(
+                task_id=spec.task_id,
+                task_family=spec.family,
+                description=spec.description,
+                verify=spec.verify,
+                use_memory=use_memory,
+                board_task_id=step.task_id,
+                required_artifacts=spec.artifacts,
+            )
+        except Exception as exc:
+            # Memory persistence and other post-loop failures can escape
+            # Agent.run. Convert them into a recorded task failure so one task
+            # cannot leave the board "in progress" forever or abort the goal.
+            result = AgentResult(
+                task_id=spec.task_id,
+                agent_id=agent.name,
+                outcome="failure",
+                score=0.0,
+                answer="",
+                duration_sec=max(0.0, self._clock() - started),
+                num_tool_calls=0,
+                num_retries=0,
+                error=f"{type(exc).__name__}: {exc}",
+                sandbox_backend=getattr(agent.sandbox, "name", "unknown"),
+                backend=getattr(agent.llm, "name", "unknown"),
+                step_budget=agent.max_steps,
+            )
+        finally:
+            # Seeds are this task's input, not part of the agent's workspace.
+            # Cleanup runs on success, failure and unexpected exceptions.
+            for owner, path in planted:
+                try:
+                    self.agents[owner].workspace.delete(path)
+                except Exception:  # pragma: no cover - cleanup must never fail a run
+                    pass
 
         board_task = self.team.get_task(step.task_id)
         # Settling can fail for a reason the orchestrator does not control: the
@@ -701,9 +717,16 @@ class Orchestrator:
                 f"{spec.task_id} could not be settled on the board: {exc}",
                 kind="system",
             )
-            if result.error is None:
-                result.error = f"board did not accept the outcome: {exc}"
-        self.team.set_status(agent.name, "idle")
+            board_error = f"board did not accept the outcome: {exc}"
+            result.error = (
+                f"{result.error}; {board_error}" if result.error else board_error
+            )
+            # The task is not complete unless its board lifecycle also settles.
+            # Keeping the agent's verifier outcome here produced 100% goals
+            # with an open task on the board.
+            result.outcome = "failure"
+        finally:
+            self.team.set_status(agent.name, "idle")
 
         if self.metrics is not None:
             self.metrics.record(

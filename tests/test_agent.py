@@ -124,6 +124,30 @@ def test_step_budget_is_enforced(tmp_path: Path) -> None:
     assert result.num_tool_calls == 3
 
 
+def test_a_runtime_error_cannot_succeed_on_a_preexisting_artifact(
+    tmp_path: Path,
+) -> None:
+    class BrokenModel:
+        name = "broken"
+
+        def complete(self, messages):
+            raise RuntimeError("simulated model failure")
+
+    workspace = Workspace("tester", tmp_path / "ws")
+    workspace.write("a.txt", "old result\n")
+    agent = Agent("tester", BrokenModel(), workspace)
+
+    result = agent.run(
+        task_id="t",
+        task_family="f",
+        description="produce a new result",
+        verify=_verify_wrote("a.txt"),
+    )
+
+    assert result.outcome == "failure"
+    assert "RuntimeError" in (result.error or "")
+
+
 def test_unknown_tool_is_reported_but_not_fatal(tmp_path: Path) -> None:
     replies = [
         json.dumps({"tool": "launch_missiles", "args": {}}),

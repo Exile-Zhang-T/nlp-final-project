@@ -155,3 +155,21 @@ def test_the_two_fields_survive_a_round_trip_through_json(tmp_path: Path) -> Non
     assert spec.seed_owners == (("data.csv", "a1"),)
     assert spec.depends_on == ("b",)
     assert spec.seed_map() == {"data.csv": "x\n"}
+
+
+def test_exporting_a_task_spec_preserves_every_execution_field() -> None:
+    original = _spec(
+        task_id="child",
+        depends_on=("parent",),
+        seed_files=(("input.csv", "x,y\n1,2\n"),),
+        seed_owners=(("input.csv", "owner"),),
+        golden=(("out.md", "golden output\n"),),
+        assignee="runner",
+    )
+
+    restored = TaskSpec.from_dict(original.as_dict())
+
+    assert restored == original
+    assert restored.depends_on == ("parent",)
+    assert restored.seed_owners == (("input.csv", "owner"),)
+    assert restored.golden == (("out.md", "golden output\n"),)

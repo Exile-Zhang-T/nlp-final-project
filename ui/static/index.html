@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>agentevo · 团队</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2307c160'/%3E%3Ctext x='32' y='42' font-size='28' text-anchor='middle' fill='white' font-family='-apple-system'%3Eae%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <aside class="rail">
+      <div class="rail-brand" title="agentevo">ae</div>
+      <nav class="rail-nav" aria-label="主导航">
+        <button class="rail-btn active" data-view="chats" title="聊天" aria-label="聊天">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-5 4v-4.2A2.5 2.5 0 0 1 4 13.5z"/></svg>
+        </button>
+        <button class="rail-btn" data-view="assets" title="资产库" aria-label="资产库">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.4 5 5.6.8-4 3.9.9 5.5L12 15.6 7.1 18.2 8 12.7 4 8.8 9.6 8z"/></svg>
+        </button>
+        <button class="rail-btn" data-view="evolution" title="进化轨迹" aria-label="进化轨迹">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V9m0 4c-4 0-6-2.5-6-6 4 0 6 2.5 6 6zm0-4c4 0 6-2.5 6-6-4 0-6 2.5-6 6z"/></svg>
+        </button>
+      </nav>
+      <div class="rail-foot">
+        <span class="rail-dot" id="mode-dot" title="运行模式"></span>
+        <span class="rail-mode" id="mode-label">demo</span>
+      </div>
+    </aside>
+
+    <section class="sidebar">
+      <div class="sidebar-head">
+        <div>
+          <h1 id="sidebar-title">聊天</h1>
+          <p id="sidebar-sub">超级 Agent 工作台</p>
+        </div>
+        <button class="icon-btn" id="new-goal" title="发起新目标" aria-label="发起新目标">＋</button>
+      </div>
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+        <input id="search" type="search" placeholder="搜索会话或 Agent" autocomplete="off">
+      </label>
+      <div class="chat-list" id="chat-list" aria-live="polite"></div>
+      <div class="sidebar-profile">
+        <span class="avatar avatar-me">我</span>
+        <div class="profile-copy">
+          <strong>Jintong</strong>
+          <small id="session-id">本地会话</small>
+        </div>
+        <span class="online-dot" title="在线"></span>
+      </div>
+    </section>
+
+    <main class="main">
+      <header class="chat-head">
+        <div class="chat-head-left">
+          <div class="chat-head-avatar" id="chat-avatar">N</div>
+          <div class="chat-head-copy">
+            <h2 id="chat-title">NLP 多智能体项目组</h2>
+            <p id="chat-subtitle">加载中…</p>
+          </div>
+        </div>
+        <div class="chat-head-actions">
+          <button class="icon-btn ghost" id="toggle-aside" title="显示或隐藏信息栏" aria-label="显示或隐藏信息栏">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M15 5v14"/></svg>
+          </button>
+          <button class="icon-btn ghost" id="head-goal" title="发起目标" aria-label="发起目标">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <section class="chat-scroll" id="chat-scroll">
+        <div class="messages" id="messages"></div>
+        <div class="typing hidden" id="typing">
+          <span class="typing-dots"><i></i><i></i><i></i></span>
+          <span id="typing-text">Agent 正在工作</span>
+        </div>
+        <div class="library-host" id="library" hidden></div>
+      </section>
+
+      <footer class="composer">
+        <div class="composer-tools">
+          <button class="tool-btn" id="tool-asset" title="查看相关资产">🧩</button>
+          <button class="tool-btn" id="tool-task" title="查看任务板">☑</button>
+        </div>
+        <textarea id="composer-input" rows="1" placeholder="发送消息，Enter 发送，Shift+Enter 换行"></textarea>
+        <button class="send-btn" id="send" title="发送" aria-label="发送">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 16-8-6 16-3.2-6.2z"/></svg>
+        </button>
+      </footer>
+    </main>
+
+    <aside class="aside" id="aside">
+      <div class="aside-tabs" role="tablist" aria-label="项目信息">
+        <button class="aside-tab active" data-tab="members" role="tab">成员</button>
+        <button class="aside-tab" data-tab="tasks" role="tab">任务</button>
+        <button class="aside-tab" data-tab="assets" role="tab">资产</button>
+        <button class="aside-tab" data-tab="evolution" role="tab">进化</button>
+      </div>
+      <div class="aside-body" id="aside-body"></div>
+    </aside>
+  </div>
+
+  <dialog class="goal-dialog" id="goal-dialog">
+    <form method="dialog" id="goal-form">
+      <div class="dialog-head">
+        <div>
+          <h3>交给团队一个目标</h3>
+          <p>Lead 会拆解任务图；固定角色与空白 Worker 按能力接手。</p>
+        </div>
+        <button class="icon-btn ghost" value="cancel" aria-label="关闭">×</button>
+      </div>
+      <textarea id="goal-input" rows="5" placeholder="例如：调研 RAG 的评估方法，写一个最小可运行的检索脚本，并出一份带证据的对比报告。"></textarea>
+      <div class="example-row" id="goal-examples">
+        <button type="button">调研 RAG 评估方法并写报告</button>
+        <button type="button">对比 BM25 与向量检索</button>
+        <button type="button">写一个可运行的文本清洗脚本</button>
+      </div>
+      <div class="dialog-foot">
+        <span class="dialog-hint" id="goal-hint">目标会进入群聊，执行过程实时可见。</span>
+        <div class="dialog-actions">
+          <button type="button" class="btn secondary" id="goal-cancel">取消</button>
+          <button type="submit" class="btn primary" id="goal-submit">开始执行</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

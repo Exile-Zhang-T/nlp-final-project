@@ -31,13 +31,13 @@ constraint 2.4.
 | 2.1 Human-in-the-loop | `hitl.py` (channels + approval policy) + the `ask_user` tool; the `ambiguous_brief` task family cannot be passed without asking | ✅ the gate fails **closed**: if it cannot ask (no channel, or the sub-task's question budget is spent) an action that needs approval is refused rather than run |
 | 2.2 Per-agent memory | `memory.py` — three layers, per-agent directory | ✅ |
 | 2.2 Learning from success/failure | `evolution.py` + the feedback loop in `agent.py` | ✅ (mechanism proven; see the mock caveat below) |
-| 2.2 Isolated workspace and filesystem | `workspace.py` path guard **plus** `sandbox.py` execution backends | ✅ with the default `guarded` (kernel path blacklist) or `docker`; the `subprocess` fallback does not confine reads, which a real-model escape demonstrated (§3.2) |
+| 2.2 Isolated workspace and filesystem | `workspace.py` path guard **plus** `sandbox.py` | ✅ one reusable Docker container per workspace; `guarded`/`auto` are accepted aliases for Docker. The historical non-container backends remain in the module but are not selectable through `choose_sandbox` |
 | 2.3 Internet search and retrieval | `tools.py::WebSearchTool` + pluggable backends (`FixtureSearchBackend`, `DuckDuckGoBackend`) | ✅ the live backend now parses the markup the endpoint actually serves, and the opt-in `AGENTEVO_LIVE_SEARCH=1` test passes against it |
 | 2.3 File operations | `write_file`, `read_file`, `list_files`, `delete_file`, `search_files` | ✅ |
 | 2.3 Writing, testing, executing code | `run_command`, `run_python`, both routed through the sandbox | ✅ |
 | 2.3 Version control | `git` tool (`status`/`log`/`add`/`commit`/`push`, push gated on approval) | ✅ |
 | 2.4 Plain-text only | enforced by the dev set's acceptance criteria and artifact extensions | ✅ |
-| 2.5 Minimal UI | CLI (`demo/run_demo.py`, `harness/run_eval.py`, `harness/diagnostics.py`), and the project's capabilities exposed as a **DeepSeek Harness plugin** so the frontend is dsh's own | ✅ *both* the CLI and dsh's UI render the system. The project no longer ships a hand-rolled web frontend: an early standard-library workbench was retired in favour of dsh's (`integrations/dsh-plugin/`), because maintaining two frontends where one is worse is not a feature |
+| 2.5 Minimal UI | CLI, the WeChat-shaped standard-library workbench (`ui/`), and the **DeepSeek Harness plugin** | ✅ the workbench implements group/private chat, member/task/asset/evolution views against a live scenario; the dsh plugin remains the host-frontend integration path |
 | 2.6 DeepSeek or HKGAI only | `llm.py` — DeepSeek over plain HTTP, no OpenAI SDK | ✅ |
 | Evaluation harness (completion rate, execution time) | `metrics.py` + `harness/run_eval.py` + `report.py`, plus tool-call/retry/human-question counters | ✅ |
 | Deliverable 2 (architecture document) | this file, plus `docs/技术报告.md` | ✅ |
@@ -85,6 +85,11 @@ public surface (`read`/`write`/`list`/`delete`) does not change.
 `workspace.py` guards paths; `sandbox.py` guards processes. The distinction
 matters because a path guard cannot see `rm -rf ~`: that command never touches
 the file API.
+
+**Current runtime policy:** `choose_sandbox` accepts only Docker on every host;
+the strings `guarded` and `auto` are aliases for the same reusable-container
+backend. The table below records the earlier backend designs for the security
+history, not a second selectable isolation mode.
 
 Three backends share one interface:
 
@@ -250,6 +255,31 @@ absent: no container image, no metrics HTTP server, no log rotation, and no
 alerting thresholds. This repository does not know what a healthy completion
 rate is for a given task set, and guessing would produce alerts nobody trusts.
 
+### 3.8 Super-agent layer — `supervisor.py`, `ui/`
+
+The core roster is still `Lead + teammates`; the course demo now adds a
+presentation layer on top of the same objects rather than a second
+orchestrator:
+
+| Layer | Responsibility | Context policy |
+|---|---|---|
+| Fixed specialist (`lead`, `researcher`, `engineer`, `reviewer`, `curator`, `writer`) | Plan, research, implement, review or promote experience | Goal/plan or task brief + relevant shared assets + bounded room/inbox view |
+| Blank worker (`worker_N`) | Execute one assigned sub-task only | Single task + necessary inputs + at most three assets + short room view (`room_compact=600`) |
+| Curator | Promote verified successes into shared `skills/` and lessons | Run record + task outputs + acceptance evidence |
+
+Promotion is deliberately evidence-bound: only a task whose execution **and
+review** both succeeded is written to the shared store. A promoted skill keeps
+its originating role, task family and run directory, and is immediately
+retrievable by every other agent because `MemoryFederation` merges the private
+and shared stores. Duplicate names/statements are skipped.
+
+`ui/server.py` exposes this layer through a standard-library HTTP server:
+group room, per-agent direct messages, task board, HITL question cards,
+runtime worker creation, shared assets and an evolution timeline. The frontend
+is a static HTML/CSS/JS client (`ui/static/`); the default `DemoLeadLLM` and
+the core mock model make the workflow runnable without an API key. `--real`
+switches the same UI to HKGAI.
+
 ## 4. Data flow
 
 ```
@@ -288,7 +318,7 @@ metrics → report.md
 
 ## 6. Testing
 
-644 automated tests, run with `python -m pytest tests/ -p no:cacheprovider`.
+651 automated tests, run with `python -m pytest tests/ -p no:cacheprovider`.
 
 Five layers, matching the plan:
 

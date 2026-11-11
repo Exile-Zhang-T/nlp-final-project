@@ -70,9 +70,9 @@ class Handover:
             lines += [
                 "## Artefacts recorded but not found",
                 "",
-                "The episode log says these were written, but they are not in",
-                "the workspace any more. A later task in the same family may have",
-                "overwritten them -- which is exactly why the handover exists.",
+                "The episode log says these were written, but neither the",
+                "immutable snapshot nor the workspace fallback still contains",
+                "them. This is reported rather than silently omitted.",
                 "",
             ]
             for task_id, relative in sorted(self.missing):
@@ -85,6 +85,7 @@ def collect(
     *,
     destination: str | Path,
     workspace_for,
+    snapshot_root_for=None,
     episodes_for,
     include_failed: bool = False,
 ) -> Handover:
@@ -106,12 +107,22 @@ def collect(
             if not include_failed and episode.outcome != "success":
                 continue
             for relative in episode.artifacts:
-                if not workspace.exists(relative):
+                snapshot = episode.artifact_snapshots.get(relative)
+                snapshot_root = (
+                    snapshot_root_for(agent_name)
+                    if snapshot_root_for is not None
+                    else None
+                )
+                source = (
+                    Path(snapshot_root) / snapshot
+                    if snapshot and snapshot_root is not None
+                    else workspace.root / relative
+                )
+                if not source.exists():
                     handover.missing.append((episode.task_id, relative))
                     continue
                 target = dest / episode.task_id / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
-                source = workspace.root / relative
                 shutil.copyfile(source, target)
                 handover.collected.append((episode.task_id, agent_name, relative))
 

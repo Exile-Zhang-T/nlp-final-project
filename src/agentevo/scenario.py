@@ -209,6 +209,9 @@ class Scenario:
             workspace_for=lambda name: self.registry.for_agent(name)
             if name in self.memories
             else None,
+            snapshot_root_for=lambda name: self.memories[name].root
+            if name in self.memories
+            else None,
             episodes_for={
                 name: memory.episodes() for name, memory in self.memories.items()
             },

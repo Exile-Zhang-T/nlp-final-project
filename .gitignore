@@ -17,6 +17,9 @@ dist/
 tasks/generated/
 
 # Web workbench scratch space: one directory per run started from the UI.
+.ui-runs/
+.playwright-cli/
+output/playwright/
 
 # Secrets. The real backend reads DEEPSEEK_API_KEY from the environment; never
 # let a .env file reach the repository.
@@ -25,6 +28,9 @@ tasks/generated/
 
 # Local course API credential; loaded automatically by the HKGAI client.
 /hkgai.local.json
+
+# The tracked placeholder is safe to commit; the real file is ignored.
+!/hkgai.local.example.json
 
 # OS noise
 .DS_Store
