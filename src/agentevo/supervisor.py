@@ -290,6 +290,28 @@ class SuperTeam:
             },
         }
 
+    def record_asset_feedback(
+        self, kind: str, item_id: str, *, success: bool
+    ) -> dict:
+        """Record human feedback against a shared skill or lesson.
+
+        Retrieval itself never counts as use; this is the explicit signal that
+        a human actually judged the returned asset. Five negative judgments
+        retire the item under the memory layer's derived weight rule.
+        """
+        shared = self.scenario.shared_memory
+        if kind == "skill":
+            skill = shared.record_skill_outcome(item_id, success=success)
+            return {
+                "kind": "skill",
+                **skill.as_dict(),
+                "body": skill.body,
+            }
+        if kind == "lesson":
+            lesson = shared.record_feedback(item_id, success=success)
+            return {"kind": "lesson", **lesson.view()}
+        raise ValueError("kind must be skill or lesson")
+
     def _pending_approvals(self) -> list[dict]:
         path = Path(self.scenario.base_dir) / "human" / "capability-approvals.jsonl"
         if not path.exists():

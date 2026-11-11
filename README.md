@@ -40,6 +40,9 @@ python ui/server.py --port 8765
 从 `hkgai.local.example.json` 复制后再填自己的 key）。真实模式会向同一群聊写入计划、
 任务状态与 HITL 问题。
 
+资产库里的共享技能/教训可以人工标记“有效 / 无效”；每次判断都会更新权重，连续失败会
+把经验退役，而不是让一条坏经验永久留在 prompt 里。
+
 ## 与 dsh 集成
 
 dsh 里已经有一套多智能体团队（Lead + teammate + 持久邮箱 + 共享任务板 + 前端 UI，随桌面应用

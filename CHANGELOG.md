@@ -10,6 +10,8 @@
 - `supervisor.py`: fixed specialist roles with explicit context policies,
   task-scoped blank workers, and promotion of verified goal procedures into the
   shared skill store. Promoted assets are retrievable by every role.
+- The asset library accepts human “effective / ineffective” feedback; weights
+  update immediately and five negative judgments retire a shared item.
 - Deterministic `goal_task` handling in the mock model so the no-key UI demo
   writes the namespaced output paths required by the real goal verifier.
 

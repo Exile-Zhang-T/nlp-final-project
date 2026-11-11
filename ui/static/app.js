@@ -106,6 +106,7 @@
       openAside();
     });
     el.messages.addEventListener("click", handleMessageAction);
+    el.library.addEventListener("click", handleAssetFeedback);
     el["aside-body"].addEventListener("click", handleAsideAction);
     el.messages.addEventListener("click", (event) => {
       const example = event.target.closest("[data-example]");
@@ -596,6 +597,13 @@
     const usages = item.use_count ?? 0;
     const success = item.success_count ?? 0;
     const weight = item.weight != null ? Number(item.weight).toFixed(2) : "";
+    const status = item.status === "deprecated" ? "已退役" : "活跃";
+    const feedback = item.category === "skill" || item.category === "lesson"
+      ? `<div class="asset-actions">
+           <button type="button" data-asset-kind="${item.category}" data-asset-id="${escapeAttr(item.skill_id || item.lesson_id)}" data-success="true">有效</button>
+           <button type="button" data-asset-kind="${item.category}" data-asset-id="${escapeAttr(item.skill_id || item.lesson_id)}" data-success="false">无效</button>
+         </div>`
+      : "";
     return `
       <div class="library-card ${item.category === "pending" ? "pending" : ""}">
         <div class="asset-head">
@@ -609,7 +617,9 @@
           ${usages ? `<span>用过 ${usages} 次 / 成功 ${success}</span>` : ""}
           ${weight ? `<span>权重 ${weight}</span>` : ""}
           ${item.approved === false ? `<span>未批准</span>` : ""}
+          ${item.status ? `<span>${escapeHtml(status)}</span>` : ""}
         </div>
+        ${feedback}
       </div>`;
   }
 
@@ -756,6 +766,28 @@
         body: { text: button.dataset.answer },
       });
       toast("已回复，Agent 继续执行");
+      await poll();
+    } catch (error) {
+      toast(error.message);
+      button.disabled = false;
+    }
+  }
+
+  async function handleAssetFeedback(event) {
+    const button = event.target.closest("[data-asset-id]");
+    if (!button) return;
+    button.disabled = true;
+    try {
+      const result = await api("/api/assets/feedback", {
+        method: "POST",
+        body: {
+          kind: button.dataset.assetKind,
+          id: button.dataset.assetId,
+          success: button.dataset.success === "true",
+        },
+      });
+      const item = result.item;
+      toast(`资产已更新：权重 ${Number(item.weight || 0).toFixed(2)}${item.status === "deprecated" ? " · 已退役" : ""}`);
       await poll();
     } catch (error) {
       toast(error.message);

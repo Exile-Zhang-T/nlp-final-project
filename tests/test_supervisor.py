@@ -82,3 +82,12 @@ def test_verified_goal_promotes_shared_skills_and_dm_recalls_them(
     assert reply["recalled"]
     assert "共享资产" in reply["text"]
     assert reply["context"]["assets_considered"] >= 1
+
+    skill = assets["skills"][0]
+    for _ in range(5):
+        updated = team.record_asset_feedback(
+            "skill", skill["skill_id"], success=False
+        )
+    assert updated["use_count"] == 5
+    assert updated["weight"] < 0.4
+    assert updated["status"] == "deprecated"

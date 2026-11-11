@@ -391,8 +391,7 @@ class Workbench:
                     }
                 )
         episodes.sort(key=lambda row: row["started_at"], reverse=True)
-        assets = self.team.asset_view()
-        assets["private"] = self._private_assets(titles)
+        assets = self.asset_payload(titles)
         recent_run = None
         if self.active_run_id and self.active_run_id in self.runs:
             recent_run = self.runs[self.active_run_id].snapshot()
@@ -464,6 +463,14 @@ class Workbench:
                     }
                 )
         return rows
+
+    def asset_payload(self, titles: dict[str, str] | None = None) -> dict:
+        titles = titles or {
+            agent["name"]: agent["title"] for agent in self.team.agent_view()
+        }
+        assets = self.team.asset_view()
+        assets["private"] = self._private_assets(titles)
+        return assets
 
     def _metrics(self) -> dict:
         overall = self.scenario.metrics.overall()
@@ -552,6 +559,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(
                     {"message": self.workbench.send_dm(target, text)}, 201
                 )
+            if path == "/api/assets/feedback":
+                kind = str(payload.get("kind", ""))
+                item_id = str(payload.get("id", ""))
+                success = payload.get("success")
+                if type(success) is not bool:
+                    raise ValueError("success must be a boolean")
+                item = self.workbench.team.record_asset_feedback(
+                    kind, item_id, success=success
+                )
+                assets = self.workbench.asset_payload()
+                return self._json({"ok": True, "item": item, "assets": assets})
             if path.startswith("/api/questions/"):
                 qid = path.rsplit("/", 1)[-1]
                 ok = self.workbench.human.answer(qid, str(payload.get("text", "")))
