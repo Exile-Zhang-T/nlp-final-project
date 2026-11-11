@@ -73,6 +73,11 @@ def test_verified_goal_promotes_shared_skills_and_dm_recalls_them(
     assets = team.asset_view()
     assert assets["totals"]["skills"] >= 3
     assert all(skill["body"] for skill in assets["skills"])
+    assert any(
+        "Observed successful tool sequence" in skill["body"]
+        for skill in assets["skills"]
+    )
+    assert any("Evidence: episode ep-" in skill["body"] for skill in assets["skills"])
 
     reply = team.dm_reply(
         "researcher",

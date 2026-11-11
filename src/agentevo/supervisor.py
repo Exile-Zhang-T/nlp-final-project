@@ -218,13 +218,30 @@ class SuperTeam:
                 continue
             assignee = row["assignee"]
             skill_name = _slug(f"{assignee}-{row['id']}-playbook")
+            episode = self._matching_episode(assignee, row["id"])
+            trace = (
+                " → ".join(
+                    f"{call.get('tool')}({', '.join(sorted((call.get('args') or {}).keys()))})"
+                    for call in episode.tool_calls
+                    if call.get("ok")
+                )
+                if episode is not None and episode.tool_calls
+                else "(no successful tool calls recorded)"
+            )
+            sample = ""
+            if episode is not None:
+                for path, content in list(episode.artifact_samples.items())[:1]:
+                    sample = f"\nObserved output sample ({path}): {content[:240].strip()}"
+            evidence = episode.episode_id if episode is not None else "run record"
             body = (
                 f"When a goal has a task like: {row['description']}\n"
                 f"1. Read the assigned inputs and state the output contract.\n"
-                f"2. Produce: {', '.join(row['outputs'])}.\n"
-                f"3. Verify against: {'; '.join(row['acceptance'])}.\n"
-                f"4. Leave the review evidence in the run directory.\n"
-                f"Proven by goal run {run.directory}."
+                f"2. Observed successful tool sequence: {trace}.\n"
+                f"3. Produce: {', '.join(row['outputs'])}.\n"
+                f"4. Verify against: {'; '.join(row['acceptance'])}.\n"
+                f"5. Leave the review evidence in the run directory."
+                f"{sample}\n"
+                f"Evidence: episode {evidence}; goal run {run.directory}."
             )
             known = {skill.name for skill in shared.skills()}
             if skill_name not in known:
@@ -265,6 +282,15 @@ class SuperTeam:
                     }
                 )
         return created
+
+    def _matching_episode(self, agent: str, task_id: str):
+        memory = self.scenario.memories.get(agent)
+        if memory is None:
+            return None
+        for episode in reversed(memory.episodes()):
+            if episode.task_id == task_id and episode.outcome == "success":
+                return episode
+        return None
 
     def asset_view(self) -> dict:
         shared = self.scenario.shared_memory

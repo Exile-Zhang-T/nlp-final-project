@@ -14,6 +14,8 @@
   update immediately and five negative judgments retire a shared item.
 - Each member exposes a bounded context preview: role policy, latest task,
   retrieved assets and the exact room window size for that role.
+- Promoted skills now carry the observed successful tool sequence, a small
+  output sample and the originating episode id, not just a plan template.
 - Deterministic `goal_task` handling in the mock model so the no-key UI demo
   writes the namespaced output paths required by the real goal verifier.
 
