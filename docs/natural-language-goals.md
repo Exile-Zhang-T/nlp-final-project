@@ -102,8 +102,9 @@ prior plans and execution evidence when a change is applied.
 Python callers can pass `on_event=callback` to `scenario.run_goal`. Each event
 includes sequence, UTC timestamp, kind, version and message plus relevant task
 details. Observer exceptions cannot abort a run, and callbacks receive detached
-data. Keep callbacks short/nonblocking. A future UI can stream these callbacks
-or read Room/events; this change does not add a browser UI or external messenger.
+data. Keep callbacks short/nonblocking. The optional `ui/server.py` workbench
+streams these callbacks and reads the same Room/events; it is a local observer,
+not a second execution engine.
 
 ## Python interface
 
@@ -167,9 +168,9 @@ New agents reuse the scenario's model factory and tool/security configuration,
 but have separate model clients, workspaces and memory. They join the Room,
 scheduler and evolution registry. No proposal can grant tools, network access
 or Git push rights. Creation failure stops that proposal; it is not permission
-to silently choose an unapproved alternative. There is no browser approval UI
-in this change: the Room records messages and the interactive terminal receives
-answers through the HumanChannel interface.
+to silently choose an unapproved alternative. The Room records messages;
+interactive terminal runs use the HumanChannel interface and the optional UI
+workbench renders pending decisions as approval cards.
 
 ### Output paths and root backups
 

@@ -1,6 +1,6 @@
 # 顶层设计：模型负责协作判断，框架负责可靠执行
 
-本文描述当前 Python 主流程，入口为 `harness/run_goal.py` → `Scenario.run_goal()` → `goals.py`。它与任务族评测入口、外部 dsh 记忆插件分别存在，不应把三者视为同一套运行界面。
+本文描述当前 Python 主流程，入口为 `harness/run_goal.py` 或 `ui/server.py` → `Scenario.run_goal()` → `goals.py`。微信式工作台只是同一流程的观察/交互层；任务族评测入口和外部 dsh 记忆插件仍是不同入口。
 
 ## 1. 职责划分
 
@@ -41,6 +41,8 @@ flowchart TD
 - `protocol.py` 校验结构；`tools.py` 暴露允许使用的能力；`workspace.py`、`sandbox.py` 管理文件与执行边界。
 - `artifacts.py` 管理正式成果；`room.py`、`team.py`、`attachments.py` 管理消息和长文本。
 - `diagnostics.py` 留存故障证据；`memory.py`、`evolution.py` 管理现有记忆；`experience.py` 提供未来改进的观察接口。
+- `supervisor.py` 在同一个 Scenario 上提供固定角色、任务级 Worker、上下文策略和共享 Skill 晋升；它不替代 `goals.py` 的规划/调度与 artifact 协议。
+- `ui/server.py` 提供群聊/私信、任务板、成果登记、成员上下文和共享资产视图；它不直接写运行结果，所有状态仍来自 `Scenario` 与 goal 证据。
 
 这些是同一 Python 应用中的职责层，不是需要单独部署的微服务。
 
@@ -103,7 +105,7 @@ macOS 与 Windows 均通过 Docker Linux 容器运行成员命令；每个工作
 
 目标目录保存计划版本、任务结果、事件、登记历史、交付清单和 `experience.jsonl`。独立诊断目录保存请求、回复、工具结果、异常类型和堆栈；超长字段以 `text_attachment` 引用附件，敏感字段按日志规则脱敏。排查时需同时读取引用正文，不能只看日志预览。
 
-`run_goal(on_event=...)` 提供进度观察，CLI 将其打印出来。后续 UI 可以订阅同样的事件呈现分工、等待、重规划和验收；当前尚未实现用户任意时刻插入消息的完整聊天交互。
+`run_goal(on_event=...)` 提供进度观察，CLI 将其打印出来；`ui/server.py` 也订阅同样的事件呈现分工、等待、重规划和验收。工作台支持人类群聊/私信，但私信是演示层的单独会话，不替代核心 `Team` 邮箱的任务内投递。
 
 现有记忆支持检索、使用反馈和蒸馏。新增 `run_goal(on_experience=...)` 与 `ExperienceSink` 只接收复制后的结果事件，观察者失败记录到诊断而不改变任务结果。它们不会直接修改模型、技能、成员或程序代码。
 

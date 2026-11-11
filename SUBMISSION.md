@@ -11,7 +11,7 @@
 | # | 交付物 | 位置 | 状态 |
 |---|---|---|---|
 | 1 | GitHub 仓库 + commit 历史截图 | 本仓库；截图待补 | ⚠️ 见 §4 的 P0 |
-| 2 | System Architecture Document | [`docs/architecture.md`](docs/architecture.md) | ✅ |
+| 2 | System Architecture Document | [`docs/top-level-design.md`](docs/top-level-design.md) | ✅ |
 | 3 | Test Results & Performance Report | [`docs/report-real-guarded-noroom.md`](docs/report-real-guarded-noroom.md) | ✅ 真实模型主报告 |
 | 4 | 第 13 周现场展示 | [`docs/演示脚本.md`](docs/演示脚本.md) | ✅ 脚本；录屏待补 |
 
@@ -38,7 +38,7 @@ conda activate agentevo
 
 # 1. 工程与测试
 python -m pytest tests/ -p no:cacheprovider
-# 期望：644 passed, 1 skipped
+# 期望：762 passed, 1 skipped（763 collected；集成分支当前验证结果）
 
 # 2. 论文数字从证据重算
 python harness/verify_paper_numbers.py
