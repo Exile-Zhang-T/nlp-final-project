@@ -20,6 +20,8 @@ enforceable in one place instead of case by case.
 
 from __future__ import annotations
 
+from . import diagnostics as diag
+
 import html
 import json
 import re
@@ -202,14 +204,19 @@ class ToolRegistry:
         try:
             return tool.run(args, ctx)
         except WorkspaceEscape as exc:
+            diag.failure("tool_execution", exc, tool=name, args=args)
             return ToolResult.failure(str(exc))
         except SandboxError as exc:
+            diag.failure("tool_execution", exc, tool=name, args=args)
             return ToolResult.failure(f"sandbox refused: {exc}")
         except ToolNotPermitted as exc:
+            diag.failure("tool_execution", exc, tool=name, args=args)
             return ToolResult.failure(f"refused: {exc}")
         except FileNotFoundError as exc:
+            diag.failure("tool_execution", exc, tool=name, args=args)
             return ToolResult.failure(str(exc))
         except Exception as exc:  # a broken tool must not kill the run
+            diag.failure("tool_execution", exc, tool=name, args=args)
             return ToolResult.failure(f"{type(exc).__name__}: {exc}")
 
 
@@ -603,6 +610,37 @@ class AskUserTool:
         return ToolResult.success(f"human answered: {answer}")
 
 
+class SubmitArtifactTool:
+    name = "submit_artifact"
+    summary = 'Register a deliverable: title plus exactly one of path (existing workspace file), content (text), upstream_id (accepted dependency artifact). Optional format: md/txt/py/json/csv/js/html/css/yaml/toml. Host allocates IDs, versions, storage and manifests.'
+    policy = ToolPolicy()
+    def run(self, args, ctx):
+        submit = ctx.extra.get("submit_artifact")
+        if submit is None: return ToolResult.failure("artifact registration is unavailable outside goal tasks")
+        return ToolResult.success(json.dumps(submit(**args), ensure_ascii=False))
+
+
+class ReadHumanMessageTool:
+    name = "read_human_message"
+    summary = 'Read a human message addressed to you in this group by message_id, offset and limit (max 8192 characters).'
+    policy = ToolPolicy()
+    def run(self, args, ctx):
+        reader = ctx.extra.get("read_human_message")
+        if reader is None: return ToolResult.failure("group message reader unavailable")
+        return ToolResult.success(json.dumps(reader(args["message_id"],args.get("offset",0),args.get("limit",8192)),ensure_ascii=False))
+
+
+class ReadMessageTool:
+    name = "read_message"
+    summary = 'Read an authorized message attachment: {"message_id":"...","channel":"room|private","offset":0,"limit":8192}'
+    policy = ToolPolicy()
+    def run(self, args, ctx):
+        reader = ctx.extra.get("read_message")
+        if reader is None: return ToolResult.failure("message reader unavailable")
+        return ToolResult.success(json.dumps(reader(args.get("channel", "room"), args["message_id"],
+            args.get("offset",0), args.get("limit",8192)), ensure_ascii=False))
+
+
 class PostMessageTool:
     """Talk to the team: the room when ``target`` is ``team``, private otherwise.
 
@@ -783,6 +821,9 @@ def default_tools(*, with_execution: bool = True, with_web: bool = False) -> Too
         SearchFilesTool(),
         AskUserTool(),
         PostMessageTool(),
+        ReadMessageTool(),
+        ReadHumanMessageTool(),
+        SubmitArtifactTool(),
         TaskBoardTool(),
     ]
     if with_execution:

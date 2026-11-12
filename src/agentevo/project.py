@@ -1,0 +1,74 @@
+"""Framework-owned project assembly and integration checks from artifact IDs."""
+import hashlib
+import json
+import re
+import uuid
+from dataclasses import asdict
+from pathlib import PurePosixPath
+from .workspace import Workspace
+from .sandbox import DockerSandbox
+from .protocol import obj, S, loads
+
+ASSEMBLY = obj({
+    "action": {"const": "assemble_project"},
+    "files": {"type": "array", "minItems": 1, "maxItems": 200,
+        "items": obj({"artifact_id": S, "destination": S}, ["artifact_id", "destination"])},
+    "checks": {"type": "array", "maxItems": 12, "items": obj({
+        "purpose": S, "argv": {"type": "array", "minItems": 1, "maxItems": 40, "items": S}}, ["purpose", "argv"])},
+    "run_instructions": S,
+}, ["action", "files", "checks", "run_instructions"])
+
+
+def assemble(root, proposal, catalog, sandbox_factory=DockerSandbox):
+    loads(json.dumps(proposal), ASSEMBLY)
+    selected = {}
+    manifest = []
+    for item in proposal["files"]:
+        name = item["destination"]
+        parts = PurePosixPath(name).parts
+        if (not parts or name != str(PurePosixPath(name)) or "\\" in name
+            or name.startswith("/") or any(p in {".", ".."} or
+            re.search(r'[<>:"|?*\x00-\x1f]', p) or p.endswith((".", " ")) or
+            p.split(".")[0].upper() in {"CON","PRN","AUX","NUL",*[f"COM{i}" for i in range(10)],*[f"LPT{i}" for i in range(10)]} for p in parts)):
+            raise ValueError("invalid project destination")
+        folded = name.casefold()
+        if any(folded == n.casefold() or folded.startswith(n.casefold()+"/") or n.casefold().startswith(folded+"/") for n in selected):
+            raise ValueError("project destination collision")
+        entry = catalog[item["artifact_id"]]
+        content = entry["content"]
+        if hashlib.sha256(content.encode()).hexdigest() != entry["sha256"]:
+            raise ValueError("artifact integrity failure")
+        selected[name] = content
+        manifest.append({**item, "sha256":entry["sha256"], "task_id":entry["task_id"]})
+    # Code deliveries must have real integration checks, even if the model calls them documents.
+    if any(PurePosixPath(n).suffix.lower() in {".py",".js",".ts",".sh",".c",".cpp",".java",".go",".rs"} for n in selected) and not proposal["checks"]:
+        raise ValueError("code project requires integration checks")
+    attempt = root / "integration" / uuid.uuid4().hex
+    workspace = Workspace("integration", attempt / "project")
+    for name, content in selected.items(): workspace.write(name, content)
+    evidence = []
+    if proposal["checks"]:
+        with sandbox_factory() as sandbox:
+            for check in proposal["checks"]:
+                result = sandbox.run(check["argv"], workspace_root=workspace.root, timeout=120)
+                evidence.append({"purpose":check["purpose"], **asdict(result)})
+                if not result.ok: break
+    # Checks may create caches, but may not rewrite delivered source files.
+    unchanged = all(workspace.read(n) == c for n,c in selected.items())
+    passed = unchanged and all(e["ok"] for e in evidence)
+    result = {"passed":passed, "files":manifest, "execution":evidence,
+        "sources_unchanged":unchanged, "run_instructions":proposal["run_instructions"],
+        "candidate":str(workspace.root)}
+    (attempt / "verification.json").write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding="utf-8")
+    return result, selected
+
+
+def publish(root, files, evidence):
+    # Publish original verified snapshots, never test-generated cache files.
+    output = root / "output"
+    output.mkdir(exist_ok=True)
+    project = Workspace("project", output / "project")
+    for name, content in files.items(): project.write(name, content)
+    (output / "manifest.json").write_text(json.dumps(evidence,ensure_ascii=False,indent=2),encoding="utf-8")
+    (output / "RUN.md").write_text(evidence["run_instructions"],encoding="utf-8")
+    return project.root

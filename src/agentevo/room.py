@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Literal
 
+from .attachments import TextStore
 from .errors import TeamError
 from .journal import TailReader, append_line
 
@@ -60,6 +61,7 @@ class RoomMessage:
     kind: MessageKind = "chat"
     at: str = field(default_factory=_now)
     sequence: int = 0
+    attachment: dict | None = None
 
     def as_dict(self) -> dict:
         # The message's own kind is serialised as ``message_kind``: emitting it
@@ -73,6 +75,7 @@ class RoomMessage:
             "message_kind": self.kind,
             "at": self.at,
             "sequence": self.sequence,
+            "attachment": self.attachment,
         }
 
     def render(self, *, content_limit: int | None = None) -> str:
@@ -80,7 +83,7 @@ class RoomMessage:
         content = self.content
         if content_limit is not None and len(content) > content_limit:
             content = content[:content_limit].rstrip() + "…"
-        return f"[{self.sequence:03d}] {self.sender}{marker}: {content}"
+        return f"[{self.sequence:03d}] {self.sender}{marker}: {content}" + (f" [message_id={self.message_id}]" if self.attachment else "")
 
 
 class Room:
@@ -98,6 +101,7 @@ class Room:
         self.log_path = Path(log_path) if log_path is not None else None
         if self.log_path is not None:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        self.attachments = TextStore(self.log_path.parent / "attachments") if self.log_path else None
         self._participants: dict[str, Participant] = {}
         self._messages: list[RoomMessage] = []
         self._seq = 0
@@ -140,6 +144,7 @@ class Room:
                 kind=event.get("message_kind", "chat"),
                 at=event["at"],
                 sequence=event["sequence"],
+                attachment=event.get("attachment"),
             )
             self._messages.append(message)
             self._seq = max(self._seq, message.sequence)
@@ -200,6 +205,7 @@ class Room:
             text = content.strip()
             if not text:
                 raise TeamError("refusing to post an empty message")
+            text, attachment = self.attachments.message(text) if self.attachments else (text, None)
             self._seq += 1
             message = RoomMessage(
                 message_id=f"{self.room_id}-m{self._seq:04d}",
@@ -207,11 +213,25 @@ class Room:
                 content=text,
                 kind=kind,
                 sequence=self._seq,
+                attachment=attachment,
             )
             self._commit({"kind": "message", **message.as_dict()})
+            observer = getattr(self, "on_message", None)
+            if observer is not None:
+                observer(message)
             return message
 
     # -- reading -----------------------------------------------------------
+    def read_message(self, member, message_id, offset=0, limit=8192):
+        if not self.has(member): raise TeamError("not a room participant")
+        message = next((m for m in self._messages if m.message_id == message_id), None)
+        if message is None: raise TeamError("unknown message")
+        if message.attachment:
+            return self.attachments.read(message.attachment, offset, limit)
+        if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 8192:
+            raise ValueError("invalid message range")
+        return {"text":message.content[offset:offset+limit], "total_chars":len(message.content)}
+
     def transcript(self) -> list[RoomMessage]:
         return list(self._messages)
 

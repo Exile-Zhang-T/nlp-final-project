@@ -1,0 +1,87 @@
+import json
+from pathlib import Path
+from threading import Barrier
+from types import SimpleNamespace
+import pytest
+from agentevo.groups import GroupService
+from agentevo.llm import ScriptedLLM
+from agentevo.scenario import Scenario
+
+
+def test_parallel_same_identity_isolates_sessions(tmp_path,monkeypatch):
+    barrier=Barrier(2); sessions=[]; factories=[]
+    def factory(gid,aid):
+        model=ScriptedLLM([]); factories.append((gid,aid,model));return model
+    def run(scenario,goal,**kwargs):
+        agent=scenario.agents['engineer'];sessions.append(agent)
+        agent.workspace.write('secret.txt',goal)
+        scenario.room.post('human',goal)
+        barrier.wait(timeout=10)
+        assert agent.workspace.read('secret.txt')==goal
+        assert goal in str(scenario.room.history())
+        kwargs['on_event']({'kind':'checked','message':goal})
+        return SimpleNamespace(outcome='success',directory=str(scenario.base_dir))
+    monkeypatch.setattr(Scenario,'run_goal',run)
+    with GroupService(tmp_path,model_factory=factory) as service:
+        a=service.create_group('alpha-secret',members=['engineer'])
+        b=service.create_group('beta-secret',members=['engineer'])
+        fa=service.start(a['id']);fb=service.start(b['id'])
+        assert fa.result(timeout=20).outcome==fb.result(timeout=20).outcome=='success'
+        assert sessions[0] is not sessions[1]
+        assert sessions[0].memory is not sessions[1].memory
+        assert sessions[0].llm is not sessions[1].llm
+        assert sessions[0].sandbox is not sessions[1].sandbox
+        assert all('beta-secret' not in json.dumps(e) for e in service.events(a['id']))
+        with pytest.raises(ValueError):service.start(a['id'])
+    with GroupService(tmp_path,model_factory=factory) as reopened:
+        assert len(reopened.list_groups())==2
+        assert len(reopened.list_agents())==4
+        assert reopened.get_group(a['id'])['state']=='success'
+
+
+def test_manual_selection_validation_and_lead_selection(tmp_path,monkeypatch):
+    monkeypatch.setattr(Scenario,'run_goal',lambda self,*a,**kw:SimpleNamespace(outcome='success',directory=str(self.base_dir)))
+    factory=lambda *args:ScriptedLLM([json.dumps({'members':['writer'],'reason':'writing'})])
+    with GroupService(tmp_path,model_factory=factory) as s:
+        g=s.create_group('write report')
+        assert g['selection']['pending']
+        s.start(g['id']).result(timeout=10)
+        g=s.get_group(g['id'])
+        assert [p['id'] for p in g['members']]==['writer']
+        assert g['selection']['mode']=='lead'
+        for bad in [[],['unknown'],['lead'],['engineer','engineer']]:
+            with pytest.raises(ValueError):s.create_group('goal',members=bad)
+        with pytest.raises(KeyError):s.events('../escape')
+
+
+def test_guest_persistence_and_profile_snapshots(tmp_path):
+    with GroupService(tmp_path) as s:
+        g=s.create_group('review',members=['engineer'])
+        s._remember_change(g['id'],dict(action='create',agent='qa',skill='testing',procedure='Review independently'),'guest-id')
+        guest=next(p for p in s.list_agents() if p['id']=='guest-id')
+        assert guest['relationship']=='guest'
+        other=s.create_group('another review',members=['guest-id'])
+        assert other['members'][0]['procedure']=='Review independently'
+        s._remember_change(g['id'],dict(action='add_skill',agent='qa',skill='integration',procedure='Test integration'))
+        assert 'integration' not in other['members'][0]['skills']
+    with GroupService(tmp_path) as s:
+        assert 'integration' in next(p for p in s.list_agents() if p['id']=='guest-id')['skills']
+
+
+def test_approved_dynamic_member_survives_group(tmp_path,monkeypatch):
+    from agentevo.capabilities import apply_change
+    from agentevo.hitl import ScriptedChannel
+    calls=[]
+    def factory(gid,aid):
+        calls.append((gid,aid));return ScriptedLLM([])
+    def run(scenario,goal,**kwargs):
+        apply_change(scenario,dict(action='create',agent='qa',reason='independent review',skill='testing',procedure='Test independently'))
+        return SimpleNamespace(outcome='success',directory=str(scenario.base_dir))
+    monkeypatch.setattr(Scenario,'run_goal',run)
+    with GroupService(tmp_path,model_factory=factory,human_factory=lambda gid:ScriptedChannel(['yes'])) as service:
+        g=service.create_group('review',members=['engineer'])
+        service.start(g['id']).result(timeout=15)
+        profile=next(p for p in service.list_agents() if p['name']=='qa')
+        assert (g['id'],profile['id']) in calls
+        assert profile['relationship']=='guest'
+        assert service.create_group('next',members=[profile['id']])['members'][0]['id']==profile['id']
