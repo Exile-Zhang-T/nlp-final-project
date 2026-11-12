@@ -2,12 +2,12 @@
 
 NLP 期末项目（MAIE5221 / ARIN5202）。当前主流程是：**自然语言目标 → Lead 规划任务图 → 人类确认团队变更 → 成员并行执行 → 登记成果 → Lead 验收与有限重规划 → 汇总交付**。
 
-智能体负责理解、创作与判断；框架负责可靠执行、通信、存储和状态管理。项目提供 Python API 与命令行入口，目前没有为这条流程实现聊天 UI。
+智能体负责理解、创作与判断；框架负责可靠执行、通信、存储和状态管理。项目提供多群服务接口和本地网页工作台，支持群聊、群内 @、私信与个人工作记忆。
 
 ## 当前能力
 
 - **自然语言规划**：Lead 接入模型，提出子目标、依赖、分工、交付内容和完成条件；框架生成稳定任务编号，校验任务图和成员引用。
-- **并行协作**：按依赖调度不同成员，同一成员同时只执行一个任务。默认 researcher、engineer、writer；能力标签、程序性技能和记忆影响分工与执行。
+- **并行协作**：不同任务群可并发，同一个长期身份可参加多个群；群内按依赖调度，每位成员在该群同时只执行一个子任务。
 - **动态建队**：支持补充技能与新增成员，应用团队变更前请求人类确认；没有可用的人类通道时不会自动批准。
 - **反馈闭环**：Lead 根据执行和验收反馈决定是否调整计划；等待期间不持续调用模型，重规划次数有上限。
 - **框架托管成果**：成员调用 `submit_artifact` 登记成果；框架保存快照、版本与来源，按任务图提供已验收的上游成果，并生成交付目录和清单。
@@ -41,18 +41,18 @@ docker build -t agentevo-sandbox:latest sandbox
 自然语言入口使用 HKGAI，默认模型为 `t2_hkgai-v3_fp8_1m_e7`，地址为 `https://api1.hkgai.net/v1`。凭据可从项目的 `hkgai.local.json` 读取，也可用 `HKGAI_API_KEY` 覆盖；模型和地址分别可通过 `HKGAI_MODEL`、`HKGAI_BASE_URL` 设置。文档不重复展示密钥。
 
 ```bash
-python harness/run_goal.py --goal "实现一个仅用 Python 标准库的文本词频统计工具，提供测试和中文使用说明。先分析需求，再编写与验证，最后汇总成果。" --parallel 3 --max-steps 20
+python harness/run_groups.py
 ```
 
-复杂任务建议写入 UTF-8 文件；输入附件目前为文本文件：
+浏览器打开 `http://127.0.0.1:8765/`。点击“创建任务群”，填写目标，选择成员或让 Lead 选择；可以先上传输入文件，再点击“开始任务”。多个群可以同时工作。旧 `harness/run_goal.py` 已移除。
 
 ```bash
-python harness/run_goal.py --goal-file tasks/my-goal.txt --input demo/input.txt --parallel 3 --max-steps 20 --max-replans 2
+python harness/run_groups.py --root .agentevo --concurrent-groups 4 --port 8765
 ```
 
-上述第二条命令的文件需自行准备。终端会显示规划、分配、执行和验收事件；需要人类确认时会暂停等待输入。非交互运行无法自动批准团队变更。当前终端不支持随时插入聊天消息，尚不是完整聊天群界面。
+群内直接发言由 Lead 回应；群内 @指定成员回应但仍全群可见；点击侧栏成员进入独立私信。私信可以查询该成员在不同群中的工作履历。成员新增和能力变更在群的“待确认”页处理，普通聊天不能代替审批。
 
-每次运行创建独立目录，默认位于 `.eval-work/goals/<时间-随机编号>/`。终端末尾的 `Evidence` 指向该次目标的证据目录：
+新数据按 `.agentevo/groups/<群ID>/` 组织。群文件页包含输入、日志、中间成果和最终项目；以下路径均位于对应群目录内：
 
 | 位置 | 内容 |
 | --- | --- |
@@ -63,12 +63,15 @@ python harness/run_goal.py --goal-file tasks/my-goal.txt --input demo/input.txt 
 | 该目录的 `experience.jsonl` | 任务经验观察事件 |
 | `diagnostics/<诊断编号>/` | 模型调用、工具执行和异常日志及附件 |
 
-存在交付文件不等于整个目标成功，应以 `result.json` 的最终状态为准。命令退出码：`0` 成功、`1` 失败、`2` 需要处理或无法开始。
+存在交付文件不等于整个目标成功，应以群状态和 `result.json` 为准。临时 API 断线自动等待并重连，不重跑已完成工具；程序进程崩溃后的自动工作流重放尚未实现，旧运行会标记 interrupted。
 
 ## 代码结构
 
 ```text
 src/agentevo/
+  groups.py         长期身份、个人履历、多群服务、私信和群文件
+  recovery.py       API 断线等待与续接
+  web.py / workbench.html 本地网页接口与工作台
   scenario.py       场景组装、默认成员与资源生命周期
   goals.py          自然语言规划、DAG 调度、反馈、验收
   agent.py          单个成员的模型与工具循环
@@ -90,7 +93,7 @@ tests/              自动化回归测试
 docs/               设计、实验报告与历史记录
 ```
 
-`orchestrator.py` 和 `harness/run_eval.py` 仍提供基于任务族的评测路径；不要把其能力标签路由与 `run_goal.py` 的模型规划混为一谈。
+`orchestrator.py` 和 `harness/run_eval.py` 仍提供基于任务族的评测路径；不要把其能力标签路由与多群服务中的模型规划混为一谈。
 
 ## 验证与实验
 
@@ -112,3 +115,19 @@ python harness/run_eval.py --ablation --out docs/report.md
 [记忆插件](integrations/dsh-plugin/README.md) 和 [MCP 集成](integrations/dsh/README.md) 用于向外部宿主提供记忆能力。它们不等于把本项目的任务图、动态建队、成果登记和验收流程接入 dsh 界面；主流程可独立运行。
 
 目前成果登记主要处理 UTF-8 文本，文件名冲突需显式解决，不自动合并不同成员修改的文件。模型仍可能规划冗余任务或作出错误判断；Schema 只保证结构。长证据的模型辅助分段审阅也不是形式化证明。当前有记忆检索与蒸馏机制，但没有证明模型整体能力持续提升；`ExperienceSink` 仅用于观察，尚未实现自动 Recursive Self-Improvement。
+
+
+## 最终项目组装与集成验证
+
+当前自然语言托管流程在子任务完成后，由 Lead 通过结构化 `assemble_project` 操作提交已登记成果 ID、项目相对路径映射、集成检查命令和运行说明。框架解析并校验该操作，按映射组装独立候选目录；不直接扫描或复制成员工作区的所有文件。历史显式输出评测路径保持兼容。
+
+检查在独立 Docker 环境中从候选项目根目录执行，默认无网络。包含代码的交付必须提供检查；Lead 的最终审阅还需确认依赖文件完整、检查覆盖跨模块调用及真实端到端场景。零退出码本身不能证明检查充分。检查不得修改正式源文件，测试缓存不纳入交付。失败结果进入有限重规划反馈，不发布正式项目。
+
+集成检查及最终验收通过后，框架在目标证据目录下发布 `output/project/`，并写入 `output/manifest.json` 和 `output/RUN.md`。群聊收到 `@human` 的交付位置通知，事件类型为 `project_delivered`。`delivery/` 仍保留按任务组织的审计成果，`integration/` 保存候选目录与检查记录。当前的 @human 是持久群聊文本及事件提及字段，不是操作系统弹窗。
+
+集成检查证明所覆盖的组合行为，不能保证任意输入、任意机器或未覆盖依赖均能工作。运行镜像未包含的依赖需要明确准备，不能将执行环境缺失误报为交付成功。
+
+
+## 多群并发入口
+
+`GroupService` 区分长期身份、个人工作记忆和群内执行上下文。同一个 engineer 记得自己参与过 A、B，但不会把两群的指令和代码混在一起。网页工作台是当前交互入口；服务接口、数据边界及恢复范围见 [多群架构](docs/multi-group-design.md)。

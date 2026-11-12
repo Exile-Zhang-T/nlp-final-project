@@ -620,6 +620,16 @@ class SubmitArtifactTool:
         return ToolResult.success(json.dumps(submit(**args), ensure_ascii=False))
 
 
+class ReadHumanMessageTool:
+    name = "read_human_message"
+    summary = 'Read a human message addressed to you in this group by message_id, offset and limit (max 8192 characters).'
+    policy = ToolPolicy()
+    def run(self, args, ctx):
+        reader = ctx.extra.get("read_human_message")
+        if reader is None: return ToolResult.failure("group message reader unavailable")
+        return ToolResult.success(json.dumps(reader(args["message_id"],args.get("offset",0),args.get("limit",8192)),ensure_ascii=False))
+
+
 class ReadMessageTool:
     name = "read_message"
     summary = 'Read an authorized message attachment: {"message_id":"...","channel":"room|private","offset":0,"limit":8192}'
@@ -812,6 +822,7 @@ def default_tools(*, with_execution: bool = True, with_web: bool = False) -> Too
         AskUserTool(),
         PostMessageTool(),
         ReadMessageTool(),
+        ReadHumanMessageTool(),
         SubmitArtifactTool(),
         TaskBoardTool(),
     ]

@@ -679,6 +679,7 @@ class Agent:
             search=self.search,
             extra={
                 "submit_artifact": getattr(self, "submit_artifact", None),
+                "read_human_message": getattr(self, "read_human_message", None),
                 "read_message": lambda channel, mid, offset, limit: (self.room if channel == "room" else self.team).read_message(self.name, mid, offset, limit),
                 "task_id": task_id,
                 "questions_asked": questions_asked,

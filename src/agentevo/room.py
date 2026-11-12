@@ -216,6 +216,9 @@ class Room:
                 attachment=attachment,
             )
             self._commit({"kind": "message", **message.as_dict()})
+            observer = getattr(self, "on_message", None)
+            if observer is not None:
+                observer(message)
             return message
 
     # -- reading -----------------------------------------------------------

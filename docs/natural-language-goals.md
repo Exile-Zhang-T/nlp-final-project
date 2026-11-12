@@ -8,40 +8,27 @@ The new entry point accepts free text without `family` or `assignee` fields.
 It uses HKGAI for the Lead and existing researcher/engineer/writer members.
 The fixed task-set evaluation interface remains separate.
 
-From the repository root on Windows:
-
-```powershell
-.\.venv\Scripts\python.exe harness/run_goal.py --goal "分别介绍准确率与召回率，再综合两份说明写一份比较报告" --parallel 3
-```
-
-For longer requirements and explicit UTF-8 text attachments:
-
-```powershell
-.\.venv\Scripts\python.exe harness/run_goal.py --goal-file requirements.txt --input comments.txt
-```
-
-On macOS use `.venv/bin/python` instead. Command execution needs Docker and the
-image in [docker-runtime.md](docker-runtime.md). HKGAI credentials follow the
-[API configuration](hkgai-api.md). Several model calls are made per task,
-including reviews; the number of tasks and worker steps is bounded by
-`--max-tasks` (default 12) and `--max-steps` (default 12). `--parallel` defaults
-to 3 and is bounded to 1..16. Each invocation creates a new directory under
-`.eval-work/goals`; existing runs are never cleared.
+Start the local multi-group workbench with `python harness/run_groups.py`.
+Create a group, choose members or let Lead choose, attach text inputs, and start.
+The single-goal CLI has been removed; this document describes the internal goal
+runner and its historical protocol evolution. See [multi-group architecture](multi-group-design.md)
+for the current identity, communication, memory, files and recovery interfaces.
+Code execution requires Docker and the image in [docker-runtime.md](docker-runtime.md).
 
 ## Behavior
 
 1. Lead receives the original goal, explicitly attached text, existing members'
    skill descriptions and available tool names. It proposes assignments,
    rationale, output files, acceptance criteria and dependencies. No user labels
-   are required. If essential information is missing, the command prints the
-   clarification question and exits with code 2 before creating board tasks.
-   Resubmit the clarified goal to continue; interactive pause/resume is not in
-   this stage.
+   are required. If essential information is missing, the group pauses with a
+   question in the workbench. After the human answers that specific question,
+   planning continues (up to three clarification rounds).
 2. Validate unique IDs, existing assignees, portable paths, nonempty deliverables
    and criteria, known dependencies and acyclicity. Topologically sort the graph.
    Malformed plans receive up to two repair attempts, then fail without execution.
 3. Run ready tasks on existing members. Different members may execute concurrently;
-   one member never runs two tasks at once. Only successfully verified dependencies
+   within one group, a member never runs two tasks at once. The same identity
+   can work concurrently in different groups using separate execution contexts. Only successfully verified dependencies
    unlock downstream tasks. Failed dependencies produce explicitly blocked records.
 4. Output files must exist and be nonempty. Lead reviews their actual contents
    against task criteria and input evidence. Only accepted artifacts are copied
@@ -50,8 +37,8 @@ to 3 and is bounded to 1..16. Each invocation creates a new directory under
    silently satisfying new work. Members do not read each other's private roots.
 5. A final review checks the original goal against all published results to catch
    omissions in the plan. Lead may add missing work after a failed final review.
-   Unresolved failures prevent success. Exit code 0 means accepted, 1 means
-   unsuccessful execution, and 2 means user attention is required.
+   Unresolved failures prevent success. The service reports success, failure,
+   or needs_attention as group states; these are not web server exit codes.
 
 Evidence is written beneath the run's `metrics/goals/<id>/` directory:
 `plan.json`, `tasks.json`, `result.json` and `artifacts/<task>/<file>`.

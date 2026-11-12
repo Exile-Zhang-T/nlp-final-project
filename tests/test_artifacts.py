@@ -13,7 +13,13 @@ def task(key,owner,deps=()):
 
 def test_managed_graph_handoff_delivery_and_experience(tmp_path):
     plan={'tasks':[task('research','researcher'),task('report','writer',['research'])]}
-    model=ScriptedLLM([json.dumps(plan)]+[json.dumps({'passed':True,'detail':'verified'})]*3)
+    class PackagingLLM(ScriptedLLM):
+        def complete(self, messages):
+            if 'assemble_project' in messages[0].content:
+                catalog=json.loads(messages[-1].content)['catalog']
+                return json.dumps(dict(action='assemble_project',files=[dict(artifact_id=catalog[-1]['id'],destination='report.md')],checks=[],run_instructions='Read report.md'))
+            return super().complete(messages)
+    model=PackagingLLM([json.dumps(plan)]+[json.dumps({'passed':True,'detail':'verified'})]*3)
     events=[]
     with build_scenario(tmp_path/'run',lead_llm=model) as scenario:
         for name,agent in scenario.agents.items():
@@ -29,6 +35,8 @@ def test_managed_graph_handoff_delivery_and_experience(tmp_path):
             agent.run=run
         result=scenario.run_goal('Collaborate',on_experience=events.append)
     assert result.outcome=='success'
+    assert (Path(result.directory)/'output/project/report.md').exists()
+    assert '@human' in (Path(result.directory)/'events.jsonl').read_text(encoding='utf-8')
     assert list(result.tasks)==['task_001','task_002']
     assert len(result.tasks['task_002']['registered_artifacts'])==2
     manifest=json.loads((Path(result.directory)/'delivery/manifest.json').read_text())

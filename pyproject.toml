@@ -29,3 +29,6 @@ addopts = "-q"
 
 [tool.hypothesis]
 deadline = "1000ms"
+
+[tool.setuptools.package-data]
+agentevo = ["workbench.html"]
