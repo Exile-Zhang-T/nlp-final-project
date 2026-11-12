@@ -39,3 +39,12 @@ GroupService 提供独立领域接口；web.dispatch 将 JSON 请求映射到服
 接口包括 list_agents/set_friend/agent_memory、create_group/start/list_groups、send_group/messages、open_direct/send_direct/direct_messages、questions/answer、events/waiting/retry/cancel、upload_file/files/read_file。
 
 验证覆盖双群并发隔离、同一身份跨群工作记忆、持久成员、私信隔离、@群内公开、跨群审批拒绝、文件越界、HTTP 令牌以及断线后真实 Agent 循环不重复 write_file。已检查网页建群、手动选人、私信和个人工作记忆视图。
+
+## 固定角色、Worker 与共享资产
+
+`GroupService` 的持久身份之上还接了一层 `supervisor.py`：
+
+- `lead`、`researcher`、`engineer`、`writer` 使用固定角色策略；Lead 负责规划和状态，专家角色各自拿任务简报、相关资产和最近群聊。
+- 每个群自动包含 `worker_1` 任务级空白 Worker，只接收被分配的子任务、必要输入和少量资产，不继承其他群的工作区或完整历史。
+- 群运行结束时，只有执行和验收都成功的任务会把工具序列、输出样例和 episode 证据晋升到群共享 Skill/Lesson；资产存入 `group_assets` 表，后续工作台可查看并人工标记有效/无效。
+- 网页的“上下文”页展示长期身份、个人工作记录和群资产数量；它不是第二个模型上下文窗口，也不读取其他成员的私信。

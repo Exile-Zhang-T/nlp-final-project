@@ -38,7 +38,7 @@ conda activate agentevo
 
 # 1. 工程与测试
 python -m pytest tests/ -p no:cacheprovider
-# 期望：644 passed, 1 skipped
+# 期望：789 passed, 1 skipped（790 collected；当前 integration 分支）
 
 # 2. 论文数字从证据重算
 python harness/verify_paper_numbers.py

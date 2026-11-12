@@ -35,7 +35,7 @@ def test_parallel_same_identity_isolates_sessions(tmp_path,monkeypatch):
         with pytest.raises(ValueError):service.start(a['id'])
     with GroupService(tmp_path,model_factory=factory) as reopened:
         assert len(reopened.list_groups())==2
-        assert len(reopened.list_agents())==4
+        assert len(reopened.list_agents())==5
         assert reopened.get_group(a['id'])['state']=='success'
 
 
@@ -47,7 +47,7 @@ def test_manual_selection_validation_and_lead_selection(tmp_path,monkeypatch):
         assert g['selection']['pending']
         s.start(g['id']).result(timeout=10)
         g=s.get_group(g['id'])
-        assert [p['id'] for p in g['members']]==['writer']
+        assert [p['id'] for p in g['members']]==['writer','worker_1']
         assert g['selection']['mode']=='lead'
         for bad in [[],['unknown'],['lead'],['engineer','engineer']]:
             with pytest.raises(ValueError):s.create_group('goal',members=bad)
@@ -85,3 +85,26 @@ def test_approved_dynamic_member_survives_group(tmp_path,monkeypatch):
         assert (g['id'],profile['id']) in calls
         assert profile['relationship']=='guest'
         assert service.create_group('next',members=[profile['id']])['members'][0]['id']==profile['id']
+
+
+def test_group_persists_shared_assets_and_context(tmp_path,monkeypatch):
+    def run(scenario,goal,**kwargs):
+        return SimpleNamespace(
+            outcome="success",
+            directory=str(scenario.base_dir / "fake-goal"),
+            plan={"tasks":[{"id":"task_001","assignee":"engineer",
+                "description":"implement a small deliverable",
+                "deliverables":["implementation"],"outputs":[],
+                "acceptance":["the deliverable is registered"]}]},
+            tasks={"task_001":{"status":"success","artifacts":{}}},
+            review={"passed":True,"detail":"demo"},
+        )
+    monkeypatch.setattr(Scenario,"run_goal",run)
+    with GroupService(tmp_path,model_factory=lambda *a:ScriptedLLM([])) as service:
+        group=service.create_group("ship one thing",members=["engineer"])
+        service.start(group["id"]).result(timeout=10)
+        assets=service.assets(group["id"])
+        assert any(item["asset_type"]=="skill" for item in assets)
+        context=service.agent_context(group["id"],"worker_1")
+        assert "top2" in context["context_policy"]
+        assert context["assets"]

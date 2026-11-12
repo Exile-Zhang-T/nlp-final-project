@@ -31,6 +31,8 @@ def test_local_web_api_and_private_routes(tmp_path):
             group=call('create',dict(goal='task',members=['engineer']))
             assert call('groups')[0]['id']==group['id']
             assert call('memory',dict(agent_id='engineer'))['participation'][0]['id']==group['id']
+            assert call('assets',dict(gid=group['id']))==[]
+            assert 'top2' in call('context',dict(gid=group['id'],agent_id='worker_1'))['context_policy']
             dm=call('open_direct',dict(agent_id='engineer'))
             assert dm['visibility']=='private'
             assert call('direct_messages',dict(chat_id=dm['id']))==[]
