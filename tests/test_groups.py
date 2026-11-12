@@ -108,3 +108,15 @@ def test_group_persists_shared_assets_and_context(tmp_path,monkeypatch):
         context=service.agent_context(group["id"],"worker_1")
         assert "top2" in context["context_policy"]
         assert context["assets"]
+
+
+def test_group_chat_replaces_empty_model_json_with_text(tmp_path):
+    with GroupService(
+        tmp_path,
+        model_factory=lambda *args: ScriptedLLM(["{}"]),
+    ) as service:
+        group = service.create_group("chat demo", members=["engineer"])
+        message, future = service.send_group(group["id"], "what is happening?")
+        reply = future.result(timeout=10)
+        assert reply["text"].strip() not in {"{}", "null", ""}
+        assert "what is happening?" in reply["text"]

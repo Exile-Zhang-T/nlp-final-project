@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from agentevo import RuleLLM, build_scenario
+from agentevo.llm import Message
 from agentevo.mock import make_responder, make_search_backend
 from agentevo.supervisor import (
     DemoLeadLLM,
@@ -53,6 +54,24 @@ def test_fixed_roles_and_blank_workers_have_distinct_context_policies(
     assert researcher.memory_top_k == 4
     assert blank.memory_top_k == 2
     assert blank.room_compact < researcher.room_compact
+
+
+def test_demo_lead_group_chat_never_returns_empty_json():
+    reply = DemoLeadLLM().complete([
+        Message(
+            "system",
+            "You are lead, replying in group gid. Respond to the latest human "
+            "message. This is a read-only discussion alongside task execution.",
+        ),
+        Message(
+            "user",
+            '{"group":{"title":"demo","state":"running"},'
+            '"messages":[{"sender":"human","text":"status?"}],'
+            '"recent_events":[]}',
+        ),
+    ])
+    assert reply.strip() not in {"{}", "null", ""}
+    assert "demo" in reply
 
 
 def test_verified_goal_promotes_shared_skills_and_dm_recalls_them(

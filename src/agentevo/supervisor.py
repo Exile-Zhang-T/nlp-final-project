@@ -479,6 +479,35 @@ class DemoLeadLLM:
 
     def complete(self, messages: list[Message]) -> str:
         system = messages[0].content if messages else ""
+        if "read-only discussion alongside task execution" in system:
+            payload = _payload(messages)
+            group = payload.get("group") or {}
+            history = payload.get("messages") or []
+            text = next(
+                (
+                    item.get("text", "")
+                    for item in reversed(history)
+                    if isinstance(item, dict) and item.get("sender") == "human"
+                ),
+                "",
+            )
+            title = group.get("title", "当前群")
+            state = group.get("state", "unknown")
+            return (
+                f"收到你刚才关于「{text[:120]}」的消息。"
+                f"当前群「{title}」状态是 {state}。"
+                "这是讨论回复，不会直接改变正在运行的任务；"
+                "需要执行新的目标时请走“开始任务/重规划”。"
+            )
+        if "private conversation with the human" in system:
+            text = next(
+                (item.content for item in reversed(messages) if item.role == "user"),
+                "你的消息",
+            )
+            return (
+                f"收到。这是私信讨论，我会依据自己的跨群工作履历回答；"
+                f"关于「{text[:120]}」的讨论不会自动修改群任务。"
+            )
         if "Choose existing collaborators based on goal and skills" in system:
             payload = _payload(messages)
             candidates = [
