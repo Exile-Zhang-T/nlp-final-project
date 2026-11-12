@@ -46,6 +46,7 @@ html,body{height:100%}.wechat-app{display:grid;grid-template-columns:64px 300px 
 .search-box{background:#ececec}.sidebar-profile{background:#f2f2f2}.section-label{color:#9b9b9b}
 .members-panel{height:100vh;background:#fafafa;border-left:1px solid #e3e3e3;display:flex;flex-direction:column;min-width:0}
 .members-head{padding:18px 14px 12px;display:flex;align-items:flex-start;justify-content:space-between;border-bottom:1px solid #e8e8e8}.members-head h2{font-size:13px;margin:0;color:#333;font-weight:600}.members-head span{font-size:9px;color:#9c9c9c}.members-head .icon-btn{width:24px;height:24px;font-size:16px}
+.members-search{padding:9px 12px 0}.members-search input{width:100%;border:0;background:#f0f0f0;border-radius:5px;padding:7px 9px;outline:0;font-size:10px;color:#444}.section-label span{float:right;color:#aaa;font-weight:400}
 .members-list{flex:1;overflow:auto;padding:8px 8px}.member-row{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;padding:8px 7px;border-radius:6px;color:#333;text-align:left}.member-row:hover{background:#efefef}.member-row .mini-avatar{width:31px;height:31px;font-size:11px;background:#dbe8df;color:#3d7458;border-radius:6px}.member-row .member-copy{min-width:0;flex:1}.member-row b{display:block;font-size:11px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.member-row small{display:block;font-size:9px;color:#999;margin-top:2px}.member-row .role-dot{width:6px;height:6px;border-radius:50%;background:#bbb;flex:none}.member-row.running .role-dot{background:#07c160}.member-row.worker .mini-avatar{background:#e9e9e9;color:#777}.members-foot{margin-top:auto;padding:11px 14px;border-top:1px solid #ececec;color:#999;font-size:9px;display:flex;align-items:center;gap:6px}
 @media(max-width:1050px){.wechat-app{grid-template-columns:270px minmax(0,1fr)}.members-panel{display:none}}
 @media(max-width:700px){.wechat-app{grid-template-columns:1fr}.sidebar{display:none}}
@@ -58,7 +59,7 @@ html,body{height:100%}.wechat-app{display:grid;grid-template-columns:64px 300px 
     </div>
     <div class="search-box"><span>⌕</span><input id="search" placeholder="搜索会话" autocomplete="off"></div>
     <div class="chat-scroll">
-      <div class="section-label">任务群</div><div id="groups"></div>
+      <div class="section-label">联合频道 <span id="group-count">0</span></div><div id="groups"></div>
       <div class="section-label">私信 · 智能体</div><div id="agents"></div>
     </div>
     <div class="sidebar-profile"><span class="mini-avatar">我</span><div><b>Jintong</b><small>本地工作台</small></div><span class="online"></span></div>
@@ -75,6 +76,7 @@ html,body{height:100%}.wechat-app{display:grid;grid-template-columns:64px 300px 
   </main>
   <aside class="members-panel">
     <div class="members-head"><div><h2>成员</h2><span id="members-count">当前会话</span></div><button class="icon-btn" id="members-refresh" title="刷新成员">↻</button></div>
+    <div class="members-search"><input id="members-search" placeholder="按名称搜索成员" autocomplete="off"></div>
     <div class="members-list" id="members-list"></div>
     <div class="members-foot"><span class="online"></span><span>本机协作空间</span></div>
   </aside>
@@ -89,8 +91,8 @@ function error(e){$('error').textContent=e.message||e;$('error').style.display='
 function wrap(fn){return async()=>{try{$('error').style.display='none';await fn()}catch(e){error(e)}}}
 function node(tag,text,cls){let n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function name(id){return agents.find(a=>a.id===id)?.name||id}
-function renderMembers(isGroup,g){
- const host=$('members-list');if(!host)return;const list=isGroup?[g.lead,...g.members]:agents.filter(a=>a.id===selected.agent);
+ function renderMembers(isGroup,g){
+ const host=$('members-list');if(!host)return;const mq=($('members-search')?.value||'').trim().toLowerCase();const raw=isGroup?[g.lead,...g.members]:agents.filter(a=>a.id===selected.agent);const list=raw.filter(p=>!mq||String(p.name||p.id).toLowerCase().includes(mq));
  $('members-count').textContent=isGroup?list.length+' 位成员':'私信身份';host.replaceChildren();
  for(const p of list){let b=document.createElement('button');b.type='button';b.className='member-row '+(p.id.startsWith('worker')?'worker':'');let av=node('span',String(p.name||p.id).slice(0,1),'mini-avatar');let copy=node('div',undefined,'member-copy');copy.append(node('b',p.name||p.id),node('small',p.relationship==='friend'?'固定身份':p.id.startsWith('worker')?'任务级 Worker':'协作成员'));b.append(av,copy,node('span',undefined,'role-dot'));b.onclick=wrap(async()=>{let d=await api('open_direct',{agent_id:p.id});await choose({id:d.id,kind:'direct',agent:p.id})});host.append(b)}
 }
@@ -98,8 +100,9 @@ function button(text,fn){const b=node('button',text);b.onclick=wrap(fn);return b
 async function choose(value){selected=value;tab='chat';lastRender='';$('message').value='';await refresh()}
 async function refresh(){if(busy)return;busy=true;try{
  [agents,groups]=await Promise.all([api('agents'),api('groups')]);
+ if($('group-count'))$('group-count').textContent=groups.length;
  const q=($('search')?.value||'').trim().toLowerCase();const ns=JSON.stringify([groups,agents,selected,q]);if(ns!==navSignature){navSignature=ns;
- $('groups').replaceChildren(...groups.filter(g=>!q||String(g.title).toLowerCase().includes(q)).map(g=>{let b=button('',()=>choose({id:g.id,kind:'group'}));b.className='navitem'+(selected?.id===g.id?' active':'');let copy=node('div',undefined,'chat-copy');copy.append(node('b',g.title),node('small',states[g.state]||g.state));b.append(node('span',String(g.title||'群').slice(0,1),'chat-avatar'),copy);return b}));
+ $('groups').replaceChildren(...groups.filter(g=>!q||String(g.title).toLowerCase().includes(q)).map(g=>{let b=button('',()=>choose({id:g.id,kind:'group'}));b.className='navitem'+(selected?.id===g.id?' active':'');let copy=node('div',undefined,'chat-copy');copy.append(node('b','# '+g.title),node('small',states[g.state]||g.state));b.append(node('span',String(g.title||'群').slice(0,1),'chat-avatar'),copy);return b}));
  $('agents').replaceChildren(...agents.filter(a=>!q||String(a.name).toLowerCase().includes(q)).map(a=>{let b=button('',async()=>{let d=await api('open_direct',{agent_id:a.id});await choose({id:d.id,kind:'direct',agent:a.id})});b.className='navitem'+(selected?.agent===a.id?' active':'');let copy=node('div',undefined,'chat-copy');copy.append(node('b',a.name),node('small',a.relationship==='friend'?'好友':'其他智能体 · 可私信'));b.append(node('span',String(a.name||'A').slice(0,1),'chat-avatar agent'),copy);return b}));
  }
  if(!selected)return;const snapshot=selected.id;const isGroup=selected.kind==='group',g=groups.find(g=>g.id===snapshot);
@@ -141,6 +144,7 @@ $('send').onclick=wrap(async()=>{let text=$('message').value;if(!text.trim())ret
 $('start').onclick=wrap(async()=>{await api('start',{group_id:selected.id});await refresh()});$('retry').onclick=wrap(()=>api('retry',{gid:selected.id}));$('cancel').onclick=wrap(()=>api('cancel',{gid:selected.id}));
 for(let b of document.querySelectorAll('[data-tab]'))b.onclick=wrap(async()=>{tab=b.dataset.tab;lastRender='';await refresh()});
 $('search').oninput=()=>{navSignature='';refresh()};
+$('members-search').oninput=()=>{const g=groups.find(x=>x.id===selected?.id);if(selected?.kind==='group'&&g)renderMembers(true,g);};
 $('members-refresh').onclick=wrap(()=>refresh());
 refresh();setInterval(refresh,2000);
 for(let b of document.querySelectorAll('[data-rail-tab]'))b.onclick=wrap(async()=>{tab=b.dataset.railTab;lastRender='';await refresh()});
