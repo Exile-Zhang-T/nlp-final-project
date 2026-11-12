@@ -120,3 +120,22 @@ def test_group_chat_replaces_empty_model_json_with_text(tmp_path):
         reply = future.result(timeout=10)
         assert reply["text"].strip() not in {"{}", "null", ""}
         assert "what is happening?" in reply["text"]
+
+
+def test_group_chat_does_not_leak_action_json(tmp_path):
+    action = json.dumps(
+        {
+            "thought": "use write_file",
+            "tool": "write_file",
+            "args": {"path": "output.md", "content": "x"},
+        }
+    )
+    with GroupService(
+        tmp_path,
+        model_factory=lambda *args: ScriptedLLM([action]),
+    ) as service:
+        group = service.create_group("action chat", members=["engineer"])
+        _, future = service.send_group(group["id"], "engineer，你在做什么？", mention="engineer")
+        reply = future.result(timeout=10)
+        assert "write_file" not in reply["text"]
+        assert "engineer，你在做什么" in reply["text"]
