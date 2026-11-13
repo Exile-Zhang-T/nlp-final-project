@@ -62,7 +62,7 @@ export const inject = ["tools", "systemPrompt"];
  * fired by itself: the host had auto-updated underneath a green tree, which is
  * exactly the event this constant exists to make visible.
  */
-export const VERIFIED_DSH = "0.2.1-rc.2";
+export const VERIFIED_DSH = "0.2.2-rc.1";
 
 /**
  * Every host surface this plugin touches, in one list.

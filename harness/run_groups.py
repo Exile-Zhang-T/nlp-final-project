@@ -7,6 +7,9 @@ import webbrowser
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 from agentevo.groups import GroupService
 from agentevo.web import make_server
+from agentevo.llm import RuleLLM
+from agentevo.mock import make_responder
+from agentevo.supervisor import DemoLeadLLM
 
 
 def main():
@@ -15,9 +18,16 @@ def main():
     parser.add_argument('--port',type=int,default=8765)
     parser.add_argument('--concurrent-groups',type=int,default=4)
     parser.add_argument('--no-browser',action='store_true')
+    parser.add_argument('--demo',action='store_true',help='use deterministic models; no API key needed')
     parser.add_argument('--requests',type=Path,help='optional JSON array of initial groups')
     args=parser.parse_args()
-    with GroupService(args.root,max_groups=args.concurrent_groups) as service:
+    model_factory=None
+    if args.demo:
+        def model_factory(gid,aid):
+            if aid == 'lead':
+                return DemoLeadLLM()
+            return RuleLLM(make_responder(), name=aid)
+    with GroupService(args.root,max_groups=args.concurrent_groups,model_factory=model_factory) as service:
         server=make_server(service,args.port)
         if args.requests:
             requests=json.loads(args.requests.read_text(encoding='utf-8-sig'))

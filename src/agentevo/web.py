@@ -14,7 +14,9 @@ def dispatch(service, command):
                'files':'files','read_file':'read_file','upload':'upload_file',
                'questions':'questions','answer':'answer','retry':'retry',
                'cancel':'cancel','waiting':'waiting','friend':'set_friend',
-               'memory':'agent_memory','direct':'list_direct','open_direct':'open_direct','direct_messages':'direct_messages'}
+               'memory':'agent_memory','direct':'list_direct','open_direct':'open_direct',
+               'direct_messages':'direct_messages','assets':'assets',
+               'asset_feedback':'record_asset_feedback','context':'agent_context'}
     if action in methods: return getattr(service,methods[action])(**args)
     if action == 'start':
         service.start(**args)

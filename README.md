@@ -18,6 +18,24 @@ NLP 期末项目（MAIE5221 / ARIN5202）。当前主流程是：**自然语言�
 
 完整职责与数据流见 [顶层设计](docs/top-level-design.md)，执行协议细节见 [自然语言任务](docs/natural-language-goals.md)。
 
+## 微信式工作台
+
+官方工作台仍由 `harness/run_groups.py` 启动，但 `src/agentevo/workbench.html` 已改成微信式协作界面：
+左侧是任务群和私信，右侧是聊天、群文件、待确认、任务动态、共享资产和上下文。它使用
+`GroupService` 的持久身份、多群并发、审批和断线恢复，不另起一套 Scenario 服务。
+
+```bash
+python harness/run_groups.py --root .agentevo --concurrent-groups 4 --port 8765
+# 打开 http://127.0.0.1:8765/
+```
+
+没有 API key 时可用 `--demo` 启动确定性模型，仍然走完整的群服务、任务调度和成果登记协议。
+
+每个群自动带一个任务级空白 Worker；Lead 和固定角色有独立的上下文策略，Worker 默认只拿
+短群聊窗口、必要输入和少量共享资产。通过执行与验收的 Skill/Lesson 会进入群资产库，后续
+固定角色和 Worker 都能检索；资产卡片可以标记有效/无效，累计失败后退役。右侧“上下文”
+展示长期身份、个人工作记录和当前群共享资产。
+
 ## 快速开始
 
 需要 Python 3.11+、已启动的 Docker Linux 引擎（Windows/macOS 可使用 Docker Desktop）。在仓库根目录运行：
