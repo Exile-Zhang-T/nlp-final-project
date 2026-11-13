@@ -1,0 +1,36 @@
+"""Start the persistent multi-group workbench (no single-goal execution mode)."""
+import argparse
+import json
+from pathlib import Path
+import sys
+import webbrowser
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
+from agentevo.groups import GroupService
+from agentevo.web import make_server
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root',type=Path,default=Path('.agentevo'))
+    parser.add_argument('--port',type=int,default=8765)
+    parser.add_argument('--concurrent-groups',type=int,default=4)
+    parser.add_argument('--no-browser',action='store_true')
+    parser.add_argument('--requests',type=Path,help='optional JSON array of initial groups')
+    args=parser.parse_args()
+    with GroupService(args.root,max_groups=args.concurrent_groups) as service:
+        server=make_server(service,args.port)
+        if args.requests:
+            requests=json.loads(args.requests.read_text(encoding='utf-8-sig'))
+            if not isinstance(requests,list):parser.error('requests must be an array')
+            for request in requests:
+                group=service.create_group(**request)
+                service.start(group['id'])
+        url=f'http://127.0.0.1:{server.server_port}/'
+        print(f'Open workbench: {url}\nData: {service.root}\nCtrl+C stops the service.',flush=True)
+        if not args.no_browser:webbrowser.open(url)
+        try:server.serve_forever()
+        except KeyboardInterrupt:pass
+        finally:server.server_close()
+    return 0
+
+if __name__=='__main__':raise SystemExit(main())

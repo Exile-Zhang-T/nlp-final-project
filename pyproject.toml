@@ -7,7 +7,7 @@ name = "agentevo"
 version = "0.2.1"
 description = "An evolutionary multi-agent collaboration core (NLP final project)"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["jsonschema>=4.23,<5"]
 
 [project.optional-dependencies]
 # ``httpx`` is here as well as in ``real``: several tests exercise the HTTP
@@ -29,3 +29,6 @@ addopts = "-q"
 
 [tool.hypothesis]
 deadline = "1000ms"
+
+[tool.setuptools.package-data]
+agentevo = ["workbench.html"]

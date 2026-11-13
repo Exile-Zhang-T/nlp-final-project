@@ -29,6 +29,8 @@ DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
 DEFAULT_HKGAI_BASE_URL = "https://api1.hkgai.net/v1"
 DEFAULT_HKGAI_MODEL = "t2_hkgai-v3_fp8_1m_e7"
+
+
 _HKGAI_CONFIG_PATH = Path(__file__).resolve().parents[2] / "hkgai.local.json"
 
 
@@ -209,7 +211,6 @@ class HKGAILLM(DeepSeekLLM):
     """Course gateway using the shared chat-completions transport.
 
     Explicit constructor values override HKGAI_* environment settings.
-    The key falls back to hkgai.local.json in the checkout root.
     base_url includes the API prefix (normally /v1), not /chat/completions.
     No DeepSeek credential or endpoint is used as a fallback.
     """
@@ -231,9 +232,18 @@ class HKGAILLM(DeepSeekLLM):
         )
         if not self.api_key:
             raise MissingAPIKey(
-                "HKGAILLM needs an API key: configure hkgai.local.json, "
-                "pass api_key= or set HKGAI_API_KEY"
+                "HKGAILLM needs an API key: pass api_key= or set HKGAI_API_KEY"
             )
+
+    native_tools: bool = True
+
+    def complete_action(self, messages, registry):
+        from .native import action
+        return action(self, messages, registry) if self.native_tools else self.complete(messages)
+
+    def complete_structured(self, messages, schema):
+        from .native import structured
+        return structured(self, messages, schema)
 
     @property
     def name(self) -> str:
@@ -416,7 +426,8 @@ def parse_action(text: str) -> Action:
         payload = payload[start : end + 1]
 
     try:
-        data = json.loads(payload)
+        from .protocol import loads, ACTION
+        data = loads(payload, ACTION)
     except json.JSONDecodeError as exc:
         raise MalformedResponse(f"reply is not valid JSON: {exc}") from exc
 

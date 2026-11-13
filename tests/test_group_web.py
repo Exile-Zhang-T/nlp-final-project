@@ -1,0 +1,47 @@
+import json
+import re
+import threading
+import urllib.error
+import urllib.request
+from pathlib import Path
+import pytest
+from agentevo.groups import GroupService
+from agentevo.llm import ScriptedLLM
+from agentevo.web import make_server
+
+
+def test_local_web_api_and_private_routes(tmp_path):
+    with GroupService(tmp_path,model_factory=lambda *a:ScriptedLLM(['hello'])) as service:
+        server=make_server(service,0)
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        base=f'http://127.0.0.1:{server.server_port}'
+        try:
+            html=urllib.request.urlopen(base+'/').read().decode()
+            assert '个人工作记忆' in html
+            token=re.search("const token='([^']+)'",html)[1]
+            def call(action,args={},auth=True,origin=None):
+                headers={'Content-Type':'application/json'}
+                if auth:headers['X-Agentevo-Token']=token
+                if origin:headers['Origin']=origin
+                req=urllib.request.Request(base+'/api',data=json.dumps(dict(action=action,args=args)).encode(),headers=headers)
+                return json.load(urllib.request.urlopen(req))['result']
+            with pytest.raises(urllib.error.HTTPError) as e:call('agents',auth=False)
+            assert e.value.code==403
+            with pytest.raises(urllib.error.HTTPError):call('agents',origin='https://example.invalid')
+            group=call('create',dict(goal='task',members=['engineer']))
+            assert call('groups')[0]['id']==group['id']
+            assert call('memory',dict(agent_id='engineer'))['participation'][0]['id']==group['id']
+            dm=call('open_direct',dict(agent_id='engineer'))
+            assert dm['visibility']=='private'
+            assert call('direct_messages',dict(chat_id=dm['id']))==[]
+            f=call('upload',dict(gid=group['id'],name='input.txt',content='hello'))
+            assert call('read_file',dict(gid=group['id'],fid=f['id']))['encoding']=='base64'
+            with pytest.raises(urllib.error.HTTPError):call('unknown')
+        finally:
+            server.shutdown();server.server_close();thread.join(timeout=3)
+
+
+def test_removed_single_goal_entry_and_html_is_packaged():
+    root=Path(__file__).resolve().parents[1]
+    assert not (root/'harness/run_goal.py').exists()
+    assert 'workbench.html' in (root/'pyproject.toml').read_text()

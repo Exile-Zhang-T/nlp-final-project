@@ -1,217 +1,133 @@
-# agentevo — Evolutionary Multi-Agent Collaboration Core
+# agentevo — 多智能体协作与经验管理
 
-NLP 期末项目（MAIE5221 / ARIN5202）：一个**与任何 agent 框架解耦的 Python 多智能体核心**，端到端跑通"人类下任务 → 拆解委派 → 执行 → 汇总"，并自带记忆进化、双层隔离与评测 harness。
+NLP 期末项目（MAIE5221 / ARIN5202）。当前主流程是：**自然语言目标 → Lead 规划任务图 → 人类确认团队变更 → 成员并行执行 → 登记成果 → Lead 验收与有限重规划 → 汇总交付**。
 
-> **课程提交/答辩入口**：[SUBMISSION.md](SUBMISSION.md)。四个交付物、真实模型报告、验证命令和仍需团队补齐的 P0 项都在那一页；不要从 70 多份过程文档里自己找。
+智能体负责理解、创作与判断；框架负责可靠执行、通信、存储和状态管理。项目提供多群服务接口和本地网页工作台，支持群聊、群内 @、私信与个人工作记忆。
 
-## 现在能做什么
+## 当前能力
 
-- **团队协作**：Lead + 命名队友；持久邮箱（离线成员消息排队、恢复后送达）；带依赖关系与版本校验（CAS）的共享任务板
-- **群聊 + 私聊两种拓扑**：`post_message` 的 `target="team"` 广播到共享转录，写成员名则走邮箱私聊——**两者互斥，私聊不会退化成广播**。agent 在每条子任务开始时读取并确认收件箱
-- **实验控制**：`--no-room` / `--no-inbox` 可以按住这两条内容通道，`--sandbox docker` 使用统一容器执行边界，`--repeats` 重复整轮，报告会自动警告"召回覆盖率过低"和"某个任务族被步数预算卡住"
-- **存储可靠性**：追加日志**耐久写入**（flush + fsync）、**容错读取**（坏行进 `.corrupt` 并计数、不静默吞）、**写入代价与历史无关**（实测 0.2 ms/次，改前 100→2000 条会从 0.42 涨到 8.81 ms）；`PYTHONPATH=src python -m agentevo.doctor` 可体检与修复
-- **交付汇总**：`--handover DIR` 把一次运行的全部产出物按 task id 分命名空间收集起来并生成 `manifest.md`——每 agent 独立目录是 2.2 的要求，但没有汇总层它就不是交付物
-- **同能力轮转**：多个队友具备同一能力时轮流接手，而不是永远派给第一个；这也是"团队规模"这个变量能真正连上通信开销实验的前提
-- **按能力委派**：Lead 按任务的 family 匹配队友的技能标签派活，并记录全过程
-- **双层隔离**：① 工作区路径守卫；② macOS / Windows 统一使用 Docker Linux 容器，只挂载指定工作区，默认无网络、只读根文件系统，并限制 CPU/内存/PID。每个 agent 的工作区复用独立容器；超时销毁对应容器，下次调用重建。消息和共享记忆留在宿主机。见 [容器边界与接口](docs/docker-runtime.md)。
-- **完整工具集（作业 2.3 四类）**：联网检索 `web_search`、文件增删改查、**执行代码** `run_command` / `run_python`、**版本控制** `git`
-- **Human-in-the-Loop**：agent 遇到歧义主动暂停提问；不可逆动作（如 `git push`）需要人类批准；每次问答写入审计日志
-- **三层记忆**：`episodes.jsonl`（情景）→ 蒸馏 → `lessons.jsonl`（语义）+ `skills/*.md`（程序性），全部纯文本
-- **进化机制**：TF-IDF 检索 → 注入 prompt → 用后回写成功/失败 → 定期蒸馏 → 低效经验按权重淘汰
-- **评测 harness**：自动统计完成率、耗时、工具调用数、重试次数、提问次数、**记忆召回条目数与覆盖率**，并输出报告；支持"开/关记忆"消融对照，以及重复轮次、按任务族过滤、按住群聊通道、切换执行边界等实验控制
-- **dsh 插件**（`integrations/dsh-plugin/`）：把进化记忆接进 DeepSeek Harness —— 团队在 dsh 自己的界面里讨论，**经验跨会话积累**。一条命令安装，见 [插件说明](integrations/dsh-plugin/README.md)
+- **自然语言规划**：Lead 接入模型，提出子目标、依赖、分工、交付内容和完成条件；框架生成稳定任务编号，校验任务图和成员引用。
+- **并行协作**：不同任务群可并发，同一个长期身份可参加多个群；群内按依赖调度，每位成员在该群同时只执行一个子任务。
+- **动态建队**：支持补充技能与新增成员，应用团队变更前请求人类确认；没有可用的人类通道时不会自动批准。
+- **反馈闭环**：Lead 根据执行和验收反馈决定是否调整计划；等待期间不持续调用模型，重规划次数有上限。
+- **框架托管成果**：成员调用 `submit_artifact` 登记成果；框架保存快照、版本与来源，按任务图提供已验收的上游成果，并生成交付目录和清单。
+- **两层通信**：群聊和私聊保留消息历史；短文本内联，长文本保存为不可变附件，按需分段读取。验收上下文另行组织和去重，历史事件不会被删除。
+- **结构化接口**：HKGAI 使用原生工具调用；独立 JSON Schema 校验字段和类型。结构合法不代表任务完成，业务验收另行进行。
+- **跨平台执行**：macOS、Windows 统一使用 Docker Linux 容器，每个工作区复用独立容器；消息、记忆和登记成果由宿主机管理。
+- **可追踪日志**：保存计划版本、执行事件、模型请求/回复、工具结果和异常；长日志字段以附件保存。经验观察接口为后续改进研究留出扩展位置。
 
-### 界面用的是 dsh 自己的前端
-
-本项目**不再自己写前端**。早期有一个用标准库搭的网页工作台（`ui/`），已经删掉：dsh 自带一套
-完整的前端（会话、工具调用、子 agent、产物预览），自己再搭一个既重复又更差。需要的话可以从
-git 历史恢复。
-
-## 与 dsh 集成
-
-dsh 里已经有一套多智能体团队（Lead + teammate + 持久邮箱 + 共享任务板 + 前端 UI，随桌面应用
-装在本机）。它明确写着不支持"每个 teammate 独立工作目录"，也**没有跨会话记忆**——后者正是这
-个插件补的：
-
-```bash
-# 演示/脚本化的 profile（dsh 团队 + 本项目记忆，幂等）
-python integrations/dsh-plugin/make_demo_profile.py
-dsh --profile demo "Spawn a teammate named 'scribe' and ask it to call agentevo_stats."
-
-# 桌面应用：插件已装进 desktop profile，下次打开应用即生效
-
-
-装完之后 dsh 里的模型会拿到四个工具（`agentevo_recall` / `record` / `distill` / `stats`），
-并且**在会话开头自动收到与当前任务相关的历史经验**。已验证：模型能逐字引用注入的内容，也能召回
-另一个 agent 学到的经验。设计与踩过的坑见 [插件说明](integrations/dsh-plugin/README.md)。
-
-另一条入口是 **MCP server**（同一份记忆，给任何 MCP 宿主用）：
-
-```bash
-python integrations/dsh/make_patch.py --out /tmp/agentevo-dsh.yml
-dsh headless --patch /tmp/agentevo-dsh.yml "列出 mcp__agentevo__ 下的工具"
-```
-
-dsh 会把五个工具暴露成 `mcp__agentevo__memory_retrieve` 等。两条路**共用 `~/.agentevo` 这一份存储**：从哪个门进来，记忆都是同一份。MCP 侧的证据见 [集成说明](integrations/dsh/README.md)。
-
-## 现在**不**能做到的（明确边界）
-
-- **插件接的是 dsh 的工具层与系统提示词，没有替换 dsh 的 agent loop**。团队编排仍然用 dsh 自带的 agent-team，本项目补的是记忆与进化；要替换循环得改 dsh 自己的 agent 组件，那不是这个插件要做的事
-- **运行代码需要 Docker**：默认沙箱为 `docker`，旧 `auto` / `guarded` 配置也统一指向 Docker，不再退回宿主机执行。macOS 和 Windows 均需运行 Docker Linux 引擎，并先构建沙箱镜像。旧评测报告中的 Seatbelt 性能数据不代表当前 Docker 实现。
-- **"学习效果"只在受控条件下被证实了一部分**。干净可归因的结果只有一条：`team_convention` 家族里，两个"学生"任务关记忆 **0/4 通过**、开记忆 **4/4 通过**。至于"记忆让真实模型整体变强"——**未被证实**，因为步数预算给够之后两臂都是 100%，这套任务集测不出来
-- 容器后端已实现，但**默认不用它**（每条命令起一个容器太慢）；默认是 macOS 的 `sandbox-exec` 路径黑名单，在 Linux 上会退回没有边界的 `subprocess`
-- **默认顺序执行；`parallel` 是实验变量，不是速度开关**。`Orchestrator.run_specs(parallel=N)` 已实现并测过（4 个任务、模型每次 sleep 0.08s：0.64s → 0.32s，且断言参与线程数 ≥ 2）。但并行会改变蒸馏发生的时机：默认实验设置下 40 个任务里有 1 个结果不同，而且并行重复跑不能复现自己。所以默认是 0，harness 不传它；任务板的并发保护另测过（8 线程 / 6 进程同时抢一个任务，都恰好 1 个赢家）
-- 跨工作区的产物**只汇总不合并**：`--handover` 会把各工作区的产出按任务收集起来并生成清单，但两个 agent 改了同一份文档的两个副本时，它不会自动合并——谁覆盖谁是个语义问题，文件操作回答不了
-- 变异测试是**手写的 52 个变异**（`python harness/mutate.py`，现为 52/52 killed），覆盖的是我想得到的行为，不等于测试没有盲区。**而且它自己曾经长期失效**：脚本只复制 `src/` 和 `tests/`，套件却还依赖 `harness/` 和 `ui/`，副本在收集阶段就报错，于是每个变异都被记成 killed。现在脚本先跑一遍未变异的基线，不绿就拒绝执行——从 `test_calibrate.py` 加入的那轮起、到修好之前，所有"全部 killed"都不可信
-- 独立 agent 审查只**部分**完成（3 个审查 agent 里只有 1 个收到任务简报）。它查出的 6 条已逐条处置；第二轮人工复查又发现 4 条（真实搜索后端其实是坏的、跨进程新建 id 会撞、审批在配额用完后会放行、一个死参数），也一并修了——见 [独立审查报告](docs/独立审查报告.md)
+完整职责与数据流见 [顶层设计](docs/top-level-design.md)，执行协议细节见 [自然语言任务](docs/natural-language-goals.md)。
 
 ## 快速开始
 
-```bash
-conda activate agentevo     # Python 3.12 + pytest + hypothesis + httpx
+需要 Python 3.11+、已启动的 Docker Linux 引擎（Windows/macOS 可使用 Docker Desktop）。在仓库根目录运行：
 
-# 可选但推荐：让 `python -m agentevo.…` 直接可用。
-# 不装也能跑，但下面每一条都要写成 `PYTHONPATH=src python -m agentevo.…`，
-# 因为 `src/` 布局下解释器默认找不到这个包（pytest 有 conftest 兜着，命令行没有）。
-pip install -e .
-
-# 执行代码前：启动 Docker Desktop（Linux 容器），构建统一运行镜像
+```powershell
+# Windows PowerShell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev,real]"
 docker build -t agentevo-sandbox:latest sandbox
-
-# 1. 先看这台机器实际具备哪些能力
-python harness/diagnostics.py
-
-# 2. 跑一遍演示，看完整故事（离线、确定性）
-python demo/run_demo.py
-
-# 2b. 想要界面的话，装 dsh 插件，用 dsh 自己的前端（见 integrations/dsh-plugin/README.md）
-
-# 3. 跑测试套件（644 个用例）
-python -m pytest tests/ -p no:cacheprovider
-
-# 4. 跑完整开发集评测并生成 mock/plumbing 报告（真实性能看第 7 步）
-python harness/run_eval.py --out docs/report.md
-
-# 5. 跑消融对照（记忆开/关，mock 管道验证）
-python harness/run_eval.py --ablation --out docs/report.md
-
-# 6. 用容器沙箱重跑一遍（真实隔离边界）
-python harness/run_eval.py --ablation --sandbox docker --out docs/report-docker.md
-
-# 6b. 验证测试套件自身有没有用（先跑 CI 同款子集；完整 52 个约 20–30 分钟）
-python harness/mutate.py -k journal --out /tmp/mutation-journal.md
-# 完整报告：python harness/mutate.py --out docs/mutation-report.md
-
-# 6c. 看看哪些任务真的有区分度（只读日志，不花钱、不联网）
-python harness/calibrate.py --out docs/calibration.md
-
-# 6d. 跑"难度仪器"那一组（9 个故意做难的任务，默认不参与评测）
-python harness/run_eval.py --backend deepseek --dev-set hard --max-steps 20 \
-  --repeats 3 --out docs/report-real-hard.md
-
-# 6e. 把产出物汇总到一个目录（含 manifest，按 task id 分命名空间）
-python harness/run_eval.py --limit 12 --handover /tmp/handover --out docs/report.md
-
-# 6f. 量一下群聊开销怎么随团队规模变化（纯离线，秒级）
-python harness/scaling.py --out docs/scaling.md
-
-# 6g. 体检与运维（第 7 步之前先确认存储是好的）
-PYTHONPATH=src python -m agentevo.health --root ~/.agentevo      # 0 健康 / 2 数据坏 / 3 配置错
-PYTHONPATH=src python -m agentevo.health --root ~/.agentevo --prometheus   # 给监控抓的格式
-PYTHONPATH=src python -m agentevo.doctor --root ~/.agentevo --migrate      # 把旧格式日志升到 v2
-
-# 6h. 验证浏览器插件真的能装载（含残缺宿主的两条降级路径）
-node integrations/dsh-plugin/test/activate.mjs        # 20/20
-
-# 7. 用真实 DeepSeek 模型跑一遍（需要 API key，约 15 分钟）
-export DEEPSEEK_API_KEY=...     # 从不写入仓库
-python harness/run_eval.py --backend deepseek --ablation --out docs/report-real.md
-
-# 8. 唯一一条可以放心归因的实验：容器沙箱 + 群聊不注入 + 步数给够（约 15 分钟）
-python harness/run_eval.py --backend deepseek --sandbox docker --ablation \
-  --families team_convention --no-room --max-steps 20 --repeats 2 \
-  --out docs/report-real-docker-noroom.md
 ```
-
-## 实验结果：七轮真实模型消融，以及每一轮暴露出的失真（第 4 轮含一次重跑）
-
-| 轮次 | 条件 | memory OFF | memory ON | 查清楚之后 |
-|---|---|---|---|---|
-| 1–3 | 12 步，26→35 任务 | 96.2% / 96.7% / 91.4% | 100% / 100% / 97.1% | 增益都不能归因于记忆，属于噪声 |
-| **4** | 12 步，40 任务 | **100.0%** | **77.5%** | 记忆"变差 22.5 分"？→ 真正起作用的是**步数预算** |
-| **4（重跑）** | 相同的 12 步配置 | 82.5% | 90.0% | **符号翻转成 +7.5 pt** ——同一配置重跑一次结论就反了，说明那个 −22.5 是抢预算时的随机抖动 |
-| **5** | **20 步**，40 任务 | **100.0%** | **100.0%** | 预算一提，"变差"消失。这套任务对强模型没有区分度 |
-| **6** | 20 步 + 容器沙箱 + 群聊不注入 | 60.0% | **90.0%** | 两个"学生"任务 **0/4 → 4/4**，这才是干净的可归因结果 |
-| **7** | 20 步 + **默认沙箱** + 群聊不注入 | 60.0% | **100.0%** | 换成新默认后端重跑，结论一致；探针上 **0/4 → 4/4** |
-
-**还有一个必须一起看的数字**：把 397 次真实模型运行按任务统计（`python harness/calibrate.py --min-runs 3`），**49 个任务里 42 个每次都通过，真正有区分度的只有 2 个**——而且这两个就是 `team_convention` 里"跨 agent 传递隐含约定"的那两个学生任务。另有 5 个"看起来有差异"的被单独归类为偶发（单次失手或模型吐出非法 JSON）。完整表在 `docs/calibration.md`，可以用上面那条命令逐字复现。
-
-（不带 `--min-runs` 时默认门槛是 4 次运行，于是 9 个只采了 3 次的任务会被判成 `thin`，输出变成 `ceiling 34 / noise 4 / thin 9`。这是同一批数据的另一种切法，不是矛盾——但 `calibration.md` 里那张表是 `--min-runs 3` 生成的。）
-
-**我按这个结论试着造过三次更难的题，三次都没做成**（详见 [技术报告](docs/技术报告.md) 第 18 节）：叠加 5–6 条显式约束（12/12 通过）、把格式藏进一个没点名的样例文件（3/3 通过）、再藏规则（修掉我自己写错的一条断言之后，27 次运行通过 26 次）。结论是一条负向规律：**明写的要求强模型几乎不会漏，从样例归纳格式它也做得到**。这 9 个新任务因此保留为**仪器**（`--dev-set hard`，默认不参与评测），而不是"难题集"。
-
-**从第四轮起**每一轮都在报告里留了原始日志（`docs/report-real*.md` / `.runs.jsonl`），包括那次看起来"记忆有害"的第四轮（`docs/report-real-budget12.*`）——**没有删，也没有改**。前三轮（26/30/35 个任务）当时只把数字写进了表格，原始日志没有落到仓库里，所以那三行属于文档自述、**无法在本地复核**，这一点技术报告里也承认了。
-
-这七轮顺带查出**两个真实缺陷**（详见 [技术报告](docs/技术报告.md) 第 18 节后半段）：
-
-1. **群聊是一条未受控的跨 agent 传输通道。** agent 会把结论广播到群里，而群聊记录被注入每个人的提示词——所以那个我以为"隔离"的任务族，其实没有隔离。已加 `--no-room` 开关和两条对称测试。
-2. **`run_command` 完全没有文件系统边界。** 见上面"做不到"第一条。已加测试钉住，结论性实验改用容器。
-
-**诚实的一句话**：这个项目能证明的是"**机制是通的，且在受控条件下能把一个约定从教师传到学生**"；**还没有**证明"记忆让真实模型整体变强"。要证明后者，需要一套按真实模型校准过难度、且答案无法从工作区或源码推断的任务集——那是下一步。
-
-## 目录结构
-
-```
-src/agentevo/       核心库
-  workspace.py        每 agent 独立工作区 + 路径守卫
-  sandbox.py          执行沙箱（子进程 / seatbelt / Docker 容器）
-  tools.py            工具注册表 + 12 个工具
-  team.py             名册 / 持久邮箱 / 任务板
-  room.py             群聊拓扑（共享转录）
-  memory.py           三层记忆 + 检索 + 淘汰规则
-  evolution.py        蒸馏与经验合并
-  bridge.py           给 dsh 插件用的 JSON 桥（复用同一份记忆）
-  handover.py         把各工作区的产出汇总成一个交付目录 + 清单
-  agent.py            单 agent 执行循环
-  orchestrator.py     Lead：拆解、委派、汇总
-  hitl.py             人类通道 + 审批策略
-  scenario.py         把以上模块装配成可运行系统
-  metrics.py          指标记录与聚合
-  report.py           Markdown 报告生成
-  schema.py           日志格式版本与迁移
-  config.py           环境变量集中读取与校验
-  log.py              结构化日志（默认不写）
-  trace.py            可嵌套的耗时 span
-  export.py           Prometheus 文本 + health 文档
-  health.py           给 supervisor 调的体检入口
-  mock.py             确定性的模型替身
-  llm.py              LLM 接口（Scripted / Rule / DeepSeek）
-  tasks.py            任务集、判定标准、外部任务集读取
-harness/            评测入口 + 能力诊断 + 变异测试 + 校准 + scaling
-demo/               端到端演示
-deploy/             launchd / systemd 单元与运维说明
-integrations/       dsh 插件（含 Node 侧的激活测试）
-tests/              测试套件（644 个用例）
-tasks/dev-set/      开发任务集（40 个核心任务 / 12 个族，另有 9 个"难度仪器"）
-docs/               技术报告、方案书、架构文档、审查说明书、评测报告
-```
-
-## 切换到真实模型
 
 ```bash
-export DEEPSEEK_API_KEY=...     # 从不写入仓库
-python harness/run_eval.py --backend deepseek --out docs/report-real.md
+# macOS
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[dev,real]'
+docker build -t agentevo-sandbox:latest sandbox
 ```
 
-作业约束 2.6 禁止 OpenAI/Anthropic，因此真实后端直接走 DeepSeek 的 HTTP 接口，**不经过 OpenAI SDK**。
+自然语言入口使用 HKGAI，默认模型为 `t2_hkgai-v3_fp8_1m_e7`，地址为 `https://api1.hkgai.net/v1`。凭据可从项目的 `hkgai.local.json` 读取，也可用 `HKGAI_API_KEY` 覆盖；模型和地址分别可通过 `HKGAI_MODEL`、`HKGAI_BASE_URL` 设置。文档不重复展示密钥。
 
-## 参考文档
+```bash
+python harness/run_groups.py
+```
 
-- [**技术报告**](docs/技术报告.md) — 每个技术点的做法、理由、替代方案与业界对照
-- [**课程提交总览**](SUBMISSION.md) — 四个交付物、主报告、演示与 P0 检查清单
-- [方案书](docs/方案书.md) — 目标、里程碑、分工
-- [自进化机制设计](docs/自进化机制设计.md) — 记忆 schema 与进化算法
-- [系统架构文档](docs/architecture.md) — 交付物 2
-- [**真实模型评测报告**](docs/report-real-guarded-noroom.md) — 交付物 3 的主报告（`docs/report.md` 是 mock 管道验证，不是最终性能报告）
-- [外部基准 pilot](docs/实验记录-外部基准.md) — 2WikiMultiHopQA / MuSiQue / GSM8K 各 8 题，验证 `--tasks` 外部任务入口
-- [**审查说明书**](docs/审查说明书.md) — 给非工程背景读者的逐步验证指南
+浏览器打开 `http://127.0.0.1:8765/`。点击“创建任务群”，填写目标，选择成员或让 Lead 选择；可以先上传输入文件，再点击“开始任务”。多个群可以同时工作。旧 `harness/run_goal.py` 已移除。
+
+```bash
+python harness/run_groups.py --root .agentevo --concurrent-groups 4 --port 8765
+```
+
+群内直接发言由 Lead 回应；群内 @指定成员回应但仍全群可见；点击侧栏成员进入独立私信。私信可以查询该成员在不同群中的工作履历。成员新增和能力变更在群的“待确认”页处理，普通聊天不能代替审批。
+
+新数据按 `.agentevo/groups/<群ID>/` 组织。群文件页包含输入、日志、中间成果和最终项目；以下路径均位于对应群目录内：
+
+| 位置 | 内容 |
+| --- | --- |
+| `metrics/goals/<目标编号>/` | 计划、任务结果、事件及最终结果 |
+| 该目录的 `registry/` | 登记历史与成果快照 |
+| 该目录的 `delivery/<任务编号>/` | 已通过子任务验收的交付文件 |
+| 该目录的 `delivery/manifest.json` | 框架生成的总清单 |
+| 该目录的 `experience.jsonl` | 任务经验观察事件 |
+| `diagnostics/<诊断编号>/` | 模型调用、工具执行和异常日志及附件 |
+
+存在交付文件不等于整个目标成功，应以群状态和 `result.json` 为准。临时 API 断线自动等待并重连，不重跑已完成工具；程序进程崩溃后的自动工作流重放尚未实现，旧运行会标记 interrupted。
+
+## 代码结构
+
+```text
+src/agentevo/
+  groups.py         长期身份、个人履历、多群服务、私信和群文件
+  recovery.py       API 断线等待与续接
+  web.py / workbench.html 本地网页接口与工作台
+  scenario.py       场景组装、默认成员与资源生命周期
+  goals.py          自然语言规划、DAG 调度、反馈、验收
+  agent.py          单个成员的模型与工具循环
+  capabilities.py   技能补充、动态建队、人类审批
+  artifacts.py      成果登记、快照、来源与交付
+  room.py / team.py 群聊、邮箱、成员与任务板
+  attachments.py    长消息附件、上下文组织与分段读取
+  llm.py / native.py 模型连接与原生工具调用
+  protocol.py       独立结构与类型校验
+  tools.py          工具注册和执行接口
+  sandbox.py        Docker 执行边界与容器复用
+  memory.py / evolution.py 记忆检索、反馈与蒸馏
+  diagnostics.py    诊断日志
+  experience.py     经验观察扩展接口
+harness/             真实目标入口、评测与诊断脚本
+sandbox/             执行容器镜像
+integrations/        dsh 记忆插件与 MCP 集成
+tests/              自动化回归测试
+docs/               设计、实验报告与历史记录
+```
+
+`orchestrator.py` 和 `harness/run_eval.py` 仍提供基于任务族的评测路径；不要把其能力标签路由与多群服务中的模型规划混为一谈。
+
+## 验证与实验
+
+```bash
+# 当前改动的主要回归
+python -m pytest tests/test_artifacts.py tests/test_attachments.py tests/test_goals.py tests/test_capabilities.py tests/test_agent.py tests/test_room.py tests/test_team.py tests/test_diagnostics.py tests/test_protocol.py
+# 完整测试（部分测试受本机 Docker/环境影响）
+python -m pytest tests/
+# 离线评测与记忆消融
+python harness/run_eval.py --ablation --out docs/report.md
+```
+
+2026-11-07 的本地真实 HKGAI + Docker 动态建队演示完成了 6 个子任务：人类批准新增 QA 成员、研究与开发并行、测试、报告和最终验收。运行标识 `20261107-010512-42738786`，目标标识 `ba525ea393954ff0ab1283a1942db7ea`。该记录位于本地 `.eval-work`，不随 clone 分发；它证明该次端到端流程跑通，不代表所有任务都会成功。
+
+历史实验及归因限制见 [技术报告](docs/技术报告.md)、[校准报告](docs/calibration.md)；这些旧实验不等同于当前版本的性能基准。课程交付材料见 [SUBMISSION.md](SUBMISSION.md)，其中历史描述应结合当前设计阅读。
+
+## 与 DeepSeek Harness 的关系及边界
+
+[记忆插件](integrations/dsh-plugin/README.md) 和 [MCP 集成](integrations/dsh/README.md) 用于向外部宿主提供记忆能力。它们不等于把本项目的任务图、动态建队、成果登记和验收流程接入 dsh 界面；主流程可独立运行。
+
+目前成果登记主要处理 UTF-8 文本，文件名冲突需显式解决，不自动合并不同成员修改的文件。模型仍可能规划冗余任务或作出错误判断；Schema 只保证结构。长证据的模型辅助分段审阅也不是形式化证明。当前有记忆检索与蒸馏机制，但没有证明模型整体能力持续提升；`ExperienceSink` 仅用于观察，尚未实现自动 Recursive Self-Improvement。
+
+
+## 最终项目组装与集成验证
+
+当前自然语言托管流程在子任务完成后，由 Lead 通过结构化 `assemble_project` 操作提交已登记成果 ID、项目相对路径映射、集成检查命令和运行说明。框架解析并校验该操作，按映射组装独立候选目录；不直接扫描或复制成员工作区的所有文件。历史显式输出评测路径保持兼容。
+
+检查在独立 Docker 环境中从候选项目根目录执行，默认无网络。包含代码的交付必须提供检查；Lead 的最终审阅还需确认依赖文件完整、检查覆盖跨模块调用及真实端到端场景。零退出码本身不能证明检查充分。检查不得修改正式源文件，测试缓存不纳入交付。失败结果进入有限重规划反馈，不发布正式项目。
+
+集成检查及最终验收通过后，框架在目标证据目录下发布 `output/project/`，并写入 `output/manifest.json` 和 `output/RUN.md`。群聊收到 `@human` 的交付位置通知，事件类型为 `project_delivered`。`delivery/` 仍保留按任务组织的审计成果，`integration/` 保存候选目录与检查记录。当前的 @human 是持久群聊文本及事件提及字段，不是操作系统弹窗。
+
+集成检查证明所覆盖的组合行为，不能保证任意输入、任意机器或未覆盖依赖均能工作。运行镜像未包含的依赖需要明确准备，不能将执行环境缺失误报为交付成功。
+
+
+## 多群并发入口
+
+`GroupService` 区分长期身份、个人工作记忆和群内执行上下文。同一个 engineer 记得自己参与过 A、B，但不会把两群的指令和代码混在一起。网页工作台是当前交互入口；服务接口、数据边界及恢复范围见 [多群架构](docs/multi-group-design.md)。

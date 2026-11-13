@@ -19,6 +19,8 @@ crash-recovery testable.
 
 from __future__ import annotations
 
+from .attachments import TextStore
+
 import json
 import os
 from contextlib import contextmanager
@@ -129,6 +131,7 @@ class Message:
     content: str
     created_at: str
     sequence: int
+    attachment: dict | None = None
 
     def as_dict(self) -> dict:
         return {
@@ -138,6 +141,7 @@ class Message:
             "content": self.content,
             "created_at": self.created_at,
             "sequence": self.sequence,
+            "attachment": self.attachment,
         }
 
 
@@ -176,6 +180,7 @@ class Team:
 
         self._members: dict[str, Member] = {}
         self._tasks: dict[str, Task] = {}
+        self.attachments = TextStore(self.log_path.parent / "attachments")
         self._messages: dict[str, Message] = {}
         #: member -> message ids addressed to that member, in send order. This
         #: is an index, not a queue: ids stay here after delivery so the
@@ -286,6 +291,7 @@ class Team:
                 content=event["content"],
                 created_at=event["created_at"],
                 sequence=event["sequence"],
+                attachment=event.get("attachment"),
             )
             self._messages[message.message_id] = message
             self._message_seq = max(self._message_seq, message.sequence)
@@ -411,10 +417,21 @@ class Team:
         return [m for m in self.roster() if skill in m.skills]
 
     # -- mailbox -----------------------------------------------------------
+    def read_message(self, member, message_id, offset=0, limit=8192):
+        self.get_member(member)
+        message = self._messages.get(message_id)
+        if message is None or member not in {message.sender, message.target}:
+            raise TeamError("message unavailable to this member")
+        if message.attachment: return self.attachments.read(message.attachment, offset, limit)
+        if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 8192:
+            raise ValueError("invalid message range")
+        return {"text":message.content[offset:offset+limit], "total_chars":len(message.content)}
+
     def send(self, sender: str, target: str, content: str) -> Delivery:
         self.get_member(sender)
         self.get_member(target)
 
+        content, attachment = self.attachments.message(content)
         size = len(content.encode("utf-8"))
         if size > self.max_message_bytes:
             raise MessageTooLarge(
@@ -442,6 +459,7 @@ class Team:
                 "sender": sender,
                 "target": target,
                 "content": content,
+                "attachment": attachment,
                 "created_at": self._clock().isoformat(),
                 "sequence": self._message_seq,
             }

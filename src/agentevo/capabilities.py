@@ -65,4 +65,7 @@ def apply_change(scenario, proposal):
     scenario.memories[p["agent"]].add_skill(p["skill"], task_family="goal_task",
         body=p["procedure"], agent_roles=(p["agent"],))
     agent.system_note += "\nHuman-approved procedure (not yet independently validated):\n" + p["procedure"]
+    observer = getattr(scenario, "on_capability_change", None)
+    if observer is not None:
+        observer(p)
     scenario.room.post(LEAD_NAME, f"已应用确认的能力变更：{p['agent']} / {p['skill']}。", kind="system")
