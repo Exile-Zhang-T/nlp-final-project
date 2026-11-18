@@ -35,6 +35,7 @@ MAX_TASK_ROOM_CHARS = 16_000
 MAX_TASK_MEMORY_TOP_K = 8
 DEFAULT_REVIEW_CONTEXT_CHARS = 160_000
 MAX_REVIEW_CONTEXT_CHARS = 500_000
+REPAIR_MIN_STEPS = 30
 
 
 class PlanError(ValueError):
@@ -295,6 +296,14 @@ def _decision_records(records):
     return compact
 
 
+def _finished_at_step_budget(error):
+    return (
+        isinstance(error, str)
+        and error.startswith("hit the ")
+        and "step budget without finishing" in error
+    )
+
+
 @dataclass
 class ProgressLedger:
     """Small ledger inspired by Magentic-One's progress/stall check.
@@ -352,7 +361,7 @@ def validate_revision(current, proposed, records, members, max_tasks, seen):
     return plan
 
 
-def merge_revision(current, decision, *, completed_ids=()):
+def merge_revision(current, decision, *, completed_ids=(), repair_ids=()):
     """Apply partial edits and retain existing requirements in their original order."""
     decision = dict(decision)
     before = {r["id"]: r for r in current["tasks"]}
@@ -371,8 +380,15 @@ def merge_revision(current, decision, *, completed_ids=()):
     completed_ids = set(completed_ids)
     rows = []
     supplied = set()
+    repair_ids = set(repair_ids)
     for row in decision.get("tasks", []):
         row = dict(row)
+        row_id = row.get("id") or row.get("key")
+        is_repair = row_id in repair_ids or row.get("id") not in before
+        if is_repair:
+            row["max_steps"] = max(
+                REPAIR_MIN_STEPS, int(row.get("max_steps", 0))
+            )
         supplied.add(row.get("id") or row.get("key"))
         if row.get("id") in before:
             old = before[row["id"]]
@@ -727,7 +743,13 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                 run_options["memory_top_k"] = context["memory_top_k"]
             result = agent.run(task_id=ident, task_family="goal_task", description=json.dumps(request,ensure_ascii=False),
                 verify=verify, use_memory=scenario.use_memory, board_task_id=board_id, **run_options)
-            success = result.outcome == "success" and result.error is None and verdict["passed"]
+            # A model can run out of its step loop after leaving complete,
+            # review-passing artifacts. The review is the acceptance authority;
+            # the loop-budget message alone must not force a second attempt.
+            success = bool(
+                verdict["passed"]
+                and (result.error is None or _finished_at_step_budget(result.error))
+            )
             if success:
                 if row.get("managed"):
                     registry.publish(delivery)
@@ -822,8 +844,15 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                 ident for ident, record in records.items()
                 if record.get("status") == "success"
             }
+            repair_ids = {
+                ident for ident, record in records.items()
+                if record.get("status") != "success"
+            }
             decision = merge_revision(
-                plan, decision, completed_ids=completed_ids
+                plan,
+                decision,
+                completed_ids=completed_ids,
+                repair_ids=repair_ids,
             )
             revised = validate_revision(plan, decision, records, candidates, max_tasks, seen_plans)
             apply_change(scenario, change)
