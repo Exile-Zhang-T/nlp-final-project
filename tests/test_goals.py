@@ -8,6 +8,7 @@ from agentevo import ScriptedLLM, build_scenario
 from agentevo.goals import ClarificationRequired, PlanError, validate_plan
 from agentevo.goals import (
     ProgressLedger,
+    merge_revision,
     validate_revision,
     _plan_signature,
     _decision_records,
@@ -68,6 +69,53 @@ def test_progress_ledger_detects_repeated_identical_failure():
         {**failure, "status": "success", "error": None},
     ) is False
     assert ledger.observe(row, failure) is False
+
+
+def test_replan_added_task_inherits_nonempty_assignment_reason():
+    current = validate_plan({"tasks": [task("a")]}, {"engineer"})
+    merged = merge_revision(
+        current,
+        {
+            "reason": "The integration layout is inconsistent",
+            "updates": [
+                {
+                    "key": "fix_layout",
+                    "assignee": "engineer",
+                    "description": "Reconcile the project layout",
+                    "acceptance": ["All scripts start from the root"],
+                    "depends_on": [],
+                    "deliverables": ["reconciled source tree"],
+                }
+            ],
+        },
+    )
+    assert merged["tasks"][-1]["assignment_reason"] == "The integration layout is inconsistent"
+
+
+def test_replan_keeps_completed_tasks_when_lead_returns_only_additions():
+    current = validate_plan({"tasks": [task("a")]}, {"engineer"})
+    merged = merge_revision(
+        current,
+        {
+            "reason": "Fix the integration",
+            "tasks": [
+                {
+                    "key": "fix",
+                    "assignee": "engineer",
+                    "description": "Repair the layout",
+                    "assignment_reason": "Corrective work",
+                    "depends_on": ["a"],
+                    "acceptance": ["layout is consistent"],
+                    "deliverables": ["fixed layout"],
+                }
+            ],
+        },
+        completed_ids={"a"},
+    )
+    assert {row.get("id") or row.get("key") for row in merged["tasks"]} == {
+        "a",
+        "fix",
+    }
 
 
 def test_plan_carries_bounded_per_task_budgets():

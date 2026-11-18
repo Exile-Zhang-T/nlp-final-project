@@ -352,7 +352,7 @@ def validate_revision(current, proposed, records, members, max_tasks, seen):
     return plan
 
 
-def merge_revision(current, decision):
+def merge_revision(current, decision, *, completed_ids=()):
     """Apply partial edits and retain existing requirements in their original order."""
     decision = dict(decision)
     before = {r["id"]: r for r in current["tasks"]}
@@ -368,9 +368,12 @@ def merge_revision(current, decision):
             seen.add(ident)
             merged[ident] = {**merged.get(ident, {}), **patch}
         decision["tasks"] = list(merged.values())
+    completed_ids = set(completed_ids)
     rows = []
+    supplied = set()
     for row in decision.get("tasks", []):
         row = dict(row)
+        supplied.add(row.get("id") or row.get("key"))
         if row.get("id") in before:
             old = before[row["id"]]
             if old.get("managed"):
@@ -378,7 +381,16 @@ def merge_revision(current, decision):
                 row.setdefault("deliverables", old["deliverables"])
             row["acceptance"] = old["acceptance"] + [c for c in _strings(row.get("acceptance", [])) if c not in old["acceptance"]]
             row["outputs"] = old["outputs"] + [p for p in _strings(row.get("outputs", [])) if p not in old["outputs"]]
+        elif not row.get("assignment_reason"):
+            # Repairs may add a corrective task without repeating the reason
+            # already supplied at the decision level.
+            row["assignment_reason"] = _text(decision.get("reason"))
         rows.append(row)
+    # A Lead may return only the corrective additions. Successful tasks are
+    # immutable framework state and must remain available as dependencies.
+    for row in current["tasks"]:
+        if row["id"] in completed_ids and row["id"] not in supplied:
+            rows.append(row)
     decision["tasks"] = rows
     return decision
 
@@ -806,7 +818,13 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
             candidates = set(scenario.agents)
             if change and change["action"] == "create":
                 candidates.add(change["agent"])
-            decision = merge_revision(plan, decision)
+            completed_ids = {
+                ident for ident, record in records.items()
+                if record.get("status") == "success"
+            }
+            decision = merge_revision(
+                plan, decision, completed_ids=completed_ids
+            )
             revised = validate_revision(plan, decision, records, candidates, max_tasks, seen_plans)
             apply_change(scenario, change)
             new_ids = {k: board_ids[k] for k, r in records.items() if r["status"] == "success"}
