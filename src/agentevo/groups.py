@@ -265,7 +265,11 @@ class GroupService:
     def _run(self, group, options):
         gid=group['id']; runtime=self._runtimes[gid]
         self._state(gid,'running')
-        options=dict(options); max_steps=options.pop('max_steps',20)
+        options=dict(options)
+        # Keep the default team compact: a role can own a related bundle of
+        # work, and the planner does not need a micro-task per tool call.
+        options.setdefault('max_tasks', 6)
+        max_steps=options.pop('max_steps',20)
         def model(aid):
             inner=self.model_factory(gid,aid)
             if hasattr(inner,'max_retries'): inner.max_retries=0

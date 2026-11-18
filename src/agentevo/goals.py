@@ -375,6 +375,10 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         "do not require user capability tags. Assign by task meaning, tools and skills. "
         "Create independent tasks in parallel where possible; declare every data dependency. "
         "Each task must be self-contained; never refer to data as above or same as above. "
+        "Minimize the number of tasks. Merge adjacent steps that use the same role and "
+        "have no useful parallel dependency; a task may produce several related "
+        "deliverables. Do not create one task per tool call, per paragraph, or just "
+        "to use another agent. "
         "You may propose ONE team_change per plan if capabilities are insufficient: "
         '{"action":"create" or "add_skill","agent":"name","reason":"why",'
         '"skill":"skill name","procedure":"concrete steps, inputs, outputs and checks"}. '

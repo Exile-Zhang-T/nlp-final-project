@@ -143,6 +143,7 @@ def run_scenario(
     base: Path,
     *,
     max_steps: int,
+    max_tasks: int,
     parallel: int,
     max_replans: int,
     task_index: int | None,
@@ -198,6 +199,7 @@ def run_scenario(
                     result = scenario.run_goal(
                         active_task,
                         parallel=parallel,
+                        max_tasks=max_tasks,
                         max_replans=max_replans,
                         on_event=lambda event: print(
                             f"[{event.get('kind')}] {event.get('message', '')[:220]}",
@@ -238,6 +240,7 @@ def main(argv=None) -> int:
     parser.add_argument("--work-dir", type=Path, default=ROOT / ".eval-work" / "mid-test")
     parser.add_argument("--only", type=int, action="append", help="scenario number to run (repeatable)")
     parser.add_argument("--max-steps", type=int, default=20)
+    parser.add_argument("--max-tasks", type=int, default=6)
     parser.add_argument("--parallel", type=int, default=3)
     parser.add_argument("--max-replans", type=int, default=2)
     parser.add_argument("--task-index", type=int, choices=(1, 2))
@@ -254,6 +257,7 @@ def main(argv=None) -> int:
             spec,
             args.work_dir / re.sub(r"[^A-Za-z0-9_-]+", "-", spec.name),
             max_steps=args.max_steps,
+            max_tasks=args.max_tasks,
             parallel=args.parallel,
             max_replans=args.max_replans,
             task_index=args.task_index,
