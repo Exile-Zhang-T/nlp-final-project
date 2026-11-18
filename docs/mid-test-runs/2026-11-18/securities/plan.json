@@ -1,0 +1,108 @@
+{
+  "goal": "I am 25 years old, have HKD 1,000,000, and would like to invest in US stocks. Please research and develop a simulated investment proposal for me, explain the reasons for the allocation and its risks, and prepare an introduction I can understand. You can ask me further questions about my investment objectives, time horizon, and risk preferences.\n\nHuman clarification: Assume a 25-year-old investor with HKD 1,000,000, a five-year horizon, moderate risk tolerance, and diversified US stocks. This is a simulated proposal, not personalized financial advice; explain risks and assumptions.",
+  "inputs": {},
+  "tasks": [
+    {
+      "id": "task_001",
+      "assignee": "research",
+      "description": "Conduct research on US stock market investing for a Hong Kong resident with HKD 1,000,000, 5-year horizon, moderate risk tolerance. Cover: historical returns and volatility of broad US stock indices (e.g., S&P 500, total US market), currency risk (HKD/USD), US dividend withholding tax for non-resident aliens, estate tax considerations, and low-cost diversified ETF options (e.g., VTI, VXUS, BND, etc.). Use web_search to gather current data and cite sources. Provide a written research findings document.",
+      "outputs": [],
+      "acceptance": [
+        "Document includes historical return and volatility data for US stocks with sources",
+        "Document explains currency risk and tax implications for a Hong Kong investor",
+        "Document lists at least three low-cost diversified ETF options with expense ratios and holdings",
+        "All data sources are cited with URLs or publication names"
+      ],
+      "depends_on": [],
+      "assignment_reason": "Research role has web_search and run_python to gather and analyze market data.",
+      "managed": true,
+      "deliverables": [
+        "research findings document with data sources and key considerations"
+      ]
+    },
+    {
+      "id": "task_002",
+      "assignee": "research",
+      "description": "Using the research findings from the market_research task, develop a specific diversified US stock portfolio allocation for HKD 1,000,000 with a 5-year horizon and moderate risk tolerance. The portfolio should be diversified across US stocks, possibly including international exposure. Specify exact ETF tickers, target weights, and rationale for each. Calculate the HKD to USD conversion at a recent exchange rate (use web_search for current rate). Estimate expected annual return and volatility based on historical data. Use run_python for calculations. Deliverable: a detailed allocation proposal document.",
+      "outputs": [],
+      "acceptance": [
+        "Allocation sums to 100% and is diversified across at least 3 asset classes or sectors",
+        "Includes HKD to USD conversion and total USD amount to invest",
+        "Provides expected annual return and volatility estimates with methodology",
+        "Rationale for each holding is explained in terms of the 5-year horizon and moderate risk"
+      ],
+      "depends_on": [
+        "task_001"
+      ],
+      "assignment_reason": "Research role can perform quantitative analysis and portfolio construction.",
+      "managed": true,
+      "deliverables": [
+        "allocation proposal document with specific ETF tickers, weights, rationale, and expected return/risk estimates"
+      ]
+    },
+    {
+      "id": "task_003",
+      "assignee": "risk",
+      "description": "Independently assess the risks of the allocation proposal from the allocation task. Identify and quantify key risks: market risk, currency risk, concentration risk, liquidity risk, geopolitical risk, and any other relevant risks. Provide risk metrics such as expected maximum drawdown, Value at Risk (VaR) at 95% confidence, and stress test scenarios (e.g., 2008 financial crisis, 2020 COVID crash). Use run_python for calculations. Deliverable: a risk assessment report.",
+      "outputs": [],
+      "acceptance": [
+        "Report covers at least five distinct risk categories",
+        "Includes quantitative risk metrics (e.g., VaR, max drawdown) with methodology",
+        "Includes at least two historical stress test scenarios with estimated portfolio impact",
+        "Provides clear risk mitigation recommendations"
+      ],
+      "depends_on": [
+        "task_002"
+      ],
+      "assignment_reason": "Risk role specializes in risk analysis and has tools for quantitative risk modeling.",
+      "managed": true,
+      "deliverables": [
+        "risk assessment report with quantified risk metrics and stress test results"
+      ]
+    },
+    {
+      "id": "task_004",
+      "assignee": "marketing",
+      "description": "Create a plain-language introduction for a 25-year-old investor with HKD 1,000,000, a 5-year horizon, and moderate risk tolerance. Explain the proposed allocation, why it was chosen, the main risks involved, and key assumptions. Avoid financial jargon; use simple analogies and clear language. The introduction should be understandable to someone with no investment background. Deliverable: a client-friendly introduction document (1-2 pages).",
+      "outputs": [],
+      "acceptance": [
+        "Document explains the allocation and rationale without jargon",
+        "Document clearly states the main risks and assumptions",
+        "Document is written at a level understandable to a novice investor (e.g., Flesch-Kincaid grade level 8 or below)",
+        "Document includes a disclaimer that this is a simulated proposal, not personalized financial advice"
+      ],
+      "depends_on": [
+        "task_002",
+        "task_003"
+      ],
+      "assignment_reason": "Marketing role excels at communicating complex ideas in simple, engaging language.",
+      "managed": true,
+      "deliverables": [
+        "client-friendly introduction document in plain language"
+      ]
+    },
+    {
+      "id": "task_005",
+      "assignee": "research",
+      "description": "Assemble the final simulated investment proposal document by integrating the research findings, allocation proposal, risk assessment, and client-friendly introduction from the dependency tasks. Ensure all parts are consistent, cover the original goal, and include a clear executive summary. The final document should be a single Markdown file. Verify that all required sections are present and that the proposal meets the stated objectives (5-year horizon, moderate risk, diversified US stocks). Deliverable: final simulated investment proposal document.",
+      "outputs": [],
+      "acceptance": [
+        "Document includes executive summary, research findings, allocation, risk assessment, and client-friendly introduction",
+        "All sections are consistent with each other (e.g., allocation matches risk assessment)",
+        "Document explicitly states assumptions and that it is a simulated proposal, not personalized financial advice",
+        "Document covers the original goal: HKD 1,000,000, 25-year-old, 5-year horizon, moderate risk, diversified US stocks"
+      ],
+      "depends_on": [
+        "task_001",
+        "task_002",
+        "task_003",
+        "task_004"
+      ],
+      "assignment_reason": "Research role can integrate and ensure consistency across all components.",
+      "managed": true,
+      "deliverables": [
+        "final simulated investment proposal document in Markdown"
+      ]
+    }
+  ]
+}

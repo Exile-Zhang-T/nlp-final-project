@@ -1,0 +1,118 @@
+{
+  "task_001": [
+    {
+      "id": "artifact-600a1a5ab00440578ec110e204f8003e",
+      "title": "Meeting Room Booking System — Design Document",
+      "filename": "design.md",
+      "task_id": "task_001",
+      "agent": "dev",
+      "plan_version": 1,
+      "revision": 1,
+      "sha256": "3ba51a785e81f96b92d38977462367a747481c7fced9ed0246b88155fb1eed65",
+      "source_artifact": null
+    }
+  ],
+  "task_002": [
+    {
+      "id": "artifact-ef0fc5ea1ba949e8a397eae1a3bf158b",
+      "title": "Meeting Room Booking — Server (HTTP API + static UI router)",
+      "filename": "server.py",
+      "task_id": "task_002",
+      "agent": "dev",
+      "plan_version": 1,
+      "revision": 1,
+      "sha256": "dddae246b8570f33f95218821ac42c817538c68d37cd2ba01078b9411940058f",
+      "source_artifact": null
+    },
+    {
+      "id": "artifact-6ee2a0dfb2ab43afa071fdf3441dccc1",
+      "title": "Meeting Room Booking — Persistence & Business Logic Module",
+      "filename": "store.py",
+      "task_id": "task_002",
+      "agent": "dev",
+      "plan_version": 1,
+      "revision": 1,
+      "sha256": "65469638cc6157d8b1bd7b637c2f7d07c0a476be398dc9e17e33debb08967a85",
+      "source_artifact": null
+    },
+    {
+      "id": "artifact-a95cd16d6ab849bd9a888b8b7ece2e96",
+      "title": "Meeting Room Booking — Browser UI (index.html)",
+      "filename": "index.html",
+      "task_id": "task_002",
+      "agent": "dev",
+      "plan_version": 1,
+      "revision": 1,
+      "sha256": "46abe51b3de3c030ff5a22b53acaf73258d71735a1f674b5d555595a8bbe91b2",
+      "source_artifact": null
+    },
+    {
+      "id": "artifact-0b7a4b4cc96c4e5e82b1696729ea839a",
+      "title": "Meeting Room Booking — Browser UI Logic (app.js)",
+      "filename": "app.js",
+      "task_id": "task_002",
+      "agent": "dev",
+      "plan_version": 1,
+      "revision": 1,
+      "sha256": "f78132c99d9c835b2a92a14502526bfbddbb22b221ddad03d205424cde1be3bb",
+      "source_artifact": null
+    },
+    {
+      "id": "artifact-22564333e80a4600a55f1ae88484a764",
+      "title": "Meeting Room Booking — UI Stylesheet (style.css)",
+      "filename": "style.css",
+      "task_id": "task_002",
+      "agent": "dev",
+      "plan_version": 1,
+      "revision": 1,
+      "sha256": "490ca71f7840f34d05d0a5e240d05131d7cbd4808c9f8d09c319f29131f1c888",
+      "source_artifact": null
+    },
+    {
+      "id": "artifact-99cf9b6c281f4e76bf57b55423f7a254",
+      "title": "Meeting Room Booking — Smoke Test Suite",
+      "filename": "test_server.py",
+      "task_id": "task_002",
+      "agent": "dev",
+      "plan_version": 1,
+      "revision": 1,
+      "sha256": "48757122bb4f7d02ce7ac1f797affc137f1ce274054105ac697d11cdb8cfdc0b",
+      "source_artifact": null
+    },
+    {
+      "id": "artifact-76f8ae9fba264da6990b46ad087deaae",
+      "title": "Meeting Room Booking — README / Usage Guide",
+      "filename": "README.md",
+      "task_id": "task_002",
+      "agent": "dev",
+      "plan_version": 1,
+      "revision": 1,
+      "sha256": "2bba56b8346d81ed40621da97a10f4d8e683789037a7be8d551ef098d453e6ac",
+      "source_artifact": null
+    }
+  ],
+  "task_004": [
+    {
+      "id": "artifact-29e3fe2de2a34c4a81912270a9e69f22",
+      "title": "Test Plan — Meeting Room Booking System",
+      "filename": "test_plan.md",
+      "task_id": "task_004",
+      "agent": "qa",
+      "plan_version": 1,
+      "revision": 1,
+      "sha256": "3529ab817985ff726a98fdde94fe4adb361c134bb2710f3e10a37006ef57fce5",
+      "source_artifact": null
+    },
+    {
+      "id": "artifact-320d022fec494425a5f57420904c5c3d",
+      "title": "Automated Test Suite — Meeting Room Booking System",
+      "filename": "test_booking_system.py",
+      "task_id": "task_004",
+      "agent": "qa",
+      "plan_version": 1,
+      "revision": 1,
+      "sha256": "df9a349120777e2ee7a251c7b7531f3908a7f91faebb068700b6fdb10c62a2c2",
+      "source_artifact": null
+    }
+  ]
+}

@@ -1,0 +1,146 @@
+{
+  "goal": "We want to produce a news report on “AI on HKUST University Campuses” for students and faculty. Please choose a specific recent event worth reporting, investigate it, and prepare the report for publication across different channels. Help readers understand what happened and why it matters. You can discuss the choice of story and the audience’s needs with me.",
+  "inputs": {},
+  "tasks": [
+    {
+      "id": "task_001",
+      "assignee": "reporter",
+      "description": "Research recent AI-related events at HKUST campuses (e.g., new AI research center, AI policy, AI tool deployment, AI conference, student AI initiative). Identify at least 3 candidate events worth reporting for students and faculty. For each candidate, provide: event name, date, brief summary, source links, and a rationale for newsworthiness. Use web_search and other tools to gather information.",
+      "outputs": [],
+      "acceptance": [
+        "At least 3 candidate events, each with date, summary, source links, and newsworthiness rationale."
+      ],
+      "depends_on": [],
+      "assignment_reason": "Reporter has research skills and tools to search and gather information.",
+      "managed": true,
+      "deliverables": [
+        "research findings with candidate events"
+      ]
+    },
+    {
+      "id": "task_002",
+      "assignee": "editor",
+      "description": "Review the candidate events from the research_candidates task. Select one event that is most newsworthy and suitable for the target audience (students and faculty). Consult with the user (requester) to confirm the choice, discuss the story angle, and understand audience needs and preferred publication channels. Produce an editorial brief that includes: selected event, angle, key points, target audience, and a list of at least 3 publication channels. Include evidence of user consultation (e.g., summary of user input).",
+      "outputs": [],
+      "acceptance": [
+        "Brief includes selected event, angle, target audience (students and faculty), and at least 3 publication channels. Includes evidence of user consultation."
+      ],
+      "depends_on": [
+        "task_001"
+      ],
+      "assignment_reason": "Editor has editorial judgment and coordination skills to select story and consult user.",
+      "managed": true,
+      "deliverables": [
+        "editorial brief with selected event, angle, audience, and channels"
+      ]
+    },
+    {
+      "id": "task_003",
+      "assignee": "reporter",
+      "description": "Investigate the selected event — HKUST's mandatory six-credit AI Common Core Program (announced 14 July 2026, effective from the 2026/27 academic year) — and produce a detailed research dossier. Reuse the two already-registered upstream artifacts: the candidate-events research findings and the editorial brief; do not re-derive their content. Budget discipline is mandatory: perform at most 8 web searches, then write the dossier file and call submit_artifact as the final step; do not exceed the step budget. The dossier must contain: (1) a timeline of the announcement and rollout; (2) at least 5 key facts, each with a source URL (the six-credit requirement; the two-part structure — the first-year course 'Foundations of AI Literacy: Human-AI Orchestration' and the school/department-delivered 'AI Horizon' courses; the first cohort admitted from 2026-27 onward; the scholarship context; the regional 'first to guarantee AI literacy for all students' positioning); (3) at least 3 quotes from named stakeholders with attribution and source URL (for example Prof. Jimmy Fung, Associate Provost (Teaching and Learning); an HKUST student voice from the AI Literacy Hub; a faculty or administrator statement); (4) context on AI at HKUST, including the AI Literacy Hub and the HKUST workplace-AI survey finding that over 70% of Hong Kong workers frequently use AI tools (3,722 valid responses); (5) any relevant data or statistics. Explicitly flag any dates or figures that could not be verified. Submit the dossier via submit_artifact.",
+      "outputs": [],
+      "acceptance": [
+        "Dossier includes timeline, key facts with sources, at least 3 quotes, context on AI at HKUST, and relevant data.",
+        "Dossier is registered as an artifact via submit_artifact before the step budget is exhausted.",
+        "Dossier contains a timeline and at least 5 key facts, each accompanied by a source URL.",
+        "Dossier contains at least 3 quotes from named stakeholders, each with attribution and a source URL.",
+        "Dossier includes context on AI at HKUST and at least one relevant statistic, and flags any unverified dates or figures."
+      ],
+      "depends_on": [
+        "task_002"
+      ],
+      "assignment_reason": "Reporter has investigative skills and tools to gather detailed information.",
+      "managed": true,
+      "deliverables": [
+        "detailed research dossier on the selected AI Common Core Program event"
+      ]
+    },
+    {
+      "id": "task_004",
+      "assignee": "reporter",
+      "description": "Using the research dossier from the investigate_event task and the editorial brief from the select_event task, write a draft news article. The article should be 800-1200 words, follow the editorial brief, and be suitable for students and faculty. Include a headline, lead, body, and conclusion. Ensure the article explains what happened and why it matters.",
+      "outputs": [],
+      "acceptance": [
+        "Draft article is 800-1200 words, follows editorial brief, includes headline, lead, body, conclusion, and is suitable for students and faculty."
+      ],
+      "depends_on": [
+        "task_003",
+        "task_002"
+      ],
+      "assignment_reason": "Reporter has writing skills to produce news article.",
+      "managed": true,
+      "deliverables": [
+        "draft news article"
+      ]
+    },
+    {
+      "id": "task_005",
+      "assignee": "fact_checker",
+      "description": "Verify all factual claims in the draft article from the write_draft task. Check each claim against reliable sources. Produce a fact-check report that lists each claim, its verification status, and source links. Note any discrepancies or unverified claims. Use web_search and other tools as needed.",
+      "outputs": [],
+      "acceptance": [
+        "Report verifies all factual claims in the draft article, with sources for each verified claim, and notes any discrepancies or unverified claims."
+      ],
+      "depends_on": [
+        "task_004"
+      ],
+      "assignment_reason": "Fact-checker has skills to verify facts and sources.",
+      "managed": true,
+      "deliverables": [
+        "fact-check report"
+      ]
+    },
+    {
+      "id": "task_006",
+      "assignee": "editor",
+      "description": "Using the fact-check report from the fact_check task and the draft article from the write_draft task, edit and finalize the article. Correct any errors, improve clarity and flow, and ensure it meets editorial standards. Produce a final article ready for publication, including headline, byline, and publication date.",
+      "outputs": [],
+      "acceptance": [
+        "Final article is polished, error-free, ready for publication, includes headline, byline, and publication date."
+      ],
+      "depends_on": [
+        "task_005"
+      ],
+      "assignment_reason": "Editor has editing skills to polish and finalize article.",
+      "managed": true,
+      "deliverables": [
+        "final news article"
+      ]
+    },
+    {
+      "id": "task_007",
+      "assignee": "reporter",
+      "description": "Using the final article from the edit_final task and the list of publication channels from the select_event task, adapt the article for each channel. Create channel-specific versions (e.g., social media post with hashtags, newsletter summary with link, website version). Each version should be tailored to the channel's format and audience while remaining consistent with the main article.",
+      "outputs": [],
+      "acceptance": [
+        "Each channel version is tailored to the channel's format and audience, and consistent with the main article."
+      ],
+      "depends_on": [
+        "task_006",
+        "task_002"
+      ],
+      "assignment_reason": "Reporter has writing skills to adapt content for different channels.",
+      "managed": true,
+      "deliverables": [
+        "channel-specific versions of the article"
+      ]
+    },
+    {
+      "id": "task_008",
+      "assignee": "editor",
+      "description": "Review all channel-specific versions from the adapt_channels task and the final article from the edit_final task. Ensure consistency, accuracy, and readiness for distribution. Provide final approval for publication across all channels.",
+      "outputs": [],
+      "acceptance": [
+        "All channel versions are consistent with the final article, accurate, and ready for distribution. Editor provides final approval."
+      ],
+      "depends_on": [
+        "task_007"
+      ],
+      "assignment_reason": "Editor has final approval authority and editorial oversight.",
+      "managed": true,
+      "deliverables": [
+        "approved publication package"
+      ]
+    }
+  ]
+}

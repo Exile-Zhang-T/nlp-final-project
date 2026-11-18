@@ -1,0 +1,31 @@
+{
+  "test_set": "Mid_Test.zip",
+  "date": "2026-11-18",
+  "task_index": 1,
+  "model": "HKGAI",
+  "sandbox": "Docker",
+  "results": [
+    {
+      "scenario": "software_engineering",
+      "outcome": "failure",
+      "duration_sec": 949.76,
+      "successful_subtasks": 4,
+      "failure": "task_003 hit 20-step budget; task_005-008 blocked"
+    },
+    {
+      "scenario": "newsroom",
+      "outcome": "failure",
+      "duration_sec": 292.09,
+      "successful_subtasks": 4,
+      "failure": "task_005 fact-check hit 20-step budget; task_006-008 blocked"
+    },
+    {
+      "scenario": "securities_fund",
+      "outcome": "needs_attention",
+      "duration_sec": 906.17,
+      "successful_subtasks": 4,
+      "failure": "task_005 final integration exceeded review context budget"
+    }
+  ],
+  "note": "Task 2 was not completed for any scenario; these are not full Mid_Test passes."
+}

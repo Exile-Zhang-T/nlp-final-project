@@ -1,0 +1,179 @@
+{
+  "goal": "Our team currently manages meeting rooms using a shared spreadsheet. We often run into double bookings and records that are not updated after cancellations. Please build a usable meeting room booking system that makes it easy to check availability, book rooms, and cancel bookings. Show me what you have built and explain how to use it. If you need to understand how we work or need other information, you can ask me in the group.\n\nHuman clarification: Please build a simple local browser-accessible web app using Python standard library. Assume five rooms, ten users, open access without login, one-hour slots with a four-hour maximum, no recurring bookings. Do not integrate with the spreadsheet; use a local server.",
+  "inputs": {},
+  "tasks": [
+    {
+      "id": "task_001",
+      "assignee": "dev",
+      "description": "Produce a concise design document that defines the system architecture, HTTP API contract, data model, persistence format, and UI behavior for the meeting room booking web app. The app must use only Python standard library, run as a local server, support five rooms, ten users, open access without login, one-hour slots, a maximum of four hours per booking, and no recurring bookings. Define endpoints for listing availability, creating a booking, and cancelling a booking, including request/response schemas, validation rules, error responses, and conflict handling. Specify the local storage file schema and concurrency approach for a single-process server. Specify the browser UI pages and interactions for checking availability, booking, and cancelling.",
+      "outputs": [],
+      "acceptance": [
+        "Document explicitly covers all clarified constraints: 5 rooms, 10 users, no login, 1-hour slots, max 4 hours, no recurring, local server, Python stdlib only",
+        "API contract lists at least availability, booking, cancellation endpoints with methods, paths, request/response JSON examples, and error codes",
+        "Data model defines room, user, booking entities and validation rules including double-booking prevention and cancellation updates",
+        "UI specification describes how a user checks availability, books, and cancels, and how errors are shown",
+        "No external dependencies or network permissions are required"
+      ],
+      "depends_on": [],
+      "assignment_reason": "dev has the role:dev skill and is responsible for technical design and implementation.",
+      "managed": true,
+      "deliverables": [
+        "design document (Markdown) with API contract, data model, storage schema, UI specification"
+      ]
+    },
+    {
+      "id": "task_002",
+      "assignee": "dev",
+      "description": "Implement the backend server and persistence layer for the meeting room booking system using only Python standard library. Follow the design document produced in the design task. The server must serve the browser UI and provide HTTP JSON endpoints for availability, booking, and cancellation. Enforce all rules: five rooms, ten users, open access without login, one-hour slots, maximum four hours per booking, no recurring bookings, no double bookings, and cancellation frees the slot. Persist bookings to a local file so data survives restarts. Include a runnable entry point that starts the local server.",
+      "outputs": [],
+      "acceptance": [
+        "Server starts with a single Python command using only standard library",
+        "Availability endpoint returns correct free/busy slots for all five rooms for a requested date",
+        "Booking endpoint creates a booking for a valid one-hour or multi-hour slot up to four hours and rejects double bookings with a clear error",
+        "Cancellation endpoint removes a booking and the slot becomes available again",
+        "Bookings persist to a local file and are reloaded on restart",
+        "No login is required and no external packages are used"
+      ],
+      "depends_on": [
+        "task_001"
+      ],
+      "assignment_reason": "dev has the role:dev skill and implements the backend server and persistence layer.",
+      "managed": true,
+      "deliverables": [
+        "Python server source files",
+        "persistence module",
+        "runnable entry point script"
+      ]
+    },
+    {
+      "id": "task_003",
+      "assignee": "dev",
+      "description": "Implement the browser-based user interface for the meeting room booking system. The UI must be served by the local Python server and use the HTTP API defined in the design document produced in the design task. Provide a clear availability view for the five rooms across one-hour slots, a booking form that lets a user pick a room, date, start time, and duration up to four hours, and a cancellation flow that lists existing bookings and allows cancelling one. Show success and error messages, including double-booking conflicts. No login is required.",
+      "outputs": [],
+      "acceptance": [
+        "Availability view displays all five rooms and one-hour slots for a selected date, clearly marking free and booked slots",
+        "Booking form submits a valid booking and shows confirmation with booking details",
+        "Booking form prevents or clearly rejects durations over four hours and double bookings",
+        "Cancellation view lists current bookings and cancels a selected booking, after which the slot shows as free",
+        "UI works in a standard browser without external libraries or network access"
+      ],
+      "depends_on": [
+        "task_001"
+      ],
+      "assignment_reason": "dev has the role:dev skill and implements the browser-based user interface.",
+      "managed": true,
+      "deliverables": [
+        "HTML, CSS, and JavaScript UI files served by the local server"
+      ]
+    },
+    {
+      "id": "task_004",
+      "assignee": "qa",
+      "description": "Create a test plan and automated test suite for the meeting room booking system based on the design document produced in the design task. Cover unit-level logic and integration-level HTTP API behavior. Include tests for availability calculation, booking creation, double-booking prevention, maximum four-hour duration, one-hour slot granularity, cancellation and slot release, persistence across restart, five rooms, ten users, and no-login access. Provide runnable test scripts using only Python standard library.",
+      "outputs": [],
+      "acceptance": [
+        "Test plan maps each clarified requirement to at least one test case",
+        "Automated tests cover availability, booking, cancellation, validation, persistence, and conflict handling",
+        "Tests can be run with a single standard-library Python command",
+        "Tests include both unit-level and HTTP integration-level checks"
+      ],
+      "depends_on": [
+        "task_001"
+      ],
+      "assignment_reason": "qa has the role:qa skill and is responsible for test planning and automated test suites.",
+      "managed": true,
+      "deliverables": [
+        "test plan document",
+        "automated test scripts"
+      ]
+    },
+    {
+      "id": "task_005",
+      "assignee": "qa",
+      "description": "Execute end-to-end integration tests against the assembled meeting room booking application. Start the local server, run the automated test suite, and manually verify the browser UI flows for checking availability, booking a room, and cancelling a booking. Record evidence including commands, outputs, and observations. Report any defects with reproduction steps.",
+      "outputs": [],
+      "acceptance": [
+        "Server is started and the full test suite is executed with results recorded",
+        "Browser UI is exercised for availability, booking, and cancellation, with evidence of each flow",
+        "All clarified constraints are verified: 5 rooms, 10 users, no login, 1-hour slots, max 4 hours, no recurring, local server, Python stdlib only",
+        "Any failures are documented with exact reproduction steps and expected vs actual behavior"
+      ],
+      "depends_on": [
+        "task_002",
+        "task_003",
+        "task_004"
+      ],
+      "assignment_reason": "qa has the role:qa skill and performs end-to-end integration testing and defect reporting.",
+      "managed": true,
+      "deliverables": [
+        "end-to-end test execution report with evidence",
+        "defect list if any"
+      ]
+    },
+    {
+      "id": "task_006",
+      "assignee": "dev",
+      "description": "Address defects and gaps reported by the end-to-end test execution. Fix backend, frontend, or persistence issues while preserving the approved design and all clarified constraints. Re-run the relevant tests and provide evidence of fixes.",
+      "outputs": [],
+      "acceptance": [
+        "All reported defects are either fixed or explicitly deferred with justification",
+        "Relevant automated tests pass after fixes",
+        "No new external dependencies or network permissions are introduced"
+      ],
+      "depends_on": [
+        "task_005"
+      ],
+      "assignment_reason": "dev has the role:dev skill and fixes defects in the backend, frontend, or persistence layer.",
+      "managed": true,
+      "deliverables": [
+        "updated source files",
+        "fix verification notes"
+      ]
+    },
+    {
+      "id": "task_007",
+      "assignee": "release",
+      "description": "Write a user guide and demo script for the meeting room booking system. The guide must explain how to start the local server, open the app in a browser, check availability, make a booking, and cancel a booking. The demo script must walk through a realistic scenario showing the system preventing a double booking and updating availability after cancellation. Include a short explanation of what was built and how it maps to the original goal.",
+      "outputs": [],
+      "acceptance": [
+        "User guide gives exact commands to start the server and exact browser steps for availability, booking, and cancellation",
+        "Demo script covers a double-booking attempt and a cancellation that frees the slot",
+        "Guide explains the system in plain language for non-technical users",
+        "Guide states the constraints: 5 rooms, 10 users, no login, 1-hour slots, max 4 hours, no recurring, local server"
+      ],
+      "depends_on": [
+        "task_006"
+      ],
+      "assignment_reason": "release has the role:release skill and prepares user-facing documentation and demo materials.",
+      "managed": true,
+      "deliverables": [
+        "user guide (Markdown)",
+        "demo script (Markdown)"
+      ]
+    },
+    {
+      "id": "task_008",
+      "assignee": "release",
+      "description": "Assemble and verify the final deliverable package for the meeting room booking system. Confirm all source files, tests, and documentation are present and reproducible. Run the server from a clean state, execute the test suite, and verify the user guide steps. Produce a final delivery summary that shows what was built and how to use it.",
+      "outputs": [],
+      "acceptance": [
+        "All required source files, test scripts, and documentation are present and listed",
+        "Server starts from a clean state using only Python standard library and the documented command",
+        "Automated tests pass in the final assembled package",
+        "User guide steps are verified against the running app",
+        "Delivery summary explains what was built and how to use it, covering the original goal"
+      ],
+      "depends_on": [
+        "task_005",
+        "task_006",
+        "task_007"
+      ],
+      "assignment_reason": "release has the role:release skill and performs final packaging, verification, and delivery summary.",
+      "managed": true,
+      "deliverables": [
+        "final delivery summary",
+        "verified package contents list"
+      ]
+    }
+  ]
+}

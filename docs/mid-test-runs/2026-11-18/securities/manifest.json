@@ -1,0 +1,54 @@
+{
+  "task_001": [
+    {
+      "id": "artifact-42bf7c1b18474a7582bc4102ae1b246e",
+      "title": "Research Findings: US Stock Market Investing for a Hong Kong Resident (HKD 1,000,000, 5-Year Horizon, Moderate Risk)",
+      "filename": "research_findings_us_stocks_hk_investor.md",
+      "task_id": "task_001",
+      "agent": "research",
+      "plan_version": 1,
+      "revision": 1,
+      "sha256": "23d5bf818a66c3136db6be23cd96280c95e36c35392e2451a9e8cd291c9c8233",
+      "source_artifact": null
+    }
+  ],
+  "task_002": [
+    {
+      "id": "artifact-02caa3e382de4dfaa2407b932da8f08f",
+      "title": "Diversified US Stock Portfolio Allocation Proposal (HKD 1,000,000, 5-Year Horizon, Moderate Risk)",
+      "filename": "allocation_proposal_us_stocks_hk_investor.md",
+      "task_id": "task_002",
+      "agent": "research",
+      "plan_version": 1,
+      "revision": 1,
+      "sha256": "02d17631b66fce6596780a2d509880be8cf8315fa4fd206fb31655a42725394b",
+      "source_artifact": null
+    }
+  ],
+  "task_003": [
+    {
+      "id": "artifact-03e75b7655a14f4992596053f33c4f6d",
+      "title": "Independent Risk Assessment Report — Diversified US Stock Portfolio (HKD 1,000,000, 5-Year, Moderate Risk)",
+      "filename": "risk_assessment_report.md",
+      "task_id": "task_003",
+      "agent": "risk",
+      "plan_version": 1,
+      "revision": 1,
+      "sha256": "8991d40f849d73f16d94794a262ac3391c1c75df1e3da461727c4f5aa5fcb42f",
+      "source_artifact": null
+    }
+  ],
+  "task_004": [
+    {
+      "id": "artifact-29b4b110d5a64b6b9150f3810c0771ea",
+      "title": "Plain-Language Client Introduction — Simulated US Stock Investment Plan (HKD 1,000,000, 5-Year, Moderate Risk)",
+      "filename": "client_introduction_plain_language.md",
+      "task_id": "task_004",
+      "agent": "marketing",
+      "plan_version": 1,
+      "revision": 1,
+      "sha256": "e7e83f8461029d372826ab6cf5c8127633be39869207700dcbb93a7f5c3b7e63",
+      "source_artifact": null
+    }
+  ]
+}

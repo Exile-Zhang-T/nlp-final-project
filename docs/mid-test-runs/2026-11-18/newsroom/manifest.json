@@ -1,0 +1,54 @@
+{
+  "task_001": [
+    {
+      "id": "artifact-a5c35ebd3fa1422b80d768b184a740bf",
+      "title": "Research Findings: Candidate AI Events at HKUST Campuses",
+      "filename": "research_candidate_events.md",
+      "task_id": "task_001",
+      "agent": "reporter",
+      "plan_version": 1,
+      "revision": 1,
+      "sha256": "60db36e77b9fbce0f7e753623f5d0ef3e7f148de295f37c3d839752227822d38",
+      "source_artifact": null
+    }
+  ],
+  "task_002": [
+    {
+      "id": "artifact-c81fb66a897c4501a7ad801718f7e3fa",
+      "title": "Editorial Brief: AI on HKUST Campuses (Selected Event, Angle, Audience, Channels)",
+      "filename": "editorial_brief.md",
+      "task_id": "task_002",
+      "agent": "editor",
+      "plan_version": 1,
+      "revision": 1,
+      "sha256": "93d53c7c38aaf5825e35c32a92174ee3037eff5b1fff58ea371e76d9e751d36a",
+      "source_artifact": null
+    }
+  ],
+  "task_003": [
+    {
+      "id": "artifact-fa2514e3af5140da89ac46cd7eb2477b",
+      "title": "Research Dossier: HKUST Mandatory Six-Credit AI Common Core Program",
+      "filename": "research_dossier_ai_common_core.md",
+      "task_id": "task_003",
+      "agent": "reporter",
+      "plan_version": 2,
+      "revision": 1,
+      "sha256": "45c2f0bde4ad78c5d2bca894be176230f2124f697051d4f8b307489fe60be3c4",
+      "source_artifact": null
+    }
+  ],
+  "task_004": [
+    {
+      "id": "artifact-9b09cf083b2d44f296e024aed16b37a9",
+      "title": "Draft News Article: Every HKUST Undergraduate Will Now Have to Study AI",
+      "filename": "draft_news_article.md",
+      "task_id": "task_004",
+      "agent": "reporter",
+      "plan_version": 2,
+      "revision": 1,
+      "sha256": "268e747887b842b7bee758180185e0a180a9a355986f46443d66671f2168190d",
+      "source_artifact": null
+    }
+  ]
+}
