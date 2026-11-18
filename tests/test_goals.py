@@ -20,6 +20,36 @@ def test_plan_topological_order_and_semantic_assignment():
     assert [r["id"] for r in plan["tasks"]] == ["a", "b"]
 
 
+def test_plan_carries_bounded_per_task_budgets():
+    row = {
+        **task("a"),
+        "max_steps": 37,
+        "context": {"room_chars": 9000, "memory_top_k": 6},
+    }
+    plan = validate_plan({"tasks": [row]}, {"engineer"})
+    assert plan["tasks"][0]["max_steps"] == 37
+    assert plan["tasks"][0]["context"] == {
+        "room_chars": 9000,
+        "memory_top_k": 6,
+    }
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"max_steps": 0},
+        {"max_steps": 61},
+        {"max_steps": True},
+        {"context": {"room_chars": -1}},
+        {"context": {"memory_top_k": 9}},
+        {"context": {"unknown": 1}},
+    ],
+)
+def test_invalid_task_budgets_are_rejected(extra):
+    with pytest.raises(PlanError):
+        validate_plan({"tasks": [{**task("a"), **extra}]}, {"engineer"})
+
+
 @pytest.mark.parametrize("rows", [
     [], [task("a"), task("a")], [task("a", "unknown")],
     [task("a", deps=["missing"])], [task("a", deps=["a"])],

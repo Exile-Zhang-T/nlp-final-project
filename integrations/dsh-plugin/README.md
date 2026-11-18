@@ -214,7 +214,7 @@ agentevo-bridge (dsh-plugin-agentevo): failed to import
 `console.warn`，点名缺的是哪个接口、现在什么开着什么关着、以及可以改用 MCP。
 （不是 debug 开关后面——被开关挡住的警告不是警告。）
 
-**② 记录"我们验证过哪个版本"。** `VERIFIED_DSH = "0.2.2-rc.1"`。`test/activate.mjs`
+**② 记录"我们验证过哪个版本"。** `VERIFIED_DSH = "0.2.2-rc.3"`。`test/activate.mjs`
 在这个版本上 20/20 通过；该版本缺少 `systemPrompt.variable` / `systemPrompt.section`，
 插件按设计降级为 tools-only（工具仍可用，自动提示词注入关闭）。有测试会去跑
 `dsh --version` 并和这个字符串比对；**版本对不上就是红测试**，而不是一个需要猜的谜。

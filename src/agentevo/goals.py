@@ -30,6 +30,11 @@ from .tools import ToolRegistry
 from .workspace import Workspace
 
 
+MAX_TASK_STEPS = 60
+MAX_TASK_ROOM_CHARS = 16_000
+MAX_TASK_MEMORY_TOP_K = 8
+
+
 class PlanError(ValueError):
     pass
 
@@ -48,6 +53,42 @@ def _strings(value):
     if not isinstance(value, list):
         raise PlanError("expected a list of strings")
     return [_text(item) for item in value]
+
+
+def _task_budget(row):
+    """Validate optional per-task runtime budgets; absent means scenario default."""
+    result = {}
+    if "max_steps" in row:
+        value = row["max_steps"]
+        if type(value) is not int or not 1 <= value <= MAX_TASK_STEPS:
+            raise PlanError(
+                f"max_steps must be an integer in 1..{MAX_TASK_STEPS}"
+            )
+        result["max_steps"] = value
+    if "context" in row:
+        value = row["context"]
+        if not isinstance(value, dict):
+            raise PlanError("context must be an object")
+        unknown = set(value) - {"room_chars", "memory_top_k"}
+        if unknown:
+            raise PlanError(f"unknown context keys: {sorted(unknown)}")
+        context = {}
+        if "room_chars" in value:
+            room = value["room_chars"]
+            if type(room) is not int or not 0 <= room <= MAX_TASK_ROOM_CHARS:
+                raise PlanError(
+                    f"context.room_chars must be an integer in 0..{MAX_TASK_ROOM_CHARS}"
+                )
+            context["room_chars"] = room
+        if "memory_top_k" in value:
+            k = value["memory_top_k"]
+            if type(k) is not int or not 1 <= k <= MAX_TASK_MEMORY_TOP_K:
+                raise PlanError(
+                    f"context.memory_top_k must be an integer in 1..{MAX_TASK_MEMORY_TOP_K}"
+                )
+            context["memory_top_k"] = k
+        result["context"] = context
+    return result
 
 
 def _path(value):
@@ -181,6 +222,7 @@ def validate_plan(data, members, max_tasks=12):
             description=_text(row.get("description")), outputs=outputs,
             acceptance=criteria, depends_on=_strings(row.get("depends_on", [])),
             assignment_reason=_text(row.get("assignment_reason")))
+        tasks[ident].update(_task_budget(row))
         if managed:
             tasks[ident].update(managed=True, deliverables=_strings(row.get("deliverables", [row["description"]])))
     for row in tasks.values():
@@ -343,13 +385,19 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         "Acceptance criteria must be specific and include execution evidence if requested. "
         "Describe deliverables by purpose, NOT filenames or manifests. The host generates task IDs "
         "and manages artifact registration/storage/delivery. Workers use submit_artifact. "
+        "You may set per-task runtime budgets: max_steps (1..60) and context "
+        "{\"room_chars\":0..16000, \"memory_top_k\":1..8}. "
+        "Budget by task complexity and risk; do not inflate every task. Use more "
+        "steps for implementation or end-to-end verification and fewer for narrow "
+        "document review. Omit a field to use the scenario default. "
         "For software projects, plan interface contracts and end-to-end integration tests against the assembled project, "
         "not only isolated unit tests. Register all source files and tests required for reproducibility. "
         "Use short task keys only to express dependencies; the host replaces keys with IDs. "
         f"At most {max_tasks} tasks. Return JSON only: "
         '{"questions":[],"tasks":[{"key":"research","description":"...",'
         '"assignee":"existing name","assignment_reason":"...",'
-        '"depends_on":[],"deliverables":["research findings"],"acceptance":["..."]}]}')
+        '"depends_on":[],"deliverables":["research findings"],"acceptance":["..."],'
+        '"max_steps":20,"context":{"room_chars":5000,"memory_top_k":3}}]}')
     messages = [Message("system", prompt), Message("user", json.dumps(
         {"goal": goal, "members": roster, "inputs": inputs}, ensure_ascii=False))]
     plan = None
@@ -580,8 +628,16 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
             if row.get("managed"):
                 for key in ("output_files", "submission_manifest", "upstream_artifacts"):
                     request.pop(key, None)
+            run_options = {}
+            if "max_steps" in row:
+                run_options["max_steps"] = row["max_steps"]
+            context = row.get("context") or {}
+            if "room_chars" in context:
+                run_options["room_compact"] = context["room_chars"]
+            if "memory_top_k" in context:
+                run_options["memory_top_k"] = context["memory_top_k"]
             result = agent.run(task_id=ident, task_family="goal_task", description=json.dumps(request,ensure_ascii=False),
-                verify=verify, use_memory=scenario.use_memory, board_task_id=board_id)
+                verify=verify, use_memory=scenario.use_memory, board_task_id=board_id, **run_options)
             success = result.outcome == "success" and result.error is None and verdict["passed"]
             if success:
                 if row.get("managed"):

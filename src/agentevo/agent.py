@@ -277,14 +277,24 @@ class Agent:
         verify: Callable[[Workspace], tuple[bool, float, str]],
         use_memory: bool = True,
         board_task_id: str = "",
+        max_steps: int | None = None,
+        room_compact: int | None = None,
+        memory_top_k: int | None = None,
     ) -> AgentResult:
         """Execute one task and judge the result with ``verify``."""
         started = self._clock()
         usage_before = _usage_of(self.llm)
+        step_budget = self.max_steps if max_steps is None else int(max_steps)
+        if step_budget < 1:
+            raise ValueError("max_steps must be positive")
+        context_limit = (
+            self.room_compact if room_compact is None else int(room_compact)
+        )
+        recall_k = self.memory_top_k if memory_top_k is None else int(memory_top_k)
         recalled: list[Recalled] = []
         if use_memory and self.memory is not None:
             recalled = self.memory.retrieve(
-                description, task_family=task_family, k=self.memory_top_k
+                description, task_family=task_family, k=recall_k
             )
 
         # Private messages that arrived while this agent was busy or offline.
@@ -312,7 +322,12 @@ class Agent:
             else ""
         )
         messages = self._initial_messages(
-            task_family, description, recalled, inbox, recalled_block
+            task_family,
+            description,
+            recalled,
+            inbox,
+            recalled_block,
+            room_compact=context_limit,
         )
         invocations: list[ToolInvocation] = []
         failure_counts: dict[str, int] = {}
@@ -324,7 +339,7 @@ class Agent:
         score = 0.0
 
         try:
-            for _ in range(self.max_steps):
+            for _ in range(step_budget):
                 with self._span("model", task_id=task_id, family=task_family):
                     action = self._ask(messages)
                 if action is None:
@@ -381,7 +396,7 @@ class Agent:
                         )
                     )
             else:
-                error = f"hit the {self.max_steps}-step budget without finishing"
+                error = f"hit the {step_budget}-step budget without finishing"
         except WorkspaceEscape as exc:  # defensive: the tool layer already guards
             diag.failure("agent_execution", exc, agent=self.name, task_id=task_id)
             error = f"workspace escape: {exc}"
@@ -419,7 +434,7 @@ class Agent:
             human_questions=questions_asked,
             sandbox_backend=getattr(self.sandbox, "name", "unknown"),
             backend=getattr(self.llm, "name", "unknown"),
-            step_budget=self.max_steps,
+            step_budget=step_budget,
             unread_messages=len(inbox),
             recall_chars=len(recalled_block),
             prompt_tokens=max(0, _usage_of(self.llm)[0] - usage_before[0]),
@@ -474,14 +489,16 @@ class Agent:
         recalled: list[Recalled],
         inbox: list[Message] | None = None,
         recalled_block: str = "",
+        room_compact: int | None = None,
     ) -> list[Message]:
         system = build_system_prompt(self.tools)
         note = self.system_notes.get(task_family, self.system_note)
         if note:
             system = f"{system}\n{note.strip()}\n"
         if self.room is not None and self.include_room:
+            room_limit = self.room_compact if room_compact is None else room_compact
             view = self.room.render_for(
-                self.name, content_limit=self.room_compact or None
+                self.name, content_limit=room_limit or None
             )
             if self.room_blank:
                 view = _blank_block(len(view))

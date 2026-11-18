@@ -58,7 +58,14 @@ TOOL_ARGS["read_message"] = obj({"message_id":S,"channel":{"enum":["room","priva
 TOOL_ARGS["submit_artifact"] = {**obj({"title":S,"path":S,"content":S,"upstream_id":S,
     "format":{"enum":["md","txt","py","json","csv","js","html","css","yaml","toml"]}},["title"]),
     "oneOf":[{"required":["path"]},{"required":["content"]},{"required":["upstream_id"]}]}
-TASK["properties"].update({"key":S,"deliverables":SA,"managed":{"type":"boolean"}})
+TASK["properties"].update({
+    "key":S,"deliverables":SA,"managed":{"type":"boolean"},
+    "max_steps":{"type":"integer","minimum":1,"maximum":60},
+    "context":obj({
+        "room_chars":{"type":"integer","minimum":0,"maximum":16000},
+        "memory_top_k":{"type":"integer","minimum":1,"maximum":8},
+    }),
+})
 TASK["required"]=["assignee","description","assignment_reason","acceptance"]
 PATCH["properties"].update(TASK["properties"])
 

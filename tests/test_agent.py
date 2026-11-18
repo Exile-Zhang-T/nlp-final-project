@@ -71,6 +71,23 @@ def test_agent_writes_a_file_and_finishes(tmp_path: Path) -> None:
     assert result.answer == "done"
 
 
+def test_per_task_step_budget_can_raise_the_agent_default(tmp_path: Path) -> None:
+    agent = _agent(
+        tmp_path,
+        [_write("out.txt", "hello"), _final()],
+        max_steps=1,
+    )
+    result = agent.run(
+        task_id="t1",
+        task_family="f",
+        description="write it with the task-specific budget",
+        verify=_verify_wrote("out.txt"),
+        max_steps=2,
+    )
+    assert result.outcome == "success"
+    assert result.step_budget == 2
+
+
 def test_agent_records_an_episode(tmp_path: Path) -> None:
     memory = AgentMemory("tester", tmp_path / "mem")
     agent = _agent(tmp_path, [_write("a.md", "x"), _final()], memory=memory)
