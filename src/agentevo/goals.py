@@ -199,7 +199,10 @@ def validate_plan(data, members, max_tasks=12):
         mapping = {ident:ident for ident in used}
         for row in rows:
             if not isinstance(row,dict): raise PlanError("task must be an object")
-            if "id" in row: continue
+            if "id" in row:
+                if "key" in row:
+                    mapping[_text(row.get("key"))] = row["id"]
+                continue
             key = _text(row.get("key"))
             if key in mapping: raise PlanError("duplicate task key")
             number = 1
@@ -387,6 +390,7 @@ def merge_revision(current, decision, *, completed_ids=(), repair_ids=()):
     """Apply partial edits and retain existing requirements in their original order."""
     decision = dict(decision)
     before = {r["id"]: r for r in current["tasks"]}
+    completed_ids = set(completed_ids)
     if "updates" in decision:
         if "tasks" in decision or not isinstance(decision["updates"], list):
             raise PlanError("supply updates or tasks, not both")
@@ -399,11 +403,61 @@ def merge_revision(current, decision, *, completed_ids=(), repair_ids=()):
             seen.add(ident)
             merged[ident] = {**merged.get(ident, {}), **patch}
         decision["tasks"] = list(merged.values())
-    completed_ids = set(completed_ids)
+    # Keyed full revisions often describe the same work without repeating old
+    # IDs. Match high-overlap rows before the allocator assigns new IDs, or a
+    # new draft can accidentally inherit the ID of an unrelated old fact-check.
+    rows = [dict(row) for row in decision.get("tasks", [])]
+    represented = {
+        row.get("id") for row in rows if row.get("id") in before
+    }
+    available = [
+        ident
+        for ident in before
+        if ident not in completed_ids and ident not in represented
+    ]
+    pairs = []
+    for row in rows:
+        if row.get("id"):
+            continue
+        new_terms = set(re.findall(
+            r"[\w-]+",
+            " ".join([
+                str(row.get("key", "")),
+                str(row.get("description", "")),
+                *_strings(row.get("acceptance", [])),
+                *_strings(row.get("deliverables", [])),
+            ]).casefold(),
+        ))
+        for ident in available:
+            old = before[ident]
+            old_terms = set(re.findall(
+                r"[\w-]+",
+                " ".join([
+                    old["description"],
+                    *old["acceptance"],
+                    *old.get("deliverables", []),
+                ]).casefold(),
+            ))
+            overlap = len(old_terms & new_terms)
+            if overlap >= 2:
+                pairs.append((overlap, ident, row))
+    used_rows = set()
+    used_ids = set()
+    for _, ident, row in sorted(
+        pairs, key=lambda item: (-item[0], item[1]), reverse=False
+    ):
+        marker = id(row)
+        if marker in used_rows or ident in used_ids:
+            continue
+        row["id"] = ident
+        used_rows.add(marker)
+        used_ids.add(ident)
+    decision["tasks"] = rows
+
     rows = []
     supplied = set()
     repair_ids = set(repair_ids)
-    for row in decision.get("tasks", []):
+    for row in decision["tasks"]:
         row = dict(row)
         row_id = row.get("id") or row.get("key")
         is_repair = row_id in repair_ids or row.get("id") not in before
@@ -429,6 +483,44 @@ def merge_revision(current, decision, *, completed_ids=(), repair_ids=()):
     for row in current["tasks"]:
         if row["id"] in completed_ids and row["id"] not in supplied:
             rows.append(row)
+
+    # A failed task may be replaced by a research/write split. The task identity
+    # can change, but its acceptance obligations cannot disappear. Carry them to
+    # the new task with the strongest lexical overlap so the final review still
+    # checks the original contract.
+    for ident in sorted(set(repair_ids) - supplied):
+        old = before.get(ident)
+        if old is None:
+            continue
+        candidates = [row for row in rows if row.get("id") not in before]
+        if not candidates:
+            raise PlanError(
+                f"failed task {ident} was removed without a replacement task"
+            )
+        old_words = set(re.findall(
+            r"[\w-]+",
+            " ".join([old["description"], *old["acceptance"]]).casefold(),
+        ))
+
+        def overlap(row):
+            new_words = set(re.findall(
+                r"[\w-]+",
+                " ".join([row.get("description", ""), *_strings(row.get("acceptance", []))]).casefold(),
+            ))
+            return len(old_words & new_words)
+
+        replacement = max(candidates, key=overlap)
+        replacement["acceptance"] = _strings(replacement.get("acceptance", []))
+        replacement["acceptance"] += [
+            criterion
+            for criterion in old["acceptance"]
+            if criterion not in replacement["acceptance"]
+        ]
+        if old.get("managed"):
+            replacement["deliverables"] = list(dict.fromkeys([
+                *_strings(replacement.get("deliverables", [])),
+                *old.get("deliverables", []),
+            ]))
     decision["tasks"] = rows
     return decision
 
@@ -505,6 +597,14 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         "reporting, or packaging task only when that work has a genuinely independent "
         "deliverable such as multi-environment deployment. It is acceptable for a "
         "scenario member to remain idle in a turn. "
+        "Exception: split open-ended web research from long-form drafting or "
+        "presentation construction when one task would need to browse, select "
+        "evidence, write several long outputs, and verify them in one budget. "
+        "The same agent may own both sequential tasks; prefer that to creating "
+        "an unnecessary new member. "
+        "Do not add a separate final editor/publisher task when the drafting task "
+        "already produces the requested channel-specific versions; independent "
+        "fact-checking or verification is sufficient downstream work. "
         "You may propose ONE team_change per plan if capabilities are insufficient: "
         '{"action":"create" or "add_skill","agent":"name","reason":"why",'
         '"skill":"skill name","procedure":"concrete steps, inputs, outputs and checks"}. '

@@ -23,6 +23,8 @@ from agentevo import HKGAILLM, Message, ScriptedChannel, build_scenario  # noqa:
 from agentevo.goals import ClarificationRequired  # noqa: E402
 from agentevo.tools import DuckDuckGoBackend  # noqa: E402
 
+DEFAULT_MAX_TASKS = 3
+
 
 ROLE_BLOCK = re.compile(
     r"^##\s+.*?\(([^)]+)\)\s*\n+```text\n(.*?)\n```",
@@ -251,7 +253,7 @@ def main(argv=None) -> int:
     parser.add_argument("--work-dir", type=Path, default=ROOT / ".eval-work" / "mid-test")
     parser.add_argument("--only", type=int, action="append", help="scenario number to run (repeatable)")
     parser.add_argument("--max-steps", type=int, default=20)
-    parser.add_argument("--max-tasks", type=int, default=6)
+    parser.add_argument("--max-tasks", type=int, default=DEFAULT_MAX_TASKS)
     parser.add_argument("--parallel", type=int, default=3)
     parser.add_argument("--max-replans", type=int, default=2)
     parser.add_argument("--review-context-chars", type=int, default=160_000)

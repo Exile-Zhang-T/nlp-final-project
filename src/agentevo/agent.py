@@ -56,6 +56,21 @@ STUCK_NUDGE = (
     "same tool with different arguments."
 )
 
+MAX_EMPTY_SEARCHES = 3
+MAX_TASK_SEARCHES = 12
+
+EMPTY_SEARCH_NUDGE = (
+    "The last {count} web searches produced no new results. Stop looking for "
+    "optional material or unavailable quotes. Use the sources already found, "
+    "state any uncertainty explicitly, and write and register the deliverable now."
+)
+
+SEARCH_BUDGET_NUDGE = (
+    "The per-task web-search budget ({count}) is exhausted. Further web_search "
+    "calls will be refused. Stop researching and write/register the deliverable "
+    "using the evidence already collected."
+)
+
 SYSTEM_PROMPT_TEMPLATE = """You are one agent inside a multi-agent team.
 
 You work ONLY inside your own private workspace. Every path you pass to a tool
@@ -339,6 +354,8 @@ class Agent:
         )
         invocations: list[ToolInvocation] = []
         failure_counts: dict[str, int] = {}
+        empty_searches = 0
+        search_calls = 0
         retries = 0
         questions_asked = 0
         answer = ""
@@ -384,12 +401,29 @@ class Agent:
                     agent=self.name,
                 ):
                     diag.record("tool_started", agent=self.name, task_id=task_id, action=action)
-                    invocation, asked = self._execute(
-                        action,
-                        task_id=task_id,
-                        questions_asked=questions_asked,
-                        board_task_id=board_task_id,
-                    )
+                    if (
+                        action.tool == "web_search"
+                        and search_calls >= MAX_TASK_SEARCHES
+                    ):
+                        invocation = ToolInvocation(
+                            tool="web_search",
+                            args=action.args,
+                            ok=False,
+                            error=(
+                                f"per-task search budget exhausted "
+                                f"({MAX_TASK_SEARCHES}); write the deliverable now"
+                            ),
+                        )
+                        asked = False
+                    else:
+                        invocation, asked = self._execute(
+                            action,
+                            task_id=task_id,
+                            questions_asked=questions_asked,
+                            board_task_id=board_task_id,
+                        )
+                        if action.tool == "web_search":
+                            search_calls += 1
                 if asked:
                     questions_asked += 1
                 diag.record("tool_result", agent=self.name, task_id=task_id, invocation=invocation)
@@ -407,6 +441,34 @@ class Agent:
                     messages.append(
                         Message(
                             role="user", content=STUCK_NUDGE.format(count=stuck)
+                        )
+                    )
+                if action.tool == "web_search":
+                    if _search_had_no_results(invocation):
+                        empty_searches += 1
+                    else:
+                        empty_searches = 0
+                    if (
+                        empty_searches
+                        and empty_searches % MAX_EMPTY_SEARCHES == 0
+                    ):
+                        messages.append(
+                            Message(
+                                role="user",
+                                content=EMPTY_SEARCH_NUDGE.format(
+                                    count=empty_searches
+                                ),
+                            )
+                        )
+                else:
+                    empty_searches = 0
+                if action.tool == "web_search" and search_calls == MAX_TASK_SEARCHES:
+                    messages.append(
+                        Message(
+                            role="user",
+                            content=SEARCH_BUDGET_NUDGE.format(
+                                count=MAX_TASK_SEARCHES
+                            ),
                         )
                     )
             else:
@@ -955,6 +1017,12 @@ def _repeat_failure(
     if counts[signature] % MAX_IDENTICAL_FAILURES == 0:
         return counts[signature]
     return None
+
+
+def _search_had_no_results(invocation: ToolInvocation) -> bool:
+    if invocation.tool != "web_search" or not invocation.ok:
+        return False
+    return "no results" in str(invocation.output).casefold()
 
 
 def _fingerprint(workspace: Workspace) -> dict[str, int]:

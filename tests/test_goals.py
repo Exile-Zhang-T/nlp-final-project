@@ -147,6 +147,127 @@ def test_replan_keeps_completed_tasks_when_lead_returns_only_additions():
     }
 
 
+def test_failed_task_can_be_split_without_losing_its_acceptance_obligations():
+    original = {
+        **task("article", "reporter"),
+        "description": "Research a news event and write an 800-word report",
+        "acceptance": [
+            "The report is 800 words and cites three credible sources",
+            "All claims are supported and no quotes are fabricated",
+        ],
+        "deliverables": ["news report"],
+        "managed": True,
+    }
+    current = validate_plan({"tasks": [original]}, {"reporter"})
+    split = {
+        "reason": "The original task was too large and exhausted its budget",
+        "tasks": [
+            {
+                "key": "research",
+                "assignee": "reporter",
+                "description": "Find and summarize credible sources",
+                "assignment_reason": "Focused research is required before writing",
+                "depends_on": [],
+                "acceptance": ["At least three credible sources are listed"],
+                "deliverables": ["source brief"],
+            },
+            {
+                "key": "write",
+                "assignee": "reporter",
+                "description": "Write the eight-hundred word news report",
+                "assignment_reason": "The sourced brief is ready to turn into prose",
+                "depends_on": ["research"],
+                "acceptance": [
+                    "The report has a headline, lead, body and conclusion",
+                ],
+                "deliverables": ["news report"],
+            },
+        ],
+    }
+    merged = merge_revision(
+        current,
+        split,
+        repair_ids={"article"},
+    )
+    acceptance = [
+        criterion
+        for row in merged["tasks"]
+        for criterion in row["acceptance"]
+    ]
+    assert set(original["acceptance"]) <= set(acceptance)
+    validate_revision(
+        current,
+        merged,
+        {"article": {"status": "failure"}},
+        {"reporter"},
+        max_tasks=4,
+        seen=set(),
+    )
+
+
+def test_keyed_replan_preserves_semantically_matching_existing_ids():
+    current = validate_plan({
+        "tasks": [
+            {
+                **task("article", "reporter"),
+                "acceptance": [
+                    "The news report cites three credible sources",
+                ],
+            },
+            {
+                **task("checks", "fact_checker", ["article"]),
+                "acceptance": [
+                    "Every factual claim is independently verified",
+                ],
+            },
+        ]
+    }, {"reporter", "fact_checker"})
+    merged = merge_revision(
+        current,
+        {
+            "reason": "Split research from drafting",
+            "tasks": [
+                {
+                    "key": "research",
+                    "assignee": "reporter",
+                    "description": "Gather credible sources",
+                    "assignment_reason": "Research precedes drafting",
+                    "depends_on": [],
+                    "acceptance": ["Three credible sources are gathered"],
+                },
+                {
+                    "key": "draft",
+                    "assignee": "reporter",
+                    "description": "Draft the sourced news report",
+                    "assignment_reason": "The evidence brief is ready",
+                    "depends_on": ["research"],
+                    "acceptance": ["A publication-ready report is produced"],
+                },
+                {
+                    "key": "factcheck",
+                    "assignee": "fact_checker",
+                    "description": "Independently verify every factual claim",
+                    "assignment_reason": "Independent verification is required",
+                    "depends_on": ["draft"],
+                    "acceptance": ["Each claim has a verification status"],
+                },
+            ],
+        },
+        repair_ids={"article"},
+    )
+    revised = validate_revision(
+        current,
+        merged,
+        {"article": {"status": "failure"}},
+        {"reporter", "fact_checker"},
+        max_tasks=5,
+        seen=set(),
+    )
+    by_id = {row["id"]: row for row in revised["tasks"]}
+    assert "The news report cites three credible sources" in by_id["article"]["acceptance"]
+    assert "Every factual claim is independently verified" in by_id["checks"]["acceptance"]
+
+
 def test_plan_carries_bounded_per_task_budgets():
     row = {
         **task("a"),
