@@ -9,6 +9,7 @@ from agentevo.goals import ClarificationRequired, PlanError, validate_plan
 from agentevo.goals import (
     ProgressLedger,
     _finished_at_step_budget,
+    pin_assembly_checks,
     merge_revision,
     validate_revision,
     _plan_signature,
@@ -78,6 +79,26 @@ def test_review_can_accept_a_task_that_finished_at_step_budget():
     assert not _finished_at_step_budget(None)
 
 
+def test_assembly_checks_remain_fixed_across_project_repairs():
+    first = {
+        "action": "assemble_project",
+        "files": [],
+        "checks": [
+            {"purpose": "unit", "argv": ["python", "test_unit.py"]},
+            {"purpose": "e2e", "argv": ["python", "test_e2e.py"]},
+        ],
+        "run_instructions": "run",
+    }
+    later = {
+        **first,
+        "checks": [
+            {"purpose": "new demo", "argv": ["python", "demo.py"]},
+        ],
+    }
+    pinned = pin_assembly_checks(first, None)
+    assert pin_assembly_checks(later, pinned) == first["checks"]
+
+
 def test_replan_added_task_inherits_nonempty_assignment_reason():
     current = validate_plan({"tasks": [task("a")]}, {"engineer"})
     merged = merge_revision(
@@ -130,10 +151,12 @@ def test_plan_carries_bounded_per_task_budgets():
     row = {
         **task("a"),
         "max_steps": 37,
+        "deadline_sec": 600,
         "context": {"room_chars": 9000, "memory_top_k": 6},
     }
     plan = validate_plan({"tasks": [row]}, {"engineer"})
     assert plan["tasks"][0]["max_steps"] == 37
+    assert plan["tasks"][0]["deadline_sec"] == 600
     assert plan["tasks"][0]["context"] == {
         "room_chars": 9000,
         "memory_top_k": 6,
@@ -146,6 +169,9 @@ def test_plan_carries_bounded_per_task_budgets():
         {"max_steps": 0},
         {"max_steps": 61},
         {"max_steps": True},
+        {"deadline_sec": 0},
+        {"deadline_sec": 3601},
+        {"deadline_sec": True},
         {"context": {"room_chars": -1}},
         {"context": {"memory_top_k": 9}},
         {"context": {"unknown": 1}},
@@ -535,6 +561,121 @@ def test_supplement_manifest_handoff_and_execution_review(tmp_path):
         assert result.tasks['a']['artifacts']['test.py']=='assert True'
         assert 'assert True' in seen['b']
         assert result.tasks['a']['execution'][0]['ok'] is True
+
+
+def test_managed_review_uses_dependency_ledger_not_replayed_transcripts(tmp_path):
+    plan = {
+        "tasks": [
+            {**task("research", "researcher"), "managed": True},
+            {**task("report", "writer", ["research"]), "managed": True},
+        ]
+    }
+
+    class PackagingLLM(ScriptedLLM):
+        def complete(self, messages):
+            if "assemble_project" in messages[0].content:
+                catalog = json.loads(messages[-1].content)["catalog"]
+                return json.dumps({
+                    "action": "assemble_project",
+                    "files": [{
+                        "artifact_id": catalog[-1]["id"],
+                        "destination": "report.md",
+                    }],
+                    "checks": [],
+                    "run_instructions": "Read report.md",
+                })
+            return super().complete(messages)
+
+    lead = PackagingLLM(
+        [json.dumps(plan)]
+        + [verdict()] * 4
+    )
+    with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
+        for name, agent in scenario.agents.items():
+            def run(*, description, verify, _agent=agent, _name=name, **kwargs):
+                _agent.submit_artifact(
+                    title=f"{_name} deliverable",
+                    content=f"{_name} verified result",
+                )
+                ok, _, detail = verify(_agent.workspace)
+                return SimpleNamespace(
+                    outcome="success" if ok else "failure",
+                    error=None if ok else detail,
+                )
+
+            agent.run = run
+        result = scenario.run_goal("Produce a combined report")
+
+    assert result.outcome == "success"
+    review_payloads = [
+        json.loads(call[-1].content)
+        for call in lead.calls
+        if "Review artifacts and host-recorded execution evidence" in call[0].content
+    ]
+    dependency_review = next(
+        payload["evidence"]["structure"]
+        for payload in review_payloads
+        if isinstance(payload["requirement"], dict)
+        and payload["requirement"].get("task", "").startswith("Write useful text")
+        and payload["evidence"]["structure"].get("dependency_results")
+    )
+    assert dependency_review["dependency_results"]["research"]["status"] == "success"
+    assert "dependency_execution" not in dependency_review
+
+
+def test_final_review_uses_task_ledger_for_managed_work(tmp_path):
+    plan = {
+        "tasks": [
+            {**task("implementation", "engineer"), "managed": True},
+        ]
+    }
+
+    class PackagingLLM(ScriptedLLM):
+        def complete(self, messages):
+            if "assemble_project" in messages[0].content:
+                catalog = json.loads(messages[-1].content)["catalog"]
+                return json.dumps({
+                    "action": "assemble_project",
+                    "files": [{
+                        "artifact_id": catalog[-1]["id"],
+                        "destination": "result.md",
+                    }],
+                    "checks": [],
+                    "run_instructions": "Read result.md",
+                })
+            return super().complete(messages)
+
+    lead = PackagingLLM(
+        [json.dumps(plan), verdict(), verdict()]
+    )
+    with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
+        agent = scenario.agents["engineer"]
+
+        def run(*, verify, **kwargs):
+            agent.submit_artifact(
+                title="Implementation",
+                content="large verified implementation",
+            )
+            ok, _, detail = verify(agent.workspace)
+            return SimpleNamespace(
+                outcome="success" if ok else "failure",
+                error=None if ok else detail,
+            )
+
+        agent.run = run
+        result = scenario.run_goal("Deliver the implementation")
+
+    assert result.outcome == "success"
+    final_payload = next(
+        json.loads(call[-1].content)
+        for call in lead.calls
+        if "Review artifacts and host-recorded execution evidence" in call[0].content
+        and isinstance(json.loads(call[-1].content)["requirement"], str)
+    )
+    structure = final_payload["evidence"]["structure"]
+    assert structure["task_results"]["implementation"]["review"]["passed"] is True
+    assert "outputs" not in structure
+    assert structure["assembled_project"]["passed"] is True
 
 
 def test_stop_cannot_mean_success(tmp_path):

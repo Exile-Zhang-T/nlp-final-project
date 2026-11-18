@@ -612,7 +612,7 @@ class AskUserTool:
 
 class SubmitArtifactTool:
     name = "submit_artifact"
-    summary = 'Register a deliverable: title plus exactly one of path (existing workspace file), content (text), upstream_id (accepted dependency artifact). Optional format: md/txt/py/json/csv/js/html/css/yaml/toml. Host allocates IDs, versions, storage and manifests.'
+    summary = 'Register a deliverable: title plus exactly one of path (existing workspace file), content (text), upstream_id (accepted dependency artifact). target optionally gives the portable package path. Optional format: md/txt/py/json/csv/js/html/css/yaml/toml. Host allocates IDs, versions, storage and manifests.'
     policy = ToolPolicy()
     def run(self, args, ctx):
         submit = ctx.extra.get("submit_artifact")

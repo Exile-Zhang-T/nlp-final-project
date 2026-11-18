@@ -88,6 +88,33 @@ def test_per_task_step_budget_can_raise_the_agent_default(tmp_path: Path) -> Non
     assert result.step_budget == 2
 
 
+def test_task_deadline_stops_before_a_tool_call_after_a_slow_model(tmp_path: Path) -> None:
+    now = [0.0]
+
+    class SlowLLM(ScriptedLLM):
+        def complete(self, messages):
+            now[0] += 10
+            return super().complete(messages)
+
+    agent = Agent(
+        "tester",
+        SlowLLM([_write("late.txt", "should not run"), _final()]),
+        Workspace("tester", tmp_path / "ws"),
+        clock=lambda: now[0],
+    )
+    result = agent.run(
+        task_id="t1",
+        task_family="f",
+        description="obey the wall-clock limit",
+        verify=_verify_wrote("late.txt"),
+        deadline_sec=5,
+    )
+    assert result.outcome == "failure"
+    assert result.num_tool_calls == 0
+    assert "deadline exceeded" in (result.error or "")
+    assert not (tmp_path / "ws" / "late.txt").exists()
+
+
 def test_agent_records_an_episode(tmp_path: Path) -> None:
     memory = AgentMemory("tester", tmp_path / "mem")
     agent = _agent(tmp_path, [_write("a.md", "x"), _final()], memory=memory)

@@ -278,6 +278,7 @@ class Agent:
         use_memory: bool = True,
         board_task_id: str = "",
         max_steps: int | None = None,
+        deadline_sec: float | None = None,
         room_compact: int | None = None,
         memory_top_k: int | None = None,
     ) -> AgentResult:
@@ -287,6 +288,13 @@ class Agent:
         step_budget = self.max_steps if max_steps is None else int(max_steps)
         if step_budget < 1:
             raise ValueError("max_steps must be positive")
+        if deadline_sec is not None:
+            if isinstance(deadline_sec, bool) or not isinstance(deadline_sec, (int, float)):
+                raise ValueError("deadline_sec must be a positive number")
+            deadline_sec = float(deadline_sec)
+            if deadline_sec <= 0:
+                raise ValueError("deadline_sec must be a positive number")
+        deadline_at = None if deadline_sec is None else started + deadline_sec
         context_limit = (
             self.room_compact if room_compact is None else int(room_compact)
         )
@@ -340,6 +348,9 @@ class Agent:
 
         try:
             for _ in range(step_budget):
+                if deadline_at is not None and self._clock() >= deadline_at:
+                    error = f"deadline exceeded after {deadline_sec:g}s"
+                    break
                 with self._span("model", task_id=task_id, family=task_family):
                     action = self._ask(messages)
                 if action is None:
@@ -362,6 +373,9 @@ class Agent:
 
                 if action.is_final:
                     answer = action.final or ""
+                    break
+                if deadline_at is not None and self._clock() >= deadline_at:
+                    error = f"deadline exceeded after {deadline_sec:g}s"
                     break
 
                 with self._span(

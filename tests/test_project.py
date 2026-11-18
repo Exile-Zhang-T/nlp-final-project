@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from agentevo.project import assemble, publish
 from agentevo.sandbox import SubprocessSandbox
+from agentevo.errors import MalformedResponse
 import sys
 
 class LocalRunner(SubprocessSandbox):
@@ -40,6 +41,10 @@ def test_requires_checks_and_registered_ids(tmp_path):
     with pytest.raises(ValueError):assemble(tmp_path,proposal,catalog,LocalRunner)
     proposal,catalog=inputs();proposal['files'][0]['artifact_id']='unknown'
     with pytest.raises(KeyError):assemble(tmp_path,proposal,catalog,LocalRunner)
+
+def test_integration_gate_is_small_and_stable(tmp_path):
+    proposal,catalog=inputs();proposal['checks']=proposal['checks']*4
+    with pytest.raises(MalformedResponse):assemble(tmp_path,proposal,catalog,LocalRunner)
 
 def test_test_cannot_rewrite_delivered_source(tmp_path):
     proposal,catalog=inputs();proposal['checks'][0]['argv']=[sys.executable,'-c',"open('classifier.py','w').write('changed')"]

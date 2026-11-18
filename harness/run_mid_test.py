@@ -67,6 +67,8 @@ ASSUMPTIONS = {
 
 def clarification_for(task: str) -> str:
     lower = task.lower()
+    if "dashboard" in lower or "room usage" in lower:
+        return ASSUMPTIONS["room usage"]
     for marker, answer in ASSUMPTIONS.items():
         if marker in lower:
             return answer
@@ -231,6 +233,13 @@ def run_scenario(
                 f"({runs[-1]['duration_sec']}s) {result.directory}",
                 flush=True,
             )
+            if result.outcome != "success":
+                print(
+                    f"STOP {spec.name}: task {index} did not pass; "
+                    "later tasks in this scenario would lack a valid baseline.",
+                    flush=True,
+                )
+                break
     finally:
         scenario.close()
     return {"scenario": spec.name, "roles": spec.roles, "runs": runs}
