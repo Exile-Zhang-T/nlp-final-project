@@ -6,7 +6,12 @@ import pytest
 
 from agentevo import ScriptedLLM, build_scenario
 from agentevo.goals import ClarificationRequired, PlanError, validate_plan
-from agentevo.goals import validate_revision, _plan_signature
+from agentevo.goals import (
+    ProgressLedger,
+    validate_revision,
+    _plan_signature,
+    _decision_records,
+)
 
 
 def task(ident, owner="engineer", deps=()):
@@ -18,6 +23,51 @@ def task(ident, owner="engineer", deps=()):
 def test_plan_topological_order_and_semantic_assignment():
     plan = validate_plan({"tasks": [task("b", deps=["a"]), task("a")]}, {"engineer"})
     assert [r["id"] for r in plan["tasks"]] == ["a", "b"]
+
+
+def test_replan_context_keeps_artifact_identity_not_contents():
+    compact = _decision_records(
+        {
+            "task_001": {
+                "status": "failure",
+                "assignee": "dev",
+                "error": "budget",
+                "review": {"passed": False},
+                "artifacts": {"server.py": "VERY-LARGE-SOURCE"},
+                "registered_artifacts": [
+                    {
+                        "id": "artifact-1",
+                        "title": "server",
+                        "filename": "server.py",
+                        "task_id": "task_001",
+                        "agent": "dev",
+                        "sha256": "ignored-here",
+                    }
+                ],
+            }
+        }
+    )
+    assert compact["task_001"]["artifacts"] == ["server.py"]
+    assert compact["task_001"]["registered_artifacts"][0]["id"] == "artifact-1"
+    assert "VERY-LARGE-SOURCE" not in json.dumps(compact)
+
+
+def test_progress_ledger_detects_repeated_identical_failure():
+    ledger = ProgressLedger()
+    row = {"id": "task_001"}
+    failure = {
+        "status": "failure",
+        "error": "step budget",
+        "review": {"detail": "same"},
+        "execution": [{"tool": "web_search"}],
+    }
+    assert ledger.observe(row, failure) is False
+    assert ledger.observe(row, dict(failure)) is True
+    assert ledger.observe(
+        row,
+        {**failure, "status": "success", "error": None},
+    ) is False
+    assert ledger.observe(row, failure) is False
 
 
 def test_plan_carries_bounded_per_task_budgets():

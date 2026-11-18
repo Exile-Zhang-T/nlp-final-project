@@ -146,6 +146,7 @@ def run_scenario(
     max_tasks: int,
     parallel: int,
     max_replans: int,
+    review_context_chars: int,
     task_index: int | None,
 ) -> dict:
     lead_id = next(iter(spec.roles))
@@ -201,6 +202,7 @@ def run_scenario(
                         parallel=parallel,
                         max_tasks=max_tasks,
                         max_replans=max_replans,
+                        review_context_chars=review_context_chars,
                         on_event=lambda event: print(
                             f"[{event.get('kind')}] {event.get('message', '')[:220]}",
                             flush=True,
@@ -243,6 +245,7 @@ def main(argv=None) -> int:
     parser.add_argument("--max-tasks", type=int, default=6)
     parser.add_argument("--parallel", type=int, default=3)
     parser.add_argument("--max-replans", type=int, default=2)
+    parser.add_argument("--review-context-chars", type=int, default=160_000)
     parser.add_argument("--task-index", type=int, choices=(1, 2))
     args = parser.parse_args(argv)
     scenarios = load_scenarios(args.test_root)
@@ -260,6 +263,7 @@ def main(argv=None) -> int:
             max_tasks=args.max_tasks,
             parallel=args.parallel,
             max_replans=args.max_replans,
+            review_context_chars=args.review_context_chars,
             task_index=args.task_index,
         )
         summary.append(result)

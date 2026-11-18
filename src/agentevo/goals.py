@@ -10,7 +10,7 @@ import re
 import threading
 import uuid
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
@@ -33,6 +33,8 @@ from .workspace import Workspace
 MAX_TASK_STEPS = 60
 MAX_TASK_ROOM_CHARS = 16_000
 MAX_TASK_MEMORY_TOP_K = 8
+DEFAULT_REVIEW_CONTEXT_CHARS = 160_000
+MAX_REVIEW_CONTEXT_CHARS = 500_000
 
 
 class PlanError(ValueError):
@@ -269,6 +271,69 @@ def _plan_signature(plan):
     return json.dumps(sorted(rows, key=lambda r: r["id"]), sort_keys=True)
 
 
+def _decision_records(records):
+    """Lead needs status and artifact identity, not full artifact contents."""
+    compact = {}
+    for ident, record in records.items():
+        if not isinstance(record, dict):
+            continue
+        compact[ident] = {
+            "status": record.get("status"),
+            "assignee": record.get("assignee"),
+            "error": record.get("error"),
+            "review": record.get("review"),
+            "artifacts": sorted((record.get("artifacts") or {}).keys()),
+            "registered_artifacts": [
+                {
+                    key: item.get(key)
+                    for key in ("id", "title", "filename", "task_id", "agent")
+                }
+                for item in (record.get("registered_artifacts") or [])
+                if isinstance(item, dict)
+            ],
+        }
+    return compact
+
+
+@dataclass
+class ProgressLedger:
+    """Small ledger inspired by Magentic-One's progress/stall check.
+
+    A repeated identical failure is not progress. The ledger is deliberately
+    conservative: it only triggers after two matching outcomes, so one flaky
+    model call does not force a replan.
+    """
+
+    last_fingerprint: dict[str, str] = field(default_factory=dict)
+    repeats: dict[str, int] = field(default_factory=dict)
+
+    def observe(self, row: dict, record: dict) -> bool:
+        ident = row["id"]
+        if record.get("status") == "success":
+            self.last_fingerprint.pop(ident, None)
+            self.repeats.pop(ident, None)
+            return False
+        fingerprint = json.dumps(
+            {
+                "error": record.get("error"),
+                "review": record.get("review"),
+                "execution": [
+                    item.get("tool")
+                    for item in (record.get("execution") or [])
+                    if isinstance(item, dict)
+                ],
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        if self.last_fingerprint.get(ident) == fingerprint:
+            self.repeats[ident] = self.repeats.get(ident, 1) + 1
+        else:
+            self.last_fingerprint[ident] = fingerprint
+            self.repeats[ident] = 1
+        return self.repeats[ident] >= 2
+
+
 def validate_revision(current, proposed, records, members, max_tasks, seen):
     plan = validate_plan(proposed, members, max_tasks)
     before = {row["id"]: row for row in current["tasks"]}
@@ -346,7 +411,8 @@ def run_goal(scenario, goal, **kwargs):
 
 
 def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
-             max_replans=2, on_event=None, on_experience=None):
+             max_replans=2, review_context_chars=DEFAULT_REVIEW_CONTEXT_CHARS,
+             on_event=None, on_experience=None):
     """Run one goal. Inputs are explicit name->text attachments, never host paths."""
     goal = _text(goal)
     if not isinstance(parallel, int) or not 1 <= parallel <= 16:
@@ -355,6 +421,11 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         raise ValueError("max_tasks must be between 1 and 32")
     if type(max_replans) is not int or not 0 <= max_replans <= 5:
         raise ValueError("max_replans must be between 0 and 5")
+    if (type(review_context_chars) is not int
+            or not 20_000 <= review_context_chars <= MAX_REVIEW_CONTEXT_CHARS):
+        raise ValueError(
+            f"review_context_chars must be between 20000 and {MAX_REVIEW_CONTEXT_CHARS}"
+        )
     inputs = dict(inputs or {})
     for name, content in inputs.items():
         _path(name)
@@ -487,7 +558,9 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                     diag.failure("evidence_fragment",exc,attachment=ident,offset=offset)
                     if attempt == 2: raise
         try:
-            evidence = prepare_evidence(evidence_store,evidence,summarize)
+            evidence = prepare_evidence(
+                evidence_store, evidence, summarize, budget=review_context_chars
+            )
         except Exception as exc:
             diag.failure("evidence_context",exc)
             return {"passed":False,"status":"error","detail":f"evidence preparation failed: {exc}"}
@@ -669,6 +742,7 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
             scenario.team.set_status(name, "idle")
 
     records = {}
+    progress = ProgressLedger()
     pending = {r["id"]: r for r in plan["tasks"]}
     busy = set()
     decisions = 0
@@ -689,7 +763,7 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         decisions += 1  # invalid, keep and stop responses consume the same budget
         emit("lead_deciding", f"Lead 正在处理执行反馈（第 {decisions}/{max_replans} 次调整决策）。")
         payload = {"goal": goal, "plan": plan, "members": [{"name": n, "skills": sorted(set(scenario.team.get_member(n).skills) | {s.name for s in scenario.memories[n].skills()}), "tools": a.tools.names()} for n, a in scenario.agents.items()], "inputs": inputs,
-                   "feedback": feedback, "results": records}
+                   "feedback": feedback, "results": _decision_records(records)}
         try:
             if len(json.dumps(payload)) > 150_000:
                 raise PlanError("replanning context exceeds budget")
@@ -703,6 +777,8 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                         "unless concrete evidence requires a change. Return JSON with action "
                         "keep, replan, or request_human and a nonempty reason. request_human requires "
                         "a nonempty question and blocking_reason; it NEVER means successful completion. "
+                        "If feedback is marked stalled, do not keep the same approach; make a "
+                        "substantive plan change or request human attention. "
                         "For replan prefer updates: an array of partial task objects with id and changed fields; "
                         "the host preserves unchanged tasks and original acceptance criteria. Alternatively return the "
                         "complete tasks array including all completed tasks UNCHANGED. You may "
@@ -822,8 +898,17 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                     emit("task_finished", f"任务 {row['id']}：{record['status']}。"
                          f"{record.get('error') or record.get('review', {}).get('detail', '')}", task_id=row["id"])
                     if record["status"] != "success" or record.get("review", {}).get("needs_replan"):
+                        stalled = progress.observe(row, record)
+                        if stalled:
+                            emit(
+                                "progress_stalled",
+                                f"任务 {row['id']} 连续得到相同的失败结果；"
+                                "这可能是在重复劳动，要求 Lead 改变方案。",
+                                task_id=row["id"],
+                            )
                         signals.append({"task_id": row["id"], "status": record["status"],
-                                        "error": record.get("error"), "review": record.get("review")})
+                                        "error": record.get("error"), "review": record.get("review"),
+                                        "stalled": stalled})
                 save("tasks.json", records)
                 continue
             if pending:

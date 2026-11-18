@@ -143,7 +143,7 @@ class GroupService:
         return self.get_group(group_id)
 
     def start(self, group_id, **options):
-        allowed={'parallel','max_tasks','max_steps','max_replans'}
+        allowed={'parallel','max_tasks','max_steps','max_replans','review_context_chars'}
         if set(options)-allowed: raise ValueError('unsupported run option')
         for key,low,high in [('parallel',1,16),('max_tasks',1,32),('max_steps',1,1000),('max_replans',0,5)]:
             if key in options and (type(options[key]) is not int or not low<=options[key]<=high):
@@ -269,6 +269,7 @@ class GroupService:
         # Keep the default team compact: a role can own a related bundle of
         # work, and the planner does not need a micro-task per tool call.
         options.setdefault('max_tasks', 6)
+        options.setdefault('review_context_chars', 160_000)
         max_steps=options.pop('max_steps',20)
         def model(aid):
             inner=self.model_factory(gid,aid)
