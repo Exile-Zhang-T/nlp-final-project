@@ -38,6 +38,7 @@ MAX_TASK_MEMORY_TOP_K = 8
 DEFAULT_REVIEW_CONTEXT_CHARS = 160_000
 MAX_REVIEW_CONTEXT_CHARS = 500_000
 REPAIR_MIN_STEPS = 30
+MAX_REPAIR_ADDITIONS = 2
 
 
 class PlanError(ValueError):
@@ -295,6 +296,28 @@ def pin_assembly_checks(proposal, pinned):
         {"purpose": check["purpose"], "argv": list(check["argv"])}
         for check in source
     ]
+
+
+def revision_capacity(max_tasks):
+    return min(32, max_tasks + MAX_REPAIR_ADDITIONS)
+
+
+def bounded_fragment_review(value):
+    """Keep one verbose fragment from invalidating all reviewed evidence."""
+    def bounded(text, limit):
+        text = text.strip()
+        if len(text) <= limit:
+            return text
+        suffix = " [truncated]"
+        return text[: limit - len(suffix)] + suffix
+
+    return {
+        "observations": bounded(str(value.get("observations", "")), 1_200),
+        "unresolved": [
+            bounded(str(item), 320)
+            for item in (value.get("unresolved") or [])[:12]
+        ],
+    }
 
 
 def _decision_records(records):
@@ -714,9 +737,7 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                 try:
                     with review_lock:
                         raw = diag.complete(lead,messages,phase="evidence_fragment",schema=schema)
-                    value = validate_json(raw,schema)
-                    if size(value)>2400: raise ValueError("fragment observations too long")
-                    return value
+                    return bounded_fragment_review(validate_json(raw,schema))
                 except Exception as exc:
                     diag.failure("evidence_fragment",exc,attachment=ident,offset=offset)
                     if attempt == 2: raise
@@ -956,36 +977,50 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
     handled_feedback = set()
     stopped = False
 
-    def reconsider(feedback):
+    def reconsider(
+        feedback,
+        *,
+        count_decision=True,
+        previous_error=None,
+        retry_count=0,
+    ):
         nonlocal decisions, integration_decisions
         nonlocal plan, version, board_ids, pending, records, stopped
         # Called only after workers drain. Model decisions cannot race execution.
         fingerprint = json.dumps({"version": version, "feedback": feedback}, sort_keys=True)
-        if fingerprint in handled_feedback:
-            return False
-        handled_feedback.add(fingerprint)
+        if count_decision:
+            if fingerprint in handled_feedback:
+                return False
+            handled_feedback.add(fingerprint)
         integration_failure = any(
             isinstance(item, dict) and "final_review" in item
             for item in feedback
         )
-        used = integration_decisions if integration_failure else decisions
-        if used >= max_replans:
-            scope = "集成验收" if integration_failure else "任务执行"
-            emit(
-                "replan_limit",
-                f"{scope}已达到重规划决策上限，保留当前成果并报告未解决问题。",
-            )
-            return False
-        if integration_failure:
-            integration_decisions += 1
-            decision_number = integration_decisions
-        else:
-            decisions += 1
-            decision_number = decisions
-        # Invalid, keep and stop responses consume the same family budget.
-        emit("lead_deciding", f"Lead 正在处理执行反馈（第 {decision_number}/{max_replans} 次调整决策）。")
+        if count_decision:
+            used = integration_decisions if integration_failure else decisions
+            if used >= max_replans:
+                scope = "集成验收" if integration_failure else "任务执行"
+                emit(
+                    "replan_limit",
+                    f"{scope}已达到重规划决策上限，保留当前成果并报告未解决问题。",
+                )
+                return False
+            if integration_failure:
+                integration_decisions += 1
+                decision_number = integration_decisions
+            else:
+                decisions += 1
+                decision_number = decisions
+            # Invalid, keep and stop responses consume the same family budget.
+            emit("lead_deciding", f"Lead 正在处理执行反馈（第 {decision_number}/{max_replans} 次调整决策）。")
         payload = {"goal": goal, "plan": plan, "members": [{"name": n, "skills": sorted(set(scenario.team.get_member(n).skills) | {s.name for s in scenario.memories[n].skills()}), "tools": a.tools.names()} for n, a in scenario.agents.items()], "inputs": inputs,
                    "feedback": feedback, "results": _decision_records(records)}
+        if previous_error is not None:
+            payload["previous_replan_error"] = previous_error
+            payload["repair_instruction"] = (
+                "The previous replan was rejected by host validation. Return a complete, "
+                "schema-valid correction. A replan must include substantive tasks or updates."
+            )
         try:
             if len(json.dumps(payload)) > 150_000:
                 raise PlanError("replanning context exceeds budget")
@@ -1042,7 +1077,14 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                 completed_ids=completed_ids,
                 repair_ids=repair_ids,
             )
-            revised = validate_revision(plan, decision, records, candidates, max_tasks, seen_plans)
+            revised = validate_revision(
+                plan,
+                decision,
+                records,
+                candidates,
+                revision_capacity(max_tasks),
+                seen_plans,
+            )
             apply_change(scenario, change)
             new_ids = {k: board_ids[k] for k, r in records.items() if r["status"] == "success"}
             created = []
@@ -1088,6 +1130,13 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
             return False
         except Exception as exc:
             diag.failure("replanning", exc, raw=locals().get("raw"), version=version)
+            if retry_count < 2:
+                return reconsider(
+                    feedback,
+                    count_decision=False,
+                    previous_error=f"{type(exc).__name__}: {exc}",
+                    retry_count=retry_count + 1,
+                )
             emit("replan_rejected", f"计划调整未应用：{type(exc).__name__}: {exc}")
             return False
 

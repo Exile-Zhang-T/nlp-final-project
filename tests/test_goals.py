@@ -9,7 +9,9 @@ from agentevo.goals import ClarificationRequired, PlanError, validate_plan
 from agentevo.goals import (
     ProgressLedger,
     _finished_at_step_budget,
+    bounded_fragment_review,
     pin_assembly_checks,
+    revision_capacity,
     merge_revision,
     validate_revision,
     _plan_signature,
@@ -79,6 +81,16 @@ def test_review_can_accept_a_task_that_finished_at_step_budget():
     assert not _finished_at_step_budget(None)
 
 
+def test_verbose_evidence_fragment_is_bounded_instead_of_failing_the_task():
+    value = bounded_fragment_review({
+        "observations": "x" * 10_000,
+        "unresolved": [f"question {i} " + "y" * 1_000 for i in range(30)],
+    })
+    assert len(value["observations"]) <= 1_200
+    assert len(value["unresolved"]) <= 12
+    assert all(len(item) <= 320 for item in value["unresolved"])
+
+
 def test_assembly_checks_remain_fixed_across_project_repairs():
     first = {
         "action": "assemble_project",
@@ -97,6 +109,11 @@ def test_assembly_checks_remain_fixed_across_project_repairs():
     }
     pinned = pin_assembly_checks(first, None)
     assert pin_assembly_checks(later, pinned) == first["checks"]
+
+
+def test_repairs_get_a_small_bounded_overlay_beyond_initial_task_cap():
+    assert revision_capacity(3) == 5
+    assert revision_capacity(32) == 32
 
 
 def test_replan_added_task_inherits_nonempty_assignment_reason():
@@ -454,7 +471,10 @@ def test_preexisting_output_cannot_satisfy_new_goal(tmp_path):
 
 
 def decision(rows=None, action="replan", reason="Correct decomposition based on observed feedback"):
-    return json.dumps(dict(action=action, reason=reason, tasks=rows))
+    payload = dict(action=action, reason=reason)
+    if rows is not None:
+        payload["tasks"] = rows
+    return json.dumps(payload)
 
 
 def test_replan_drains_running_tasks_reuses_success_and_notifies(tmp_path):
@@ -584,6 +604,33 @@ def test_invalid_revision_never_mutates_task_board(tmp_path):
         assert len(scenario.team.list_tasks()) == 1
         assert not any(e["kind"] == "plan_changed" for e in events)
         assert any(e["kind"] == "replan_rejected" for e in events)
+
+
+def test_replan_format_error_gets_a_bounded_repair_without_extra_decision(tmp_path):
+    a = task("a")
+    fixed = {**a, "description": "Use a corrected implementation method"}
+    lead = ScriptedLLM([
+        json.dumps({"tasks": [a]}),
+        verdict(False),
+        json.dumps({
+            "action": "replan",
+            "reason": "I will add a corrective task",
+        }),
+        json.dumps({
+            "action": "replan",
+            "reason": "Repair the failed implementation",
+            "updates": [fixed],
+        }),
+        verdict(),
+        verdict(),
+    ])
+    events = []
+    with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
+        fake_workers(scenario)
+        result = scenario.run_goal("Do work", on_event=events.append)
+    assert result.outcome == "success"
+    assert len([e for e in events if e["kind"] == "lead_deciding"]) == 1
+    assert any(e["kind"] == "plan_changed" for e in events)
 
 
 def test_review_can_request_plan_change_even_when_task_passed(tmp_path):
