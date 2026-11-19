@@ -7,8 +7,8 @@ working directory; results were not copied from earlier attempts.
 | Scenario | Task 1 | Task 2 |
 | --- | --- | --- |
 | Software engineering | `success` (343.26s) | `success` (1309.67s) |
-| Newsroom | `success` (207.58s) | `success` (236.51s) |
-| Securities fund | `success` (164.44s) | `success` (381.68s) |
+| Newsroom | `success` (293.82s) | `success` (368.74s) |
+| Securities fund | `success` (132.59s) | `success` (552.35s) |
 
 Successful goals reached `goal_finished: success`, passed the project assembly
 and integration gate, and emitted `project_delivered` with an output project.
@@ -49,5 +49,5 @@ the table above.
 Run roots:
 
 - `.eval-work/mid-test-software-final6/`
-- `.eval-work/mid-test-news-final4/`
-- `.eval-work/mid-test-securities-final/`
+- `.eval-work/mid-test-news-final5/`
+- `.eval-work/mid-test-securities-final2/`
