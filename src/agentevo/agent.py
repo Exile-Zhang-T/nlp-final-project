@@ -324,9 +324,26 @@ class Agent:
         score = 0.0
 
         try:
-            for _ in range(self.max_steps):
+            for step in range(self.max_steps):
                 with self._span("model", task_id=task_id, family=task_family):
-                    action = self._ask(messages)
+                    request = messages
+                    available = self.tools
+                    if task_family == "goal_task":
+                        remaining = self.max_steps - step
+                        guidance = (
+                            f"Current action budget: {remaining} turns including this turn and finish. "
+                            "Reserve turns for verification, registration and finish. Use submitted upstream "
+                            "work before recreating anything. Prefer submitting content directly when possible. "
+                            "If successive searches for one claim yield no new evidence, mark it unverified "
+                            "and proceed. For a failing check, trace its actual input to the responsible "
+                            "component, make the smallest supported correction and rerun that check."
+                        )
+                        if _pause_search(invocations, remaining):
+                            available = ToolRegistry(t for t in self.tools.tools() if t.name != "web_search")
+                            guidance += (" Search is paused for this turn. Work with existing sources, "
+                                         "record uncertainty or deliver your evidence.")
+                        request = [Message("system", messages[0].content + "\n" + guidance), *messages[1:]]
+                    action = self._ask(request, available)
                 if action is None:
                     retries += 1
                     if retries > self.max_retries:
@@ -509,12 +526,15 @@ class Agent:
             Message(role="user", content=f"Task family: {task_family}\n{description}"),
         ]
 
-    def _ask(self, messages: list[Message]) -> Action | None:
+    def _ask(self, messages: list[Message], available: ToolRegistry) -> Action | None:
         """Call the model; return ``None`` when the reply cannot be parsed."""
         raw = None
         try:
-            raw = diag.complete(self.llm, messages, phase="worker", agent=self.name, action_registry=self.tools)
-            return parse_action(raw)
+            raw = diag.complete(self.llm, messages, phase="worker", agent=self.name, action_registry=available)
+            action = parse_action(raw)
+            if action.tool == "web_search" and available.get("web_search") is None and self.tools.get("web_search"):
+                raise MalformedResponse("Search is paused. Choose an available action.")
+            return action
         except MalformedResponse as exc:
             diag.failure("action_parsing", exc, agent=self.name, raw=raw)
             return None
@@ -902,6 +922,19 @@ def _outcome(ok: bool, score: float, error: str | None) -> Outcome:
     if score > 0.0:
         return "partial"
     return "failure"
+
+
+def _pause_search(history: list[ToolInvocation], remaining: int) -> bool:
+    """Change action after three empty searches; reserve two turns for delivery."""
+    if not any(call.tool == "web_search" for call in history):
+        return False
+    if remaining <= 2:
+        return True
+    return len(history) >= 3 and all(
+        call.tool == "web_search" and
+        (not call.ok or call.output.startswith("no results for "))
+        for call in history[-3:]
+    )
 
 
 def _repeat_failure(

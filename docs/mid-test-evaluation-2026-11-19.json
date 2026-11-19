@@ -1,0 +1,534 @@
+{
+  "suite": "Mid_Test.zip",
+  "archive_sha256": "e104fedbb6db46399936c69251ca2843dfa1e5845441f0a17af6e1af88cf25f2",
+  "runtime": "HKGAI + Docker, same Scenario for both tasks, max_steps=20",
+  "online_revision": "672b360 plus working-tree Lead ownership/dependency guidance and worker budget hints, before the search pause rule",
+  "scenarios": [
+    {
+      "scenario": "scenario_1_software_engineering-2",
+      "local_evidence": ".eval-work/teacher-nov19/4ac1e23f3b934f22a79c12bb845c14b1/scenario_1_software_engineering-2",
+      "task_1": "needs_attention",
+      "task_2": "planning connection reset; no final result",
+      "attempts": [
+        {
+          "id": "f659d36c7f27406694ae8d6286eb8b86",
+          "log_sha256": "fac623e73ae91496471bd1f6d6f128f57c18f8ec6a5e1643c0f0326084fde414",
+          "terminal_event": "exception",
+          "exceptions": [
+            {
+              "stage": "planning_clarification",
+              "type": "ClarificationRequired"
+            },
+            {
+              "stage": "run_goal",
+              "type": "ClarificationRequired"
+            }
+          ],
+          "subtasks": []
+        },
+        {
+          "id": "e27b81697a4d4653a305f9155c1dedf2",
+          "log_sha256": "63642ce533980654fe68207b2ab5d3c370185e4a6c99dc21944ffb4e03b18803",
+          "terminal_event": "run_finished",
+          "exceptions": [
+            {
+              "stage": "native_transport",
+              "type": "ReadTimeout"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "model_call",
+              "type": "LLMError"
+            },
+            {
+              "stage": "evidence_fragment",
+              "type": "LLMError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "model_call",
+              "type": "LLMError"
+            },
+            {
+              "stage": "evidence_fragment",
+              "type": "LLMError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "model_call",
+              "type": "LLMError"
+            },
+            {
+              "stage": "evidence_fragment",
+              "type": "LLMError"
+            },
+            {
+              "stage": "evidence_context",
+              "type": "LLMError"
+            }
+          ],
+          "subtasks": [
+            {
+              "id": "task_001",
+              "version": 1,
+              "status": "success",
+              "tool_calls": 4
+            },
+            {
+              "id": "task_002",
+              "version": 1,
+              "status": "success",
+              "tool_calls": 10
+            },
+            {
+              "id": "task_003",
+              "version": 1,
+              "status": "success",
+              "tool_calls": 11
+            },
+            {
+              "id": "task_004",
+              "version": 1,
+              "status": "failure",
+              "tool_calls": 17
+            }
+          ]
+        },
+        {
+          "id": "4477352576394f659821ec0730905884",
+          "log_sha256": "4ead59b52dd3d78a0374eb86879f4414f8289d774c0084b2ca0088490c9ac867",
+          "terminal_event": "exception",
+          "exceptions": [
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "model_call",
+              "type": "LLMError"
+            },
+            {
+              "stage": "run_goal",
+              "type": "LLMError"
+            }
+          ],
+          "subtasks": []
+        }
+      ]
+    },
+    {
+      "scenario": "scenario_2_newsroom-2",
+      "local_evidence": ".eval-work/teacher-nov19/f922118a35f84a4f906049a2c344d6df/scenario_2_newsroom-2",
+      "task_1": "needs_attention",
+      "task_2": "planning connection reset; no final result",
+      "attempts": [
+        {
+          "id": "4e61415f19a64b37a05e1dcda96db967",
+          "log_sha256": "48d73593d1ece21547833e6957e8e1f94e66bfb84849078ca30df04936b5113f",
+          "terminal_event": "run_finished",
+          "exceptions": [
+            {
+              "stage": "native_transport",
+              "type": "RemoteProtocolError"
+            },
+            {
+              "stage": "tool_execution",
+              "type": "HTTPStatusError"
+            },
+            {
+              "stage": "tool_execution",
+              "type": "HTTPStatusError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ReadTimeout"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "model_call",
+              "type": "LLMError"
+            },
+            {
+              "stage": "review",
+              "type": "LLMError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "model_call",
+              "type": "LLMError"
+            },
+            {
+              "stage": "review",
+              "type": "LLMError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "model_call",
+              "type": "LLMError"
+            },
+            {
+              "stage": "review",
+              "type": "LLMError"
+            }
+          ],
+          "subtasks": [
+            {
+              "id": "task_001",
+              "version": 1,
+              "status": "success",
+              "tool_calls": 16
+            },
+            {
+              "id": "task_002",
+              "version": 1,
+              "status": "failure",
+              "tool_calls": 20
+            },
+            {
+              "id": "task_002",
+              "version": 2,
+              "status": "success",
+              "tool_calls": 13
+            },
+            {
+              "id": "task_003",
+              "version": 2,
+              "status": "failure",
+              "tool_calls": 20
+            },
+            {
+              "id": "task_003",
+              "version": 3,
+              "status": "success",
+              "tool_calls": 9
+            },
+            {
+              "id": "task_004",
+              "version": 3,
+              "status": "failure",
+              "tool_calls": 10
+            }
+          ]
+        },
+        {
+          "id": "8c58873144c441aa99032dfd3d7df941",
+          "log_sha256": "37fe02afcb046080685195ddc2ea37577679a6a76923b0a008419a222f54dfe7",
+          "terminal_event": "exception",
+          "exceptions": [
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "model_call",
+              "type": "LLMError"
+            },
+            {
+              "stage": "run_goal",
+              "type": "LLMError"
+            }
+          ],
+          "subtasks": []
+        }
+      ]
+    },
+    {
+      "scenario": "scenario_3_securities_fund-2",
+      "local_evidence": ".eval-work/teacher-nov19/b407f2be24334b8280a49d3755794586/scenario_3_securities_fund-2",
+      "task_1": "needs_attention",
+      "task_2": "planning connection reset; no final result",
+      "attempts": [
+        {
+          "id": "0e1692f49eda48ceb90979999055175e",
+          "log_sha256": "2f67293f7193f4445e06a53b1ee8a0846baaf9fa4e5086e5d4a0e27f48cd4255",
+          "terminal_event": "exception",
+          "exceptions": [
+            {
+              "stage": "planning_clarification",
+              "type": "ClarificationRequired"
+            },
+            {
+              "stage": "run_goal",
+              "type": "ClarificationRequired"
+            }
+          ],
+          "subtasks": []
+        },
+        {
+          "id": "2b1c44a8c42f448fa54a441fc25cfade",
+          "log_sha256": "789162261b5ff548992bce3a9f25caccc22a8c549763a902180c3306d9dbdf2f",
+          "terminal_event": "run_finished",
+          "exceptions": [
+            {
+              "stage": "native_transport",
+              "type": "RemoteProtocolError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "RemoteProtocolError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "RemoteProtocolError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "RemoteProtocolError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ReadTimeout"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "model_call",
+              "type": "LLMError"
+            },
+            {
+              "stage": "evidence_fragment",
+              "type": "LLMError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "model_call",
+              "type": "LLMError"
+            },
+            {
+              "stage": "evidence_fragment",
+              "type": "LLMError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "model_call",
+              "type": "LLMError"
+            },
+            {
+              "stage": "evidence_fragment",
+              "type": "LLMError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "model_call",
+              "type": "LLMError"
+            },
+            {
+              "stage": "evidence_fragment",
+              "type": "LLMError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "model_call",
+              "type": "LLMError"
+            },
+            {
+              "stage": "evidence_fragment",
+              "type": "LLMError"
+            },
+            {
+              "stage": "evidence_context",
+              "type": "LLMError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "model_call",
+              "type": "LLMError"
+            },
+            {
+              "stage": "evidence_fragment",
+              "type": "LLMError"
+            },
+            {
+              "stage": "evidence_context",
+              "type": "LLMError"
+            }
+          ],
+          "subtasks": [
+            {
+              "id": "task_001",
+              "version": 1,
+              "status": "success",
+              "tool_calls": 18
+            },
+            {
+              "id": "task_003",
+              "version": 1,
+              "status": "failure",
+              "tool_calls": 11
+            },
+            {
+              "id": "task_002",
+              "version": 1,
+              "status": "failure",
+              "tool_calls": 15
+            }
+          ]
+        },
+        {
+          "id": "f80ac10b8bb643d9a4e0a61cdbd87db4",
+          "log_sha256": "d85f94d6d780b7604620dad734cb23f181093e73464e9e767e3734d4e7c818d7",
+          "terminal_event": "exception",
+          "exceptions": [
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "native_transport",
+              "type": "ConnectError"
+            },
+            {
+              "stage": "model_call",
+              "type": "LLMError"
+            },
+            {
+              "stage": "run_goal",
+              "type": "LLMError"
+            }
+          ],
+          "subtasks": []
+        }
+      ]
+    }
+  ],
+  "offline_search_pause_replay": {
+    "newsroom_task_002_v1_first_prevented_tool_step": 11,
+    "newsroom_task_003_v2_first_prevented_tool_step": 10,
+    "scope": "First divergence from recorded trajectory; subsequent model choices unobserved."
+  }
+}

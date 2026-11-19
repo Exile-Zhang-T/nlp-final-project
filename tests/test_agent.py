@@ -225,3 +225,37 @@ def test_feedback_is_written_back_after_use(tmp_path: Path) -> None:
     )
     assert lesson.used_count == 1
     assert lesson.success_count == 1
+
+def test_goal_budget_counts_down_without_accumulating_old_guidance(tmp_path: Path) -> None:
+    agent = _agent(tmp_path, [_write("out.txt", "hello"), _final()], max_steps=2)
+    result = agent.run(task_id="t", task_family="goal_task", description="deliver",
+                       verify=_verify_wrote("out.txt"))
+    assert result.outcome == "success"
+    first, last = agent.llm.calls
+    assert "Current action budget: 2" in first[0].content
+    assert "Current action budget: 1" in last[0].content
+    assert "Current action budget: 2" not in last[0].content
+
+
+def test_empty_searches_hide_search_for_one_native_turn(tmp_path: Path) -> None:
+    from agentevo.tools import default_tools
+
+    class Model:
+        def __init__(self):
+            self.choices = []
+
+        def complete_action(self, messages, registry):
+            self.choices.append(registry.names())
+            if len(self.choices) <= 3:
+                return json.dumps({"tool": "web_search", "args": {"query": str(len(self.choices))}})
+            if len(self.choices) == 4:
+                return _write("report.md", "Claim remains unverified")
+            return _final()
+
+    model = Model()
+    agent = Agent("checker", model, Workspace("checker", tmp_path / "ws"),
+                  tools=default_tools(with_web=True), allow_network=True, max_steps=12)
+    result = agent.run(task_id="check", task_family="goal_task", description="Verify a claim",
+                       verify=_verify_wrote("report.md"))
+    assert result.outcome == "success"
+    assert ["web_search" in choices for choices in model.choices] == [True, True, True, False, True]

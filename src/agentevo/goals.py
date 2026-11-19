@@ -332,6 +332,10 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         "Plan the user's goal using only existing members. Interpret arbitrary wording; "
         "do not require user capability tags. Assign by task meaning, tools and skills. "
         "Create independent tasks in parallel where possible; declare every data dependency. "
+        "Give each deliverable one owner. When one member would build overlapping components, "
+        "combine the work into one runnable increment. State the delta relative to existing work. "
+        "Give reviewers direct dependencies on both the work and its original sources or interface contract. "
+        "Specify sufficient evidence and a stopping rule, including what to report if evidence is unavailable. "
         "Each task must be self-contained; never refer to data as above or same as above. "
         "You may propose ONE team_change per plan if capabilities are insufficient: "
         '{"action":"create" or "add_skill","agent":"name","reason":"why",'
