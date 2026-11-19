@@ -27,8 +27,8 @@ NLP 期末项目（MAIE5221 / ARIN5202）。当前主流程是：**自然语言�
 `GroupService` 的持久身份、多群并发、审批和断线恢复，不另起一套 Scenario 服务。
 
 ```bash
-python harness/run_groups.py --root .agentevo --concurrent-groups 4 --port 8765
-# 打开 http://127.0.0.1:8765/
+python harness/run_groups.py --root .agentevo --concurrent-groups 4
+# 系统自动分配端口并显示实际访问地址
 ```
 
 没有 API key 时可用 `--demo` 启动确定性模型，仍然走完整的群服务、任务调度和成果登记协议。
@@ -64,10 +64,10 @@ docker build -t agentevo-sandbox:latest sandbox
 python harness/run_groups.py
 ```
 
-浏览器打开 `http://127.0.0.1:8765/`。点击“创建任务群”，填写目标，选择成员或让 Lead 选择；可以先上传输入文件，再点击“开始任务”。多个群可以同时工作。旧 `harness/run_goal.py` 已移除。
+浏览器自动打开系统分配的地址；如需固定端口，可指定 `--port 8767`。点击“创建任务群”，填写目标，选择成员或让 Lead 选择；可以先上传输入文件，再点击“开始任务”。多个群可以同时工作。旧 `harness/run_goal.py` 已移除。
 
 ```bash
-python harness/run_groups.py --root .agentevo --concurrent-groups 4 --port 8765
+python harness/run_groups.py --root .agentevo --concurrent-groups 4
 ```
 
 群内直接发言由 Lead 回应；群内 @指定成员回应但仍全群可见；点击侧栏成员进入独立私信。私信可以查询该成员在不同群中的工作履历。成员新增和能力变更在群的“待确认”页处理，普通聊天不能代替审批。

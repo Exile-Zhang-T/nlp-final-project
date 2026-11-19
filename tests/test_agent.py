@@ -42,6 +42,20 @@ def _agent(tmp_path: Path, replies: list[str], **kwargs) -> Agent:
     )
 
 
+def test_remaining_budget_reminder_uses_task_override(tmp_path: Path) -> None:
+    agent = _agent(tmp_path, [_write("out.txt", "hello")] * 4 + [_final()], max_steps=20)
+    result = agent.run(
+        task_id="t1", task_family="goal_task", description="write it",
+        verify=_verify_wrote("out.txt"), max_steps=5,
+    )
+    assert result.outcome == "success"
+    prompts = [call[0].content for call in agent.llm.calls]
+    assert all("Remaining action budget:" not in prompt for prompt in prompts[:3])
+    assert "Remaining action budget: 2 of 5" in prompts[3]
+    assert "Remaining action budget: 1 of 5" in prompts[4]
+    assert "Remaining action budget: 2 of 5" not in prompts[4]
+
+
 def test_system_notes_are_selected_by_family(tmp_path: Path) -> None:
     agent = _agent(
         tmp_path,

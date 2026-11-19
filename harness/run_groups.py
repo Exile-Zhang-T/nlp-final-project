@@ -15,7 +15,7 @@ from agentevo.supervisor import DemoLeadLLM
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root',type=Path,default=Path('.agentevo'))
-    parser.add_argument('--port',type=int,default=8765)
+    parser.add_argument('--port',type=int,default=0,help='listen port (default: automatically assigned)')
     parser.add_argument('--concurrent-groups',type=int,default=4)
     parser.add_argument('--no-browser',action='store_true')
     parser.add_argument('--demo',action='store_true',help='use deterministic models; no API key needed')

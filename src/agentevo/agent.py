@@ -364,12 +364,24 @@ class Agent:
         score = 0.0
 
         try:
-            for _ in range(step_budget):
+            for step in range(step_budget):
                 if deadline_at is not None and self._clock() >= deadline_at:
                     error = f"deadline exceeded after {deadline_sec:g}s"
                     break
                 with self._span("model", task_id=task_id, family=task_family):
-                    action = self._ask(messages)
+                    remaining = step_budget - step
+                    request = messages
+                    if remaining * 2 < step_budget:
+                        reminder = (
+                            f"Remaining action budget: {remaining} of {step_budget} "
+                            "model turns, including this one. Allow time for "
+                            "verification, artifact submission and finishing."
+                        )
+                        request = [
+                            Message(role="system", content=messages[0].content + "\n" + reminder),
+                            *messages[1:],
+                        ]
+                    action = self._ask(request)
                 if action is None:
                     retries += 1
                     if retries > self.max_retries:
