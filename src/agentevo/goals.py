@@ -592,6 +592,8 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
             else:
                 scenario.team.release(board_id, name, expected_revision=scenario.team.get_task(board_id).revision)
             return {"status": "success" if success else "failure", "assignee": name,
+                    "review_state": verdict.get("status", "completed"),
+                    "submitted_artifacts": registry.catalog() if row.get("managed") else [],
                     "artifacts": evidence if success else {}, "review": verdict, "error": result.error,
                     "execution": getattr(verify, "execution_evidence", []), "provenance": provenance,
                     "registered_artifacts": registry.catalog() if success else [],
@@ -629,7 +631,11 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         decisions += 1  # invalid, keep and stop responses consume the same budget
         emit("lead_deciding", f"Lead 正在处理执行反馈（第 {decisions}/{max_replans} 次调整决策）。")
         payload = {"goal": goal, "plan": plan, "members": [{"name": n, "skills": sorted(set(scenario.team.get_member(n).skills) | {s.name for s in scenario.memories[n].skills()}), "tools": a.tools.names()} for n, a in scenario.agents.items()], "inputs": inputs,
-                   "feedback": feedback, "results": records}
+                   "feedback": feedback, "results": {
+                       task_id: {"status": r["status"], "error": r.get("error"), "review": r.get("review"),
+                                 "artifacts": list(r.get("artifacts", {})),
+                                 "last_tool": next((step.get("tool") for step in reversed(r.get("execution", []))), None)}
+                       for task_id, r in records.items()}}
         try:
             if len(json.dumps(payload)) > 150_000:
                 raise PlanError("replanning context exceeds budget")

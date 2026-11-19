@@ -13,6 +13,8 @@ import json
 import re
 import sys
 import time
+import uuid
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -80,7 +82,7 @@ def clarification_for(task: str) -> str:
 class ScenarioSpec:
     name: str
     roles: dict[str, str]
-    tasks: tuple[str, str]
+    tasks: tuple[str, ...]
 
 
 class RolePrefixedLLM:
@@ -112,13 +114,20 @@ class RolePrefixedLLM:
 
 
 def load_scenarios(root: Path) -> list[ScenarioSpec]:
+    if isinstance(root, Path) and root.is_file():
+        with zipfile.ZipFile(root) as archive:
+            return load_scenarios(zipfile.Path(archive))
     scenarios = []
-    for directory in sorted(root.iterdir()):
+    for directory in sorted(root.iterdir(), key=lambda p: p.name):
         if not directory.is_dir() or directory.name == "__MACOSX":
             continue
         role_file = directory / "01_role_initialization.md"
-        task_files = [directory / "02_task_1.md", directory / "03_task_2.md"]
-        if not role_file.exists() or not all(path.exists() for path in task_files):
+        numbered = sorted((int(match[1]), p.name) for p in directory.iterdir()
+                          if (match := re.fullmatch(r"\d+_task_(\d+)\.md", p.name)))
+        task_files = [directory / name for _, name in numbered]
+        if numbered and [n for n, _ in numbered] != list(range(1, len(numbered) + 1)):
+            raise ValueError(f"nonconsecutive task numbers in {directory}")
+        if not role_file.exists() or not task_files:
             continue
         roles = {
             match.group(1): match.group(2).strip()
@@ -189,7 +198,15 @@ def run_scenario(
             if task_index is None
             else [(task_index, spec.tasks[task_index - 1])]
         )
+        progress = {i: {"task": i, "state": "pending"} for i, _ in selected_tasks}
+        def checkpoint(index, state, **data):
+            progress[index] = {"task": index, "state": state, **data}
+            path = base / "task-index.json"
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(list(progress.values()), indent=2), encoding="utf-8")
+            tmp.replace(path)
         for index, task in selected_tasks:
+            checkpoint(index, "started")
             started = time.monotonic()
             print(f"\n=== {spec.name} / task {index} ===", flush=True)
             active_task = task
@@ -211,6 +228,8 @@ def run_scenario(
                     active_task += f"\n\nHuman clarification: {answer}"
             else:
                 raise RuntimeError(f"task still needs clarification: {task[:120]}")
+            checkpoint(index, result.outcome, directory=str(result.directory),
+                       successful_subtasks=sum(r["status"] == "success" for r in result.tasks.values()))
             runs.append(
                 {
                     "task": index,
@@ -234,19 +253,22 @@ def run_scenario(
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--test-root", type=Path, default=ROOT / "test_sets" / "Mid_Test")
+    parser.add_argument("--test-root", type=Path, default=(ROOT / "Mid_Test.zip" if (ROOT / "Mid_Test.zip").exists() else ROOT / "test_sets" / "Mid_Test"))
     parser.add_argument("--work-dir", type=Path, default=ROOT / ".eval-work" / "mid-test")
     parser.add_argument("--only", type=int, action="append", help="scenario number to run (repeatable)")
     parser.add_argument("--max-steps", type=int, default=20)
     parser.add_argument("--parallel", type=int, default=3)
     parser.add_argument("--max-replans", type=int, default=2)
-    parser.add_argument("--task-index", type=int, choices=(1, 2))
+    parser.add_argument("--task-index", type=int)
     args = parser.parse_args(argv)
     scenarios = load_scenarios(args.test_root)
     if args.only:
         scenarios = [spec for index, spec in enumerate(scenarios, 1) if index in args.only]
         if not scenarios:
             parser.error("--only selected no scenarios")
+    if args.task_index is not None and any(not 1 <= args.task_index <= len(s.tasks) for s in scenarios):
+        parser.error("task index outside scenario")
+    args.work_dir = args.work_dir / uuid.uuid4().hex
     args.work_dir.mkdir(parents=True, exist_ok=True)
     summary = []
     for spec in scenarios:

@@ -74,5 +74,19 @@ def prepare_evidence(store, evidence, summarize, budget=80000):
                           'observations':summarize(ident,offset,chunk)})
     result={'structure':packed['structure'],'attachment_reviews':notes,
             'coverage':'Every attachment character was inspected in chunks. Use observations, flag unresolved issues; do not infer missing evidence.'}
-    if size(result)>budget: raise ValueError('review observations exceed context budget')
+    # Merge complete batches of observations while retaining the original notes on disk.
+    while size(result) > budget:
+        old = result['attachment_reviews']
+        if len(old) < 2:
+            raise ValueError('review structure exceeds context budget')
+        merged = []
+        for i in range(0, len(old), 4):
+            batch = old[i:i + 4]
+            if len(batch) == 1:
+                merged.extend(batch)
+                continue
+            raw = json.dumps(batch, ensure_ascii=False)
+            ref = store.put(raw)
+            merged.append({'source_notes': ref, 'observations': summarize(ref['id'], 0, raw)})
+        result['attachment_reviews'] = merged
     return result
