@@ -2,6 +2,7 @@
 from pathlib import Path, PurePosixPath
 import hashlib
 import json
+import re
 import uuid
 from .workspace import Workspace
 from .journal import append_line
@@ -14,24 +15,37 @@ class ArtifactSession:
         self.upstream=upstream
         self.entries=[]
 
-    def submit(self, title, *, path=None, content=None, format='md', upstream_id=None):
+    @staticmethod
+    def _target(value):
+        if not isinstance(value,str) or not value or len(value)>240:
+            raise ValueError('target must be a nonempty relative path')
+        parts=value.split('/')
+        if ('\\' in value or ':' in value or PurePosixPath(value).is_absolute()
+                or any(part in {'','.','..'} for part in parts)
+                or any(not re.fullmatch(r'[\w.-]+',part) for part in parts)
+                or any(ord(c)<32 for c in value)):
+            raise ValueError('target must be a portable relative artifact path')
+        return value
+
+    def submit(self, title, *, path=None, content=None, format='md', upstream_id=None, target=None):
         if not isinstance(title,str) or not title.strip(): raise ValueError('title is required')
         if sum(x is not None for x in (path,content,upstream_id))!=1:
             raise ValueError('provide exactly one of path, content or upstream_id')
         if format not in {'md','txt','py','json','csv','js','html','css','yaml','toml'}:
             raise ValueError('unsupported artifact format')
+        target=self._target(target) if target is not None else None
         source=None
         if upstream_id is not None:
             if upstream_id not in self.upstream: raise ValueError('artifact is not an accepted direct dependency')
             parent=self.upstream[upstream_id]
-            text=parent['content']; filename=parent['filename'];source=upstream_id
+            text=parent['content']; filename=target or parent['filename'];source=upstream_id
         elif path is not None:
             if not isinstance(path,str): raise ValueError('path must be text')
             text=self.workspace.read(path)
-            filename=PurePosixPath(path.replace('\\','/')).name
+            filename=target or PurePosixPath(path.replace('\\','/')).name
         else:
             if not isinstance(content,str): raise ValueError('content must be text')
-            text=content;filename=None
+            text=content;filename=target
         ident='artifact-'+uuid.uuid4().hex
         filename=filename or ident+'.'+format
         revision=1+sum(e['title']==title for e in self.entries)

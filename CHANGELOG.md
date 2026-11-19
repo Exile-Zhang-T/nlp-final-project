@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Lead may set bounded per-task `max_steps`, `context.room_chars` and
+  `context.memory_top_k` in a plan. The agent runtime applies the override to
+  that task only; missing fields retain scenario defaults and invalid or
+  excessive values are rejected by plan validation.
+- Review evidence has its own bounded budget (default 160k characters),
+  configurable through `run_goal(review_context_chars=...)` and GroupService.
+
 ## [0.2.1] - 2026-10-20
 
 ### Fixed

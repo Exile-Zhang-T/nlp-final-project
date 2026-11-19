@@ -8,6 +8,8 @@ from pathlib import Path
 
 INLINE_LIMIT=2048
 MAX_ATTACHMENT_BYTES=8*1024*1024
+REVIEW_CHUNK_CHARS=48_000
+MAX_EVIDENCE_CHUNKS=64
 
 class TextStore:
     def __init__(self, root):
@@ -61,17 +63,40 @@ class TextStore:
 def size(value):
     return len(json.dumps(value,ensure_ascii=False))
 
-def prepare_evidence(store, evidence, summarize, budget=80000):
+def prepare_evidence(
+    store,
+    evidence,
+    summarize,
+    budget=80000,
+    *,
+    chunk_chars=REVIEW_CHUNK_CHARS,
+    on_progress=None,
+):
     """Deduplicate first; if needed inspect every full attachment chunk, never truncate."""
     packed=store.pack(evidence)
     if size(packed)<=budget: return packed
+    if type(chunk_chars) is not int or not 1<=chunk_chars<=REVIEW_CHUNK_CHARS:
+        raise ValueError(f'chunk_chars must be between 1 and {REVIEW_CHUNK_CHARS}')
+    chunks=[
+        (ident, offset, text[offset:offset+chunk_chars])
+        for ident,text in packed['contents'].items()
+        for offset in range(0,len(text),chunk_chars)
+    ]
+    if len(chunks)>MAX_EVIDENCE_CHUNKS:
+        raise ValueError(
+            f'evidence needs more than {MAX_EVIDENCE_CHUNKS} review chunks'
+        )
     notes=[]
-    for ident,text in packed['contents'].items():
-        for offset in range(0,len(text),12000):
-            if len(notes)>=64: raise ValueError('evidence needs more than 64 review chunks')
-            chunk=text[offset:offset+12000]
-            notes.append({'attachment':ident,'offset':offset,'end':offset+len(chunk),
-                          'observations':summarize(ident,offset,chunk)})
+    total=len(chunks)
+    for index,(ident,offset,chunk) in enumerate(chunks,1):
+        notes.append({
+            'attachment':ident,
+            'offset':offset,
+            'end':offset+len(chunk),
+            'observations':summarize(ident,offset,chunk),
+        })
+        if on_progress is not None:
+            on_progress(index,total,ident,offset,offset+len(chunk))
     result={'structure':packed['structure'],'attachment_reviews':notes,
             'coverage':'Every attachment character was inspected in chunks. Use observations, flag unresolved issues; do not infer missing evidence.'}
     if size(result)>budget: raise ValueError('review observations exceed context budget')

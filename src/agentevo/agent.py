@@ -56,6 +56,21 @@ STUCK_NUDGE = (
     "same tool with different arguments."
 )
 
+MAX_EMPTY_SEARCHES = 3
+MAX_TASK_SEARCHES = 12
+
+EMPTY_SEARCH_NUDGE = (
+    "The last {count} web searches produced no new results. Stop looking for "
+    "optional material or unavailable quotes. Use the sources already found, "
+    "state any uncertainty explicitly, and write and register the deliverable now."
+)
+
+SEARCH_BUDGET_NUDGE = (
+    "The per-task web-search budget ({count}) is exhausted. Further web_search "
+    "calls will be refused. Stop researching and write/register the deliverable "
+    "using the evidence already collected."
+)
+
 SYSTEM_PROMPT_TEMPLATE = """You are one agent inside a multi-agent team.
 
 You work ONLY inside your own private workspace. Every path you pass to a tool
@@ -277,14 +292,32 @@ class Agent:
         verify: Callable[[Workspace], tuple[bool, float, str]],
         use_memory: bool = True,
         board_task_id: str = "",
+        max_steps: int | None = None,
+        deadline_sec: float | None = None,
+        room_compact: int | None = None,
+        memory_top_k: int | None = None,
     ) -> AgentResult:
         """Execute one task and judge the result with ``verify``."""
         started = self._clock()
         usage_before = _usage_of(self.llm)
+        step_budget = self.max_steps if max_steps is None else int(max_steps)
+        if step_budget < 1:
+            raise ValueError("max_steps must be positive")
+        if deadline_sec is not None:
+            if isinstance(deadline_sec, bool) or not isinstance(deadline_sec, (int, float)):
+                raise ValueError("deadline_sec must be a positive number")
+            deadline_sec = float(deadline_sec)
+            if deadline_sec <= 0:
+                raise ValueError("deadline_sec must be a positive number")
+        deadline_at = None if deadline_sec is None else started + deadline_sec
+        context_limit = (
+            self.room_compact if room_compact is None else int(room_compact)
+        )
+        recall_k = self.memory_top_k if memory_top_k is None else int(memory_top_k)
         recalled: list[Recalled] = []
         if use_memory and self.memory is not None:
             recalled = self.memory.retrieve(
-                description, task_family=task_family, k=self.memory_top_k
+                description, task_family=task_family, k=recall_k
             )
 
         # Private messages that arrived while this agent was busy or offline.
@@ -312,10 +345,17 @@ class Agent:
             else ""
         )
         messages = self._initial_messages(
-            task_family, description, recalled, inbox, recalled_block
+            task_family,
+            description,
+            recalled,
+            inbox,
+            recalled_block,
+            room_compact=context_limit,
         )
         invocations: list[ToolInvocation] = []
         failure_counts: dict[str, int] = {}
+        empty_searches = 0
+        search_calls = 0
         retries = 0
         questions_asked = 0
         answer = ""
@@ -324,7 +364,10 @@ class Agent:
         score = 0.0
 
         try:
-            for _ in range(self.max_steps):
+            for _ in range(step_budget):
+                if deadline_at is not None and self._clock() >= deadline_at:
+                    error = f"deadline exceeded after {deadline_sec:g}s"
+                    break
                 with self._span("model", task_id=task_id, family=task_family):
                     action = self._ask(messages)
                 if action is None:
@@ -348,6 +391,9 @@ class Agent:
                 if action.is_final:
                     answer = action.final or ""
                     break
+                if deadline_at is not None and self._clock() >= deadline_at:
+                    error = f"deadline exceeded after {deadline_sec:g}s"
+                    break
 
                 with self._span(
                     f"tool:{action.tool or 'final'}",
@@ -355,12 +401,29 @@ class Agent:
                     agent=self.name,
                 ):
                     diag.record("tool_started", agent=self.name, task_id=task_id, action=action)
-                    invocation, asked = self._execute(
-                        action,
-                        task_id=task_id,
-                        questions_asked=questions_asked,
-                        board_task_id=board_task_id,
-                    )
+                    if (
+                        action.tool == "web_search"
+                        and search_calls >= MAX_TASK_SEARCHES
+                    ):
+                        invocation = ToolInvocation(
+                            tool="web_search",
+                            args=action.args,
+                            ok=False,
+                            error=(
+                                f"per-task search budget exhausted "
+                                f"({MAX_TASK_SEARCHES}); write the deliverable now"
+                            ),
+                        )
+                        asked = False
+                    else:
+                        invocation, asked = self._execute(
+                            action,
+                            task_id=task_id,
+                            questions_asked=questions_asked,
+                            board_task_id=board_task_id,
+                        )
+                        if action.tool == "web_search":
+                            search_calls += 1
                 if asked:
                     questions_asked += 1
                 diag.record("tool_result", agent=self.name, task_id=task_id, invocation=invocation)
@@ -380,8 +443,36 @@ class Agent:
                             role="user", content=STUCK_NUDGE.format(count=stuck)
                         )
                     )
+                if action.tool == "web_search":
+                    if _search_had_no_results(invocation):
+                        empty_searches += 1
+                    else:
+                        empty_searches = 0
+                    if (
+                        empty_searches
+                        and empty_searches % MAX_EMPTY_SEARCHES == 0
+                    ):
+                        messages.append(
+                            Message(
+                                role="user",
+                                content=EMPTY_SEARCH_NUDGE.format(
+                                    count=empty_searches
+                                ),
+                            )
+                        )
+                else:
+                    empty_searches = 0
+                if action.tool == "web_search" and search_calls == MAX_TASK_SEARCHES:
+                    messages.append(
+                        Message(
+                            role="user",
+                            content=SEARCH_BUDGET_NUDGE.format(
+                                count=MAX_TASK_SEARCHES
+                            ),
+                        )
+                    )
             else:
-                error = f"hit the {self.max_steps}-step budget without finishing"
+                error = f"hit the {step_budget}-step budget without finishing"
         except WorkspaceEscape as exc:  # defensive: the tool layer already guards
             diag.failure("agent_execution", exc, agent=self.name, task_id=task_id)
             error = f"workspace escape: {exc}"
@@ -419,7 +510,7 @@ class Agent:
             human_questions=questions_asked,
             sandbox_backend=getattr(self.sandbox, "name", "unknown"),
             backend=getattr(self.llm, "name", "unknown"),
-            step_budget=self.max_steps,
+            step_budget=step_budget,
             unread_messages=len(inbox),
             recall_chars=len(recalled_block),
             prompt_tokens=max(0, _usage_of(self.llm)[0] - usage_before[0]),
@@ -474,14 +565,16 @@ class Agent:
         recalled: list[Recalled],
         inbox: list[Message] | None = None,
         recalled_block: str = "",
+        room_compact: int | None = None,
     ) -> list[Message]:
         system = build_system_prompt(self.tools)
         note = self.system_notes.get(task_family, self.system_note)
         if note:
             system = f"{system}\n{note.strip()}\n"
         if self.room is not None and self.include_room:
+            room_limit = self.room_compact if room_compact is None else room_compact
             view = self.room.render_for(
-                self.name, content_limit=self.room_compact or None
+                self.name, content_limit=room_limit or None
             )
             if self.room_blank:
                 view = _blank_block(len(view))
@@ -924,6 +1017,12 @@ def _repeat_failure(
     if counts[signature] % MAX_IDENTICAL_FAILURES == 0:
         return counts[signature]
     return None
+
+
+def _search_had_no_results(invocation: ToolInvocation) -> bool:
+    if invocation.tool != "web_search" or not invocation.ok:
+        return False
+    return "no results" in str(invocation.output).casefold()
 
 
 def _fingerprint(workspace: Workspace) -> dict[str, int]:

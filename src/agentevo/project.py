@@ -13,7 +13,7 @@ ASSEMBLY = obj({
     "action": {"const": "assemble_project"},
     "files": {"type": "array", "minItems": 1, "maxItems": 200,
         "items": obj({"artifact_id": S, "destination": S}, ["artifact_id", "destination"])},
-    "checks": {"type": "array", "maxItems": 12, "items": obj({
+    "checks": {"type": "array", "maxItems": 3, "items": obj({
         "purpose": S, "argv": {"type": "array", "minItems": 1, "maxItems": 40, "items": S}}, ["purpose", "argv"])},
     "run_instructions": S,
 }, ["action", "files", "checks", "run_instructions"])

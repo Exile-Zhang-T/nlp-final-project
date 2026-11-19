@@ -1,6 +1,11 @@
 import json
 import pytest
-from agentevo.attachments import TextStore, prepare_evidence, size
+from agentevo.attachments import (
+    REVIEW_CHUNK_CHARS,
+    TextStore,
+    prepare_evidence,
+    size,
+)
 from agentevo.room import Room
 from agentevo import build_scenario
 
@@ -43,8 +48,31 @@ def test_large_evidence_checks_every_character(tmp_path):
         observed.append((offset,chunk));return {'observations':'checked','unresolved':[]}
     prepared=prepare_evidence(store,{'output':text},summarize)
     assert ''.join(chunk for _,chunk in observed)==text
+    assert all(len(chunk) <= REVIEW_CHUNK_CHARS for _, chunk in observed)
+    assert len(observed) < 10
     assert 'attachment_reviews' in prepared
     assert size(prepared)<80000
+
+
+def test_evidence_review_reports_coverage_progress(tmp_path):
+    store = TextStore(tmp_path)
+    text = "evidence" * 20_000
+    progress = []
+    prepared = prepare_evidence(
+        store,
+        {"output": text},
+        lambda ident, offset, chunk: {
+            "observations": f"checked {len(chunk)}",
+            "unresolved": [],
+        },
+        budget=10_000,
+        on_progress=lambda *row: progress.append(row),
+    )
+    assert prepared["coverage"].startswith("Every attachment character")
+    assert progress
+    assert [row[0] for row in progress] == list(range(1, len(progress) + 1))
+    assert progress[-1][1] == len(progress)
+    assert progress[-1][4] == len(text)
 
 
 def test_attachment_tampering_is_detected(tmp_path):

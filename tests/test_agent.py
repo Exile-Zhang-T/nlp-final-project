@@ -8,6 +8,7 @@ from pathlib import Path
 from agentevo.agent import Agent
 from agentevo.llm import ScriptedLLM
 from agentevo.memory import AgentMemory
+from agentevo.tools import ToolPolicy, ToolRegistry, ToolResult, WriteFileTool
 from agentevo.workspace import Workspace
 
 
@@ -69,6 +70,50 @@ def test_agent_writes_a_file_and_finishes(tmp_path: Path) -> None:
     assert result.num_tool_calls == 1
     assert result.artifacts == ["out.txt"]
     assert result.answer == "done"
+
+
+def test_per_task_step_budget_can_raise_the_agent_default(tmp_path: Path) -> None:
+    agent = _agent(
+        tmp_path,
+        [_write("out.txt", "hello"), _final()],
+        max_steps=1,
+    )
+    result = agent.run(
+        task_id="t1",
+        task_family="f",
+        description="write it with the task-specific budget",
+        verify=_verify_wrote("out.txt"),
+        max_steps=2,
+    )
+    assert result.outcome == "success"
+    assert result.step_budget == 2
+
+
+def test_task_deadline_stops_before_a_tool_call_after_a_slow_model(tmp_path: Path) -> None:
+    now = [0.0]
+
+    class SlowLLM(ScriptedLLM):
+        def complete(self, messages):
+            now[0] += 10
+            return super().complete(messages)
+
+    agent = Agent(
+        "tester",
+        SlowLLM([_write("late.txt", "should not run"), _final()]),
+        Workspace("tester", tmp_path / "ws"),
+        clock=lambda: now[0],
+    )
+    result = agent.run(
+        task_id="t1",
+        task_family="f",
+        description="obey the wall-clock limit",
+        verify=_verify_wrote("late.txt"),
+        deadline_sec=5,
+    )
+    assert result.outcome == "failure"
+    assert result.num_tool_calls == 0
+    assert "deadline exceeded" in (result.error or "")
+    assert not (tmp_path / "ws" / "late.txt").exists()
 
 
 def test_agent_records_an_episode(tmp_path: Path) -> None:
@@ -135,6 +180,84 @@ def test_unknown_tool_is_reported_but_not_fatal(tmp_path: Path) -> None:
     assert result.outcome == "success"
     assert result.invocations[0].ok is False
     assert "unknown tool" in (result.invocations[0].error or "")
+
+
+def test_repeated_empty_searches_force_a_change_of_approach(tmp_path: Path) -> None:
+    class EmptySearch:
+        name = "web_search"
+        summary = "search"
+        policy = ToolPolicy()
+
+        def run(self, args, ctx):
+            return ToolResult.success("no results")
+
+    searches = [
+        json.dumps({"tool": "web_search", "args": {"query": f"query {i}"}})
+        for i in range(3)
+    ]
+    llm = ScriptedLLM([
+        *searches,
+        _write("report.md", "use the evidence already found"),
+        _final(),
+    ])
+    agent = Agent(
+        "tester",
+        llm,
+        Workspace("tester", tmp_path / "ws"),
+        tools=ToolRegistry([EmptySearch(), WriteFileTool()]),
+    )
+    result = agent.run(
+        task_id="t",
+        task_family="f",
+        description="research and write",
+        verify=_verify_wrote("report.md"),
+    )
+    assert result.outcome == "success"
+    nudge_call = llm.calls[3]
+    assert any(
+        "no new results" in message.content
+        and "write" in message.content.lower()
+        for message in nudge_call
+    )
+
+
+def test_per_task_search_budget_stops_open_ended_browsing(tmp_path: Path) -> None:
+    searched = []
+
+    class Search:
+        name = "web_search"
+        summary = "search"
+        policy = ToolPolicy()
+
+        def run(self, args, ctx):
+            searched.append(args["query"])
+            return ToolResult.success("a result that may still be useful")
+
+    searches = [
+        json.dumps({"tool": "web_search", "args": {"query": f"query {i}"}})
+        for i in range(13)
+    ]
+    agent = Agent(
+        "tester",
+        ScriptedLLM([
+            *searches,
+            _write("report.md", "write from the evidence already gathered"),
+            _final(),
+        ]),
+        Workspace("tester", tmp_path / "ws"),
+        tools=ToolRegistry([Search(), WriteFileTool()]),
+    )
+    result = agent.run(
+        task_id="t",
+        task_family="f",
+        description="research and write",
+        verify=_verify_wrote("report.md"),
+        max_steps=20,
+    )
+    assert result.outcome == "success"
+    assert len(searched) == 12
+    assert result.invocations[12].ok is False
+    assert "search budget" in (result.invocations[12].error or "")
 
 
 def test_a_failing_tool_does_not_abort_the_run(tmp_path: Path) -> None:

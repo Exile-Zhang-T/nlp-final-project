@@ -6,7 +6,17 @@ import pytest
 
 from agentevo import ScriptedLLM, build_scenario
 from agentevo.goals import ClarificationRequired, PlanError, validate_plan
-from agentevo.goals import validate_revision, _plan_signature
+from agentevo.goals import (
+    ProgressLedger,
+    _finished_at_step_budget,
+    bounded_fragment_review,
+    pin_assembly_checks,
+    revision_capacity,
+    merge_revision,
+    validate_revision,
+    _plan_signature,
+    _decision_records,
+)
 
 
 def task(ident, owner="engineer", deps=()):
@@ -18,6 +28,296 @@ def task(ident, owner="engineer", deps=()):
 def test_plan_topological_order_and_semantic_assignment():
     plan = validate_plan({"tasks": [task("b", deps=["a"]), task("a")]}, {"engineer"})
     assert [r["id"] for r in plan["tasks"]] == ["a", "b"]
+
+
+def test_replan_context_keeps_artifact_identity_not_contents():
+    compact = _decision_records(
+        {
+            "task_001": {
+                "status": "failure",
+                "assignee": "dev",
+                "error": "budget",
+                "review": {"passed": False},
+                "artifacts": {"server.py": "VERY-LARGE-SOURCE"},
+                "registered_artifacts": [
+                    {
+                        "id": "artifact-1",
+                        "title": "server",
+                        "filename": "server.py",
+                        "task_id": "task_001",
+                        "agent": "dev",
+                        "sha256": "ignored-here",
+                    }
+                ],
+            }
+        }
+    )
+    assert compact["task_001"]["artifacts"] == ["server.py"]
+    assert compact["task_001"]["registered_artifacts"][0]["id"] == "artifact-1"
+    assert "VERY-LARGE-SOURCE" not in json.dumps(compact)
+
+
+def test_progress_ledger_detects_repeated_identical_failure():
+    ledger = ProgressLedger()
+    row = {"id": "task_001"}
+    failure = {
+        "status": "failure",
+        "error": "step budget",
+        "review": {"detail": "same"},
+        "execution": [{"tool": "web_search"}],
+    }
+    assert ledger.observe(row, failure) is False
+    assert ledger.observe(row, dict(failure)) is True
+    assert ledger.observe(
+        row,
+        {**failure, "status": "success", "error": None},
+    ) is False
+    assert ledger.observe(row, failure) is False
+
+
+def test_review_can_accept_a_task_that_finished_at_step_budget():
+    assert _finished_at_step_budget("hit the 15-step budget without finishing")
+    assert not _finished_at_step_budget("runtime error")
+    assert not _finished_at_step_budget(None)
+
+
+def test_verbose_evidence_fragment_is_bounded_instead_of_failing_the_task():
+    value = bounded_fragment_review({
+        "observations": "x" * 10_000,
+        "unresolved": [f"question {i} " + "y" * 1_000 for i in range(30)],
+    })
+    assert len(value["observations"]) <= 1_200
+    assert len(value["unresolved"]) <= 12
+    assert all(len(item) <= 320 for item in value["unresolved"])
+
+
+def test_assembly_checks_remain_fixed_across_project_repairs():
+    first = {
+        "action": "assemble_project",
+        "files": [],
+        "checks": [
+            {"purpose": "unit", "argv": ["python", "test_unit.py"]},
+            {"purpose": "e2e", "argv": ["python", "test_e2e.py"]},
+        ],
+        "run_instructions": "run",
+    }
+    later = {
+        **first,
+        "checks": [
+            {"purpose": "new demo", "argv": ["python", "demo.py"]},
+        ],
+    }
+    pinned = pin_assembly_checks(first, None)
+    assert pin_assembly_checks(later, pinned) == first["checks"]
+
+
+def test_repairs_get_a_small_bounded_overlay_beyond_initial_task_cap():
+    assert revision_capacity(3) == 5
+    assert revision_capacity(32) == 32
+
+
+def test_replan_added_task_inherits_nonempty_assignment_reason():
+    current = validate_plan({"tasks": [task("a")]}, {"engineer"})
+    merged = merge_revision(
+        current,
+        {
+            "reason": "The integration layout is inconsistent",
+            "updates": [
+                {
+                    "key": "fix_layout",
+                    "assignee": "engineer",
+                    "description": "Reconcile the project layout",
+                    "acceptance": ["All scripts start from the root"],
+                    "depends_on": [],
+                    "deliverables": ["reconciled source tree"],
+                }
+            ],
+        },
+    )
+    assert merged["tasks"][-1]["assignment_reason"] == "The integration layout is inconsistent"
+    assert merged["tasks"][-1]["max_steps"] == 30
+
+
+def test_replan_keeps_completed_tasks_when_lead_returns_only_additions():
+    current = validate_plan({"tasks": [task("a")]}, {"engineer"})
+    merged = merge_revision(
+        current,
+        {
+            "reason": "Fix the integration",
+            "tasks": [
+                {
+                    "key": "fix",
+                    "assignee": "engineer",
+                    "description": "Repair the layout",
+                    "assignment_reason": "Corrective work",
+                    "depends_on": ["a"],
+                    "acceptance": ["layout is consistent"],
+                    "deliverables": ["fixed layout"],
+                }
+            ],
+        },
+        completed_ids={"a"},
+    )
+    assert {row.get("id") or row.get("key") for row in merged["tasks"]} == {
+        "a",
+        "fix",
+    }
+
+
+def test_failed_task_can_be_split_without_losing_its_acceptance_obligations():
+    original = {
+        **task("article", "reporter"),
+        "description": "Research a news event and write an 800-word report",
+        "acceptance": [
+            "The report is 800 words and cites three credible sources",
+            "All claims are supported and no quotes are fabricated",
+        ],
+        "deliverables": ["news report"],
+        "managed": True,
+    }
+    current = validate_plan({"tasks": [original]}, {"reporter"})
+    split = {
+        "reason": "The original task was too large and exhausted its budget",
+        "tasks": [
+            {
+                "key": "research",
+                "assignee": "reporter",
+                "description": "Find and summarize credible sources",
+                "assignment_reason": "Focused research is required before writing",
+                "depends_on": [],
+                "acceptance": ["At least three credible sources are listed"],
+                "deliverables": ["source brief"],
+            },
+            {
+                "key": "write",
+                "assignee": "reporter",
+                "description": "Write the eight-hundred word news report",
+                "assignment_reason": "The sourced brief is ready to turn into prose",
+                "depends_on": ["research"],
+                "acceptance": [
+                    "The report has a headline, lead, body and conclusion",
+                ],
+                "deliverables": ["news report"],
+            },
+        ],
+    }
+    merged = merge_revision(
+        current,
+        split,
+        repair_ids={"article"},
+    )
+    acceptance = [
+        criterion
+        for row in merged["tasks"]
+        for criterion in row["acceptance"]
+    ]
+    assert set(original["acceptance"]) <= set(acceptance)
+    validate_revision(
+        current,
+        merged,
+        {"article": {"status": "failure"}},
+        {"reporter"},
+        max_tasks=4,
+        seen=set(),
+    )
+
+
+def test_keyed_replan_preserves_semantically_matching_existing_ids():
+    current = validate_plan({
+        "tasks": [
+            {
+                **task("article", "reporter"),
+                "acceptance": [
+                    "The news report cites three credible sources",
+                ],
+            },
+            {
+                **task("checks", "fact_checker", ["article"]),
+                "acceptance": [
+                    "Every factual claim is independently verified",
+                ],
+            },
+        ]
+    }, {"reporter", "fact_checker"})
+    merged = merge_revision(
+        current,
+        {
+            "reason": "Split research from drafting",
+            "tasks": [
+                {
+                    "key": "research",
+                    "assignee": "reporter",
+                    "description": "Gather credible sources",
+                    "assignment_reason": "Research precedes drafting",
+                    "depends_on": [],
+                    "acceptance": ["Three credible sources are gathered"],
+                },
+                {
+                    "key": "draft",
+                    "assignee": "reporter",
+                    "description": "Draft the sourced news report",
+                    "assignment_reason": "The evidence brief is ready",
+                    "depends_on": ["research"],
+                    "acceptance": ["A publication-ready report is produced"],
+                },
+                {
+                    "key": "factcheck",
+                    "assignee": "fact_checker",
+                    "description": "Independently verify every factual claim",
+                    "assignment_reason": "Independent verification is required",
+                    "depends_on": ["draft"],
+                    "acceptance": ["Each claim has a verification status"],
+                },
+            ],
+        },
+        repair_ids={"article"},
+    )
+    revised = validate_revision(
+        current,
+        merged,
+        {"article": {"status": "failure"}},
+        {"reporter", "fact_checker"},
+        max_tasks=5,
+        seen=set(),
+    )
+    by_id = {row["id"]: row for row in revised["tasks"]}
+    assert "The news report cites three credible sources" in by_id["article"]["acceptance"]
+    assert "Every factual claim is independently verified" in by_id["checks"]["acceptance"]
+
+
+def test_plan_carries_bounded_per_task_budgets():
+    row = {
+        **task("a"),
+        "max_steps": 37,
+        "deadline_sec": 600,
+        "context": {"room_chars": 9000, "memory_top_k": 6},
+    }
+    plan = validate_plan({"tasks": [row]}, {"engineer"})
+    assert plan["tasks"][0]["max_steps"] == 37
+    assert plan["tasks"][0]["deadline_sec"] == 600
+    assert plan["tasks"][0]["context"] == {
+        "room_chars": 9000,
+        "memory_top_k": 6,
+    }
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"max_steps": 0},
+        {"max_steps": 61},
+        {"max_steps": True},
+        {"deadline_sec": 0},
+        {"deadline_sec": 3601},
+        {"deadline_sec": True},
+        {"context": {"room_chars": -1}},
+        {"context": {"memory_top_k": 9}},
+        {"context": {"unknown": 1}},
+    ],
+)
+def test_invalid_task_budgets_are_rejected(extra):
+    with pytest.raises(PlanError):
+        validate_plan({"tasks": [{**task("a"), **extra}]}, {"engineer"})
 
 
 @pytest.mark.parametrize("rows", [
@@ -171,7 +471,10 @@ def test_preexisting_output_cannot_satisfy_new_goal(tmp_path):
 
 
 def decision(rows=None, action="replan", reason="Correct decomposition based on observed feedback"):
-    return json.dumps(dict(action=action, reason=reason, tasks=rows))
+    payload = dict(action=action, reason=reason)
+    if rows is not None:
+        payload["tasks"] = rows
+    return json.dumps(payload)
 
 
 def test_replan_drains_running_tasks_reuses_success_and_notifies(tmp_path):
@@ -303,6 +606,33 @@ def test_invalid_revision_never_mutates_task_board(tmp_path):
         assert any(e["kind"] == "replan_rejected" for e in events)
 
 
+def test_replan_format_error_gets_a_bounded_repair_without_extra_decision(tmp_path):
+    a = task("a")
+    fixed = {**a, "description": "Use a corrected implementation method"}
+    lead = ScriptedLLM([
+        json.dumps({"tasks": [a]}),
+        verdict(False),
+        json.dumps({
+            "action": "replan",
+            "reason": "I will add a corrective task",
+        }),
+        json.dumps({
+            "action": "replan",
+            "reason": "Repair the failed implementation",
+            "updates": [fixed],
+        }),
+        verdict(),
+        verdict(),
+    ])
+    events = []
+    with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
+        fake_workers(scenario)
+        result = scenario.run_goal("Do work", on_event=events.append)
+    assert result.outcome == "success"
+    assert len([e for e in events if e["kind"] == "lead_deciding"]) == 1
+    assert any(e["kind"] == "plan_changed" for e in events)
+
+
 def test_review_can_request_plan_change_even_when_task_passed(tmp_path):
     a, b = task("a"), task("b", "writer", ["a"])
     lead = ScriptedLLM([json.dumps({"tasks": [a]}),
@@ -399,6 +729,121 @@ def test_supplement_manifest_handoff_and_execution_review(tmp_path):
         assert result.tasks['a']['artifacts']['test.py']=='assert True'
         assert 'assert True' in seen['b']
         assert result.tasks['a']['execution'][0]['ok'] is True
+
+
+def test_managed_review_uses_dependency_ledger_not_replayed_transcripts(tmp_path):
+    plan = {
+        "tasks": [
+            {**task("research", "researcher"), "managed": True},
+            {**task("report", "writer", ["research"]), "managed": True},
+        ]
+    }
+
+    class PackagingLLM(ScriptedLLM):
+        def complete(self, messages):
+            if "assemble_project" in messages[0].content:
+                catalog = json.loads(messages[-1].content)["catalog"]
+                return json.dumps({
+                    "action": "assemble_project",
+                    "files": [{
+                        "artifact_id": catalog[-1]["id"],
+                        "destination": "report.md",
+                    }],
+                    "checks": [],
+                    "run_instructions": "Read report.md",
+                })
+            return super().complete(messages)
+
+    lead = PackagingLLM(
+        [json.dumps(plan)]
+        + [verdict()] * 4
+    )
+    with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
+        for name, agent in scenario.agents.items():
+            def run(*, description, verify, _agent=agent, _name=name, **kwargs):
+                _agent.submit_artifact(
+                    title=f"{_name} deliverable",
+                    content=f"{_name} verified result",
+                )
+                ok, _, detail = verify(_agent.workspace)
+                return SimpleNamespace(
+                    outcome="success" if ok else "failure",
+                    error=None if ok else detail,
+                )
+
+            agent.run = run
+        result = scenario.run_goal("Produce a combined report")
+
+    assert result.outcome == "success"
+    review_payloads = [
+        json.loads(call[-1].content)
+        for call in lead.calls
+        if "Review artifacts and host-recorded execution evidence" in call[0].content
+    ]
+    dependency_review = next(
+        payload["evidence"]["structure"]
+        for payload in review_payloads
+        if isinstance(payload["requirement"], dict)
+        and payload["requirement"].get("task", "").startswith("Write useful text")
+        and payload["evidence"]["structure"].get("dependency_results")
+    )
+    assert dependency_review["dependency_results"]["research"]["status"] == "success"
+    assert "dependency_execution" not in dependency_review
+
+
+def test_final_review_uses_task_ledger_for_managed_work(tmp_path):
+    plan = {
+        "tasks": [
+            {**task("implementation", "engineer"), "managed": True},
+        ]
+    }
+
+    class PackagingLLM(ScriptedLLM):
+        def complete(self, messages):
+            if "assemble_project" in messages[0].content:
+                catalog = json.loads(messages[-1].content)["catalog"]
+                return json.dumps({
+                    "action": "assemble_project",
+                    "files": [{
+                        "artifact_id": catalog[-1]["id"],
+                        "destination": "result.md",
+                    }],
+                    "checks": [],
+                    "run_instructions": "Read result.md",
+                })
+            return super().complete(messages)
+
+    lead = PackagingLLM(
+        [json.dumps(plan), verdict(), verdict()]
+    )
+    with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
+        agent = scenario.agents["engineer"]
+
+        def run(*, verify, **kwargs):
+            agent.submit_artifact(
+                title="Implementation",
+                content="large verified implementation",
+            )
+            ok, _, detail = verify(agent.workspace)
+            return SimpleNamespace(
+                outcome="success" if ok else "failure",
+                error=None if ok else detail,
+            )
+
+        agent.run = run
+        result = scenario.run_goal("Deliver the implementation")
+
+    assert result.outcome == "success"
+    final_payload = next(
+        json.loads(call[-1].content)
+        for call in lead.calls
+        if "Review artifacts and host-recorded execution evidence" in call[0].content
+        and isinstance(json.loads(call[-1].content)["requirement"], str)
+    )
+    structure = final_payload["evidence"]["structure"]
+    assert structure["task_results"]["implementation"]["review"]["passed"] is True
+    assert "outputs" not in structure
+    assert structure["assembled_project"]["passed"] is True
 
 
 def test_stop_cannot_mean_success(tmp_path):

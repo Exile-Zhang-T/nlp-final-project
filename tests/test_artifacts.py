@@ -59,6 +59,38 @@ def test_artifact_snapshot_versions_and_source_guards(tmp_path):
     with pytest.raises(Exception):session.submit('Escape',path='../secret.txt')
 
 
+def test_upstream_artifact_can_be_packaged_at_a_portable_target_path(tmp_path):
+    ws = Workspace("worker", tmp_path / "ws")
+    session = ArtifactSession(
+        tmp_path / "registry",
+        ws,
+        "task_002",
+        "release",
+        1,
+        {
+            "artifact-upstream": {
+                "filename": "API_CONTRACT.md",
+                "content": "verified contract",
+                "title": "API contract",
+            }
+        },
+    )
+    record = session.submit(
+        "Packaged API contract",
+        upstream_id="artifact-upstream",
+        target="docs/API_CONTRACT.md",
+    )
+    assert record["filename"] == "docs/API_CONTRACT.md"
+    assert record["source_artifact"] == "artifact-upstream"
+    assert session.evidence() == {"docs/API_CONTRACT.md": "verified contract"}
+    with pytest.raises(ValueError):
+        session.submit(
+            "Escaping package",
+            upstream_id="artifact-upstream",
+            target="../outside.md",
+        )
+
+
 def test_managed_replan_adds_host_assigned_task():
     plan=validate_plan({'tasks':[task('a','engineer')]},{'engineer'})
     updated=merge_revision(plan,{'updates':[task('new','engineer',['task_001'])]})
