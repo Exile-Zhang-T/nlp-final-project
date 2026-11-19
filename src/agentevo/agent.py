@@ -58,6 +58,8 @@ STUCK_NUDGE = (
 
 MAX_EMPTY_SEARCHES = 3
 MAX_TASK_SEARCHES = 12
+EXPLORATION_CHECK_INTERVAL = 5
+EXPLORATION_TOOLS = frozenset({"read_file", "list_files", "search_files", "web_search"})
 
 EMPTY_SEARCH_NUDGE = (
     "The last {count} web searches produced no new results. Stop looking for "
@@ -356,6 +358,7 @@ class Agent:
         failure_counts: dict[str, int] = {}
         empty_searches = 0
         search_calls = 0
+        exploration_streak = 0
         retries = 0
         questions_asked = 0
         answer = ""
@@ -370,19 +373,32 @@ class Agent:
                     break
                 with self._span("model", task_id=task_id, family=task_family):
                     remaining = step_budget - step
-                    request = messages
+                    reminders = []
+                    if exploration_streak and exploration_streak % EXPLORATION_CHECK_INTERVAL == 0:
+                        notice = (
+                            f"Progress check: your last {exploration_streak} tool calls only "
+                            "inspected files or searched for information. Use the evidence "
+                            "collected to advance the next acceptance criterion. If further "
+                            "inspection is necessary, target a specific missing fact."
+                        )
+                        reminders.append(notice)
+                        diag.record("member_progress_check", agent=self.name, task_id=task_id,
+                                    step=step + 1, exploration_calls=exploration_streak, message=notice)
                     if remaining * 2 < step_budget:
-                        reminder = (
+                        reminders.append(
                             f"Remaining action budget: {remaining} of {step_budget} "
                             "model turns, including this one. Allow time for "
                             "verification, artifact submission and finishing."
                         )
+                    request = messages
+                    if reminders:
                         request = [
-                            Message(role="system", content=messages[0].content + "\n" + reminder),
+                            Message(role="system", content="\n".join([messages[0].content, *reminders])),
                             *messages[1:],
                         ]
                     action = self._ask(request)
                 if action is None:
+                    exploration_streak = 0
                     retries += 1
                     if retries > self.max_retries:
                         error = "model kept returning malformed output"
@@ -440,6 +456,10 @@ class Agent:
                     questions_asked += 1
                 diag.record("tool_result", agent=self.name, task_id=task_id, invocation=invocation)
                 invocations.append(invocation)
+                if invocation.ok and invocation.tool in EXPLORATION_TOOLS:
+                    exploration_streak += 1
+                else:
+                    exploration_streak = 0
                 messages.append(
                     Message(role="assistant", content=_render_action(action))
                 )

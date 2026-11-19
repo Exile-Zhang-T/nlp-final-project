@@ -56,6 +56,22 @@ def test_remaining_budget_reminder_uses_task_override(tmp_path: Path) -> None:
     assert "Remaining action budget: 2 of 5" not in prompts[4]
 
 
+def test_progress_check_for_sustained_exploration_resets_after_writing(tmp_path: Path) -> None:
+    reads = [json.dumps({"tool": "read_file", "args": {"path": f"{i}.txt"}}) for i in range(10)]
+    agent = _agent(tmp_path, [
+        *reads, _write("notes.md", "findings"), *reads[:4], _final(),
+    ], max_steps=20)
+    for i in range(10):
+        agent.workspace.write(f"{i}.txt", f"evidence {i}")
+    result = agent.run(task_id="review", task_family="goal_task", description="review the evidence",
+                       verify=_verify_wrote("notes.md"))
+    assert result.outcome == "success"
+    prompts = [call[0].content for call in agent.llm.calls]
+    assert [i for i, prompt in enumerate(prompts) if "Progress check:" in prompt] == [5, 10]
+    assert "last 10 tool calls" in prompts[10]
+    assert "Remaining action budget:" in prompts[11]
+
+
 def test_system_notes_are_selected_by_family(tmp_path: Path) -> None:
     agent = _agent(
         tmp_path,
