@@ -19,6 +19,28 @@ ASSEMBLY = obj({
 }, ["action", "files", "checks", "run_instructions"])
 
 
+def assembly_context(goal, catalog, records, pinned_checks):
+    """Show Lead short, observed command lines alongside the registered files."""
+    commands = {}
+    for task_id, record in records.items():
+        observed = []
+        for invocation in record.get("execution") or []:
+            if invocation.get("tool") != "run_command" or not invocation.get("ok"):
+                continue
+            argv = invocation.get("args", {}).get("argv")
+            if (isinstance(argv, list) and argv and all(isinstance(arg, str) for arg in argv)
+                    and sum(map(len, argv)) <= 240 and argv not in observed):
+                observed.append(argv)
+        if observed:
+            commands[task_id] = observed[-8:]
+    return {
+        "goal": goal,
+        "catalog": [{k: v for k, v in entry.items() if k != "content"} for entry in catalog.values()],
+        "successful_workspace_commands": commands,
+        "pinned_checks": pinned_checks,
+    }
+
+
 def assemble(root, proposal, catalog, sandbox_factory=DockerSandbox):
     loads(json.dumps(proposal), ASSEMBLY)
     selected = {}

@@ -75,6 +75,18 @@ class ArtifactSession:
     def catalog(self):
         return [{k:v for k,v in e.items() if k!='snapshot'} for e in self.selected()]
 
+    def stage_retry_drafts(self, previous, prefix):
+        """Give a retry read access to prior snapshots without accepting them."""
+        drafts = []
+        for entry in previous:
+            content = self.store.read(entry["snapshot"])
+            if hashlib.sha256(content.encode()).hexdigest() != entry["sha256"]:
+                raise ValueError("retry draft integrity failure")
+            path = f"{prefix}/drafts/{entry['id']}/{entry['filename']}"
+            self.workspace.write(path, content)
+            drafts.append({"title": entry["title"], "target": entry["filename"], "path": path})
+        return drafts
+
     def publish(self, delivery):
         files=self.evidence()
         for e in self.selected():
