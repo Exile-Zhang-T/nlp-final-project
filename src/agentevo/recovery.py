@@ -72,7 +72,7 @@ class RecoveringModel:
             self.human_history = list({m['sequence']:m for m in [*self.human_history,*human]}.values())[-20:]
             messages = list(messages)
             if self.human_history:
-                messages.append(Message('user', 'Recent messages from the human in this group:\n' +
+                messages.append(Message('user', 'Recent human messages and addressed file notices in this group:\n' +
                     '\n'.join(f"[{m['sequence']}] {m['text']}" for m in self.human_history)))
             call_id = uuid.uuid4().hex
             directory = self.service._group_path(self.group_id) / 'files' / 'requests' / call_id

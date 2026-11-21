@@ -72,7 +72,7 @@ html,body{height:100%}.wechat-app{display:grid;grid-template-columns:64px 300px 
     <div id="error" class="error" role="alert"></div><div id="wait"></div>
     <nav class="tabs" id="tabs" hidden><button data-tab="chat" class="active">聊天</button><button data-tab="files">群文件</button><button data-tab="approvals">待确认</button><button data-tab="activity">任务动态</button><button data-tab="assets">共享资产</button><button data-tab="context">上下文</button><button data-tab="memory">个人工作记忆</button></nav>
     <div class="body" id="body"><div class="empty"><h2>让协作在群里发生。</h2><p>选择智能体创建任务群，或让 Lead 为你选择成员。<br>多个群可以同时工作，你也可以随时进入私信。</p></div></div>
-    <div class="compose" id="compose" hidden><textarea id="message" placeholder="输入消息…"></textarea><footer><div><select id="mention"></select><span id="visibility" class="muted" style="margin-left:9px"></span></div><button class="primary" id="send">发送</button></footer><div class="notice">聊天答复用于讨论与询问；不会直接执行工具。群内新消息也会在任务的下一次模型调用时提供给成员。</div></div>
+    <div class="compose" id="compose" hidden><textarea id="message" placeholder="输入消息…"></textarea><footer><div><select id="mention"></select> <label>文本附件 <input type="file" id="chat-file"></label><span id="visibility" class="muted" style="margin-left:9px"></span></div><button class="primary" id="send">发送</button></footer><div class="notice">群附件可随消息发送，未指定成员时由 Lead 处理。私聊附件仅双方可见。</div></div>
   </main>
   <aside class="members-panel">
     <div class="members-head"><div><h2>成员</h2><span id="members-count">当前会话</span></div><button class="icon-btn" id="members-refresh" title="刷新成员">↻</button></div>
@@ -97,7 +97,7 @@ function name(id){return agents.find(a=>a.id===id)?.name||id}
  for(const p of list){let b=document.createElement('button');b.type='button';b.className='member-row '+(p.id.startsWith('worker')?'worker':'');let av=node('span',String(p.name||p.id).slice(0,1),'mini-avatar');let copy=node('div',undefined,'member-copy');copy.append(node('b',p.name||p.id),node('small',p.relationship==='friend'?'固定身份':p.id.startsWith('worker')?'任务级 Worker':'协作成员'));b.append(av,copy,node('span',undefined,'role-dot'));b.onclick=wrap(async()=>{let d=await api('open_direct',{agent_id:p.id});await choose({id:d.id,kind:'direct',agent:p.id})});host.append(b)}
 }
 function button(text,fn){const b=node('button',text);b.onclick=wrap(fn);return b}
-async function choose(value){selected=value;tab='chat';lastRender='';$('message').value='';await refresh()}
+async function choose(value){selected=value;tab='chat';lastRender='';$('message').value='';$('chat-file').value='';await refresh()}
 async function refresh(){if(busy)return;busy=true;try{
  [agents,groups]=await Promise.all([api('agents'),api('groups')]);
  if($('group-count'))$('group-count').textContent=groups.length;
@@ -125,8 +125,14 @@ async function refresh(){if(busy)return;busy=true;try{
  if(selected?.id!==snapshot)return;
  const signature=JSON.stringify([snapshot,tab,data]);if(signature===lastRender)return;lastRender=signature;
  const body=$('body');let atEnd=body.scrollHeight-body.scrollTop-body.clientHeight<100;body.replaceChildren();
- if(tab==='chat'){for(const m of data){let b=node('div',undefined,'bubble'+(m.sender==='human'?' human':''));let who=m.sender==='human'?'你':name(m.sender);if(m.kind==='mention')who+=' → @'+name(m.target)+'（全群可见）';b.append(node('div',who,'sender'),node('div',m.text,'text'));if(m.attachment)b.append(node('small','长消息正文可在群文件中查看。','muted'));body.append(b)}if(!data.length)body.append(node('p','发一条消息，开始讨论。','muted'));if(atEnd)body.scrollTop=body.scrollHeight}
- if(tab==='files'){let top=node('div',undefined,'card');top.append(node('h3','群文件'),node('p','输入、日志、中间成果和最终交付均保存在这个群中。','muted'));let input=document.createElement('input');input.type='file';top.append(input,button('上传文本文件',async()=>{if(!input.files[0])throw Error('请选择文件');let f=input.files[0];await api('upload',{gid:snapshot,name:f.name,content:await f.text(),as_input:g.state==='created'});lastRender='';await refresh()}));body.append(top);for(let f of data){let r=node('div',undefined,'file row');let info=node('div',f.path);info.append(node('small',f.kind+' · '+f.size+' bytes','muted'));r.append(info,button('下载',()=>download(snapshot,f)));body.append(r)}}
+ if(tab==='chat'){for(const m of data){let b=node('div',undefined,'bubble'+(m.sender==='human'?' human':''));b.id='msg-'+m.sequence;let who=m.sender==='human'?'你':name(m.sender);if(m.kind==='mention')who+=' → @'+name(m.target)+'（全群可见）';b.append(node('div',who,'sender'),node('div',m.text,'text'));if(m.file){
+  if(m.source_message)b.append(button('查看原消息 · '+m.file.name,()=>{
+    const origin=$('msg-'+m.source_message);
+    if(origin)origin.scrollIntoView({block:'center'});else return download(snapshot,m.file)
+  }));
+  else b.append(button('下载 · '+m.file.name,()=>download(snapshot,m.file)));
+}if(m.attachment)b.append(node('small','长消息正文可在群文件中查看。','muted'));body.append(b)}if(!data.length)body.append(node('p','发一条消息，开始讨论。','muted'));if(atEnd)body.scrollTop=body.scrollHeight}
+ if(tab==='files'){let top=node('div',undefined,'card');top.append(node('h3','群文件'),node('p','输入、日志、中间成果和最终交付均保存在这个群中。','muted'));body.append(top);for(let f of data){let r=node('div',undefined,'file row');let info=node('div',f.path);info.append(node('small',f.kind+' · '+f.size+' bytes','muted'));r.append(info,button('下载',()=>download(snapshot,f)));body.append(r)}}
  if(tab==='approvals'){for(let q of data){let c=node('div',undefined,'card');c.append(node('h3',q.agent_name+' · '+(q.state==='pending'?'等待答复':q.state)),node('div',q.text,'text'));if(q.state==='pending'){let ans=document.createElement('input');ans.placeholder=q.critical?'填写 yes / no，或说明原因':'填写你的答复';c.append(ans,button('提交答复',async()=>{await api('answer',{gid:snapshot,question_id:q.id,text:ans.value});lastRender='';await refresh()}));}body.append(c)}if(!data.length)body.append(node('p','当前没有确认请求。','muted'))}
  if(tab==='memory'){let c=node('div',undefined,'card');c.append(node('h3','长期身份'),node('div',data.identity.persona||data.identity.procedure||data.identity.name,'text'));body.append(c);for(let g of data.participation){let x=node('div',undefined,'card');x.append(node('h3',g.title+' · '+(states[g.state]||g.state)),node('p',g.goal));for(let w of data.work.filter(w=>w.group_id===g.id)){x.append(node('div',w.task_id+' · '+w.status+' · '+(w.description||''),'text'));x.append(node('small',(w.artifacts||[]).map(a=>a.filename||a.title).join('、'),'muted'))}body.append(x)}}
  if(tab==='activity'){for(let e of data.slice(-150)){let c=node('div',undefined,'card');c.append(node('div',e.kind+' · '+(e.at||''),'muted'),node('div',e.message||JSON.stringify(e),'text'));body.append(c)}}
@@ -136,11 +142,29 @@ async function refresh(){if(busy)return;busy=true;try{
 async function allMessages(group,id){let out=[],after=0;for(let i=0;i<20;i++){let page=await api(group?'messages':'direct_messages',group?{gid:id,after}:{chat_id:id,after});out.push(...page);if(page.length<500)break;after=page.at(-1).sequence}return out}
 async function allEvents(id){let out=[],after=0;for(let i=0;i<20;i++){let page=await api('events',{group_id:id,after});out.push(...page);if(page.length<500)break;after=page.at(-1).sequence}return out}
 async function allFiles(id){let out=[],after='';for(let i=0;i<20;i++){let page=await api('files',{gid:id,after,limit:100});out.push(...page);if(page.length<100)break;after=page.at(-1).path}return out}
-async function download(gid,f){let pieces=[],offset=0;while(offset<f.size){let r=await api('read_file',{gid,fid:f.id,offset});let bytes=Uint8Array.from(atob(r.data),c=>c.charCodeAt(0));if(!bytes.length)break;pieces.push(bytes);offset=r.next_offset}let u=URL.createObjectURL(new Blob(pieces));let a=document.createElement('a');a.href=u;a.download=f.path.split('/').at(-1);a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+async function download(gid,f){let pieces=[],offset=0;while(offset<f.size){let r=await api('read_file',{gid,fid:f.id,offset});let bytes=Uint8Array.from(atob(r.data),c=>c.charCodeAt(0));if(!bytes.length)break;pieces.push(bytes);offset=r.next_offset}let u=URL.createObjectURL(new Blob(pieces));let a=document.createElement('a');a.href=u;a.download=f.name||f.path.split('/').at(-1);a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 $('new').onclick=()=>{$('members').replaceChildren(...agents.filter(a=>a.id!=='lead'&&!a.id.startsWith('worker')).map(a=>{let l=node('label',undefined,'member');let c=document.createElement('input');c.type='checkbox';c.value=a.id;c.disabled=$('automatic').checked;l.append(c,document.createTextNode(a.name));return l}));$('create').showModal()};
 $('automatic').onchange=()=>document.querySelectorAll('#members input').forEach(i=>i.disabled=$('automatic').checked);$('dismiss').onclick=()=>$('create').close();
 $('confirm').onclick=wrap(async()=>{let members=$('automatic').checked?null:[...document.querySelectorAll('#members input:checked')].map(i=>i.value);let g=await api('create',{goal:$('goal').value,title:$('groupTitle').value||null,members});$('create').close();await choose({id:g.id,kind:'group'})});
-$('send').onclick=wrap(async()=>{let text=$('message').value;if(!text.trim())return;$('send').disabled=true;try{if(selected.kind==='group')await api('send_group',{gid:selected.id,text,mention:$('mention').value==='team'?null:$('mention').value});else await api('send_direct',{chat_id:selected.id,text});$('message').value='';await refresh()}finally{$('send').disabled=false}});
+$('send').onclick=wrap(async()=>{
+ const conversation=selected, text=$('message').value, picked=$('chat-file').files[0], mention=$('mention').value;
+ if(!text.trim()&&!picked)return;
+ $('send').disabled=true;
+ try {
+   const args={text};
+   if(picked){
+     if(picked.size>8*1024*1024)throw Error('文本附件上限为 8 MiB');
+     let content;
+     try {content=new TextDecoder('utf-8',{fatal:true}).decode(await picked.arrayBuffer())}
+     catch {throw Error('请选择 UTF-8 编码的文本文件')}
+     args.file={name:picked.name,content};
+   }
+   if(conversation.kind==='group')await api('send_group',{...args,gid:conversation.id,mention:mention==='team'?null:mention});
+   else await api('send_direct',{...args,chat_id:conversation.id});
+   if(selected.id===conversation.id){$('message').value='';$('chat-file').value=''}
+   await refresh();
+ } finally {$('send').disabled=false}
+});
 $('start').onclick=wrap(async()=>{await api('start',{group_id:selected.id});await refresh()});$('retry').onclick=wrap(()=>api('retry',{gid:selected.id}));$('cancel').onclick=wrap(()=>api('cancel',{gid:selected.id}));
 for(let b of document.querySelectorAll('[data-tab]'))b.onclick=wrap(async()=>{tab=b.dataset.tab;lastRender='';await refresh()});
 $('search').oninput=()=>{navSignature='';refresh()};
