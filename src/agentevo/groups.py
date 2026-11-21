@@ -66,6 +66,15 @@ class GroupService:
             db.execute("UPDATE groups SET state='interrupted' WHERE state IN ('queued','running','waiting_connection','waiting_human')")
             db.execute("UPDATE questions SET state='interrupted' WHERE state='pending'")
             db.execute("UPDATE direct_chats SET state='interrupted' WHERE state IN ('running','waiting_connection')")
+            # Older unstarted groups stored attachment decisions only in chat history.
+            for gid, payload in db.execute("""
+                SELECT g.id, m.payload FROM groups g JOIN messages m ON m.group_id=g.id
+                WHERE g.state='created' AND json_type(g.data,'$.auto_title') IS NULL
+                  AND json_extract(m.payload,'$.kind')='task_brief'
+                  AND json_extract(m.payload,'$.source_message') > coalesce(json_extract(g.data,'$.goal_source'),0)
+            """).fetchall():
+                brief = json.loads(payload)
+                self._record_attachment_goal(db, gid, brief['source_message'], brief['file'], brief['text'])
             for name, skills in [
                 ("lead", ("planning",)),
                 *DEFAULT_TEAMMATES,
@@ -93,15 +102,23 @@ class GroupService:
         with self._connect() as db:
             return [json.loads(r[0]) for r in db.execute('SELECT profile FROM agents ORDER BY id')]
 
+    @staticmethod
+    def _group_view(data, state):
+        group = json.loads(data)
+        if group.get('auto_title'):
+            names = ['你', group['lead']['name'], *(member['name'] for member in group['members'])]
+            group['title'] = '，'.join(names[:4]) + ('…' if len(names) > 4 else '') + f'({len(names)})'
+        return {**group, 'state': state}
+
     def list_groups(self):
         with self._connect() as db:
-            return [{**json.loads(data), 'state':state} for data,state in db.execute('SELECT data,state FROM groups ORDER BY rowid')]
+            return [self._group_view(data,state) for data,state in db.execute('SELECT data,state FROM groups ORDER BY rowid')]
 
     def get_group(self, group_id):
         with self._connect() as db:
             row = db.execute('SELECT data,state FROM groups WHERE id=?', (group_id,)).fetchone()
         if row is None: raise KeyError(group_id)
-        return {**json.loads(row[0]), 'state':row[1]}
+        return self._group_view(*row)
 
     def events(self, group_id, after=0):
         self._conversation(group_id)
@@ -118,8 +135,8 @@ class GroupService:
         if event.get('kind')=='task_started' and event.get('assignee'):
             self._remember_work(group_id,dict(agent=event['assignee'],task_id=event['task_id'],plan_version=event['version'],status='running',review={},artifacts=[]))
 
-    def create_group(self, goal, *, title=None, members=None):
-        if not isinstance(goal,str) or not goal.strip(): raise ValueError('goal is required')
+    def create_group(self, *, title=None, members=None):
+        title = (title or '').strip()
         profiles = {p['id']:p for p in self.list_agents()}
         group_id = uuid.uuid4().hex
         if members is None:
@@ -135,7 +152,7 @@ class GroupService:
         worker = next((p for p in profiles.values() if p["id"] == "worker_1"), None)
         if worker is not None and worker not in selected:
             selected = [*selected, worker]
-        data = dict(id=group_id,title=title or goal[:60],goal=goal,members=selected,
+        data = dict(id=group_id,title=title,auto_title=not title,goal='',members=selected,
                     lead=profiles['lead'],selection=selection,files=str(self.root/'groups'/group_id),
                     inputs={},created_at=datetime.now(timezone.utc).isoformat())
         with self._connect() as db:
@@ -153,12 +170,14 @@ class GroupService:
         with self._lock:
             if self._closed: raise RuntimeError('service closed')
             group=self.get_group(group_id)
+            pending = tuple(self._attachment_decisions.get(group_id, ()))
+            if not group['goal'] and not pending:
+                raise ValueError('请先在群里发布文字任务或发送任务附件')
             with self._connect() as db:
                 updated=db.execute("UPDATE groups SET state='queued' WHERE id=? AND state='created'",(group_id,))
                 if updated.rowcount != 1: raise ValueError('group already started; automatic replay is not safe')
             runtime=self._runtimes.setdefault(group_id,Runtime())
             try:
-                pending = tuple(self._attachment_decisions.get(group_id, ()))
                 runtime.future=self.pool.submit(self._run,group,options,pending)
                 return runtime.future
             except Exception:
@@ -267,7 +286,6 @@ class GroupService:
 
     def _run(self, group, options, pending=()):
         gid=group['id']; runtime=self._runtimes[gid]
-        self._state(gid,'running')
         options=dict(options)
         # Keep the default team compact: a role can own a related bundle of
         # work, and the planner does not need a micro-task per tool call.
@@ -280,21 +298,22 @@ class GroupService:
             return RecoveringModel(inner,self,gid,aid,runtime)
         try:
             runtime.check()
-            for decision in pending:
-                decision.result()
-            with self._connect() as db:
-                briefs = db.execute(
-                    "SELECT payload FROM messages WHERE group_id=? AND json_extract(payload,'$.kind')='task_brief' ORDER BY sequence",
-                    (gid,),
-                ).fetchall()
-            if briefs:
-                group = dict(group)
-                for row in briefs:
-                    brief = json.loads(row[0])
-                    group['goal'] += (
-                        f"\nTask brief from {brief['file']['name']} "
-                        f"(read_human_message message_id={brief['source_message']}): {brief['text']}"
-                    )
+            try:
+                for decision in pending:
+                    decision.result()
+            except GroupInterrupted:
+                raise
+            except Exception as exc:
+                self._event(gid, dict(kind='start_deferred', message=str(exc)))
+                self._state(gid, 'created')
+                return
+            runtime.check()
+            group = self.get_group(gid)
+            if not group['goal']:
+                self._event(gid, dict(kind='start_deferred', message='请先在群里发布任务'))
+                self._state(gid, 'created')
+                return
+            self._state(gid, 'running')
             lead=model('lead')
             if group['selection'].get('pending'):
                 group=self._select(group,lead)
@@ -680,6 +699,8 @@ class GroupService:
         kind = 'mention' if targets else ('task_brief' if action == 'task' else 'reply')
         replies = []
         with self._connect() as db:
+            if routing and action == 'task' and source.get('can_set_goal'):
+                self._record_attachment_goal(db, gid, origin, file, decision['text'])
             for target in targets or ['team']:
                 reply = dict(sender=aid, target=target, visibility='group', kind=kind,
                              reply_to=source['sequence'], source_message=origin, file=file,
@@ -758,21 +779,45 @@ class GroupService:
             db.execute('UPDATE agents SET profile=? WHERE id=?',(json.dumps(profile,ensure_ascii=False),agent_id))
         return profile
 
-    def post_message(self,gid,text,*,target='team',file=None):
+    def _record_attachment_goal(self, db, gid, origin, file, summary):
+        goal = f"Task brief from {file['name']} (read_human_message message_id={origin}): {summary}"
+        self._record_goal(db, gid, origin, goal)
+
+    @staticmethod
+    def _record_goal(db, gid, source, goal):
+        # Compare original human message IDs: attachment reviews may finish out of order.
+        db.execute("""UPDATE groups SET data=json_set(data,'$.goal',?,'$.goal_source',?)
+                      WHERE id=? AND coalesce(json_extract(data,'$.goal_source'),0) < ?""",
+                   (goal, source, gid, source))
+
+    def publish_task(self, gid, text):
+        return self.post_message(gid, text, as_task=True)
+
+    def post_message(self,gid,text,*,target='team',file=None,as_task=False):
         group=self.get_group(gid)
         if file is not None and isinstance(text, str) and not text.strip():
             text = "请查看附件"
         if not isinstance(text,str) or not text.strip(): raise ValueError('message is empty')
         known={'team','lead',*[p['id'] for p in group['members']]}
         if target not in known: raise ValueError('target is not in this group')
+        goal = text.strip() if as_task else None
         text,attachment=TextStore(self._group_path(gid)/'files'/'messages').message(text)
         payload=dict(sender='human',target=target,visibility='group',kind='chat' if target=='team' else 'mention',text=text,attachment=attachment,
                      at=datetime.now(timezone.utc).isoformat())
         with self._connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            state = db.execute('SELECT state FROM groups WHERE id=?', (gid,)).fetchone()[0]
+            if as_task:
+                if state != 'created' or target != 'team' or file is not None:
+                    raise ValueError('请在任务开始前向群聊发布文字任务')
+                payload['kind'] = 'task'
             if file is not None:
+                payload['can_set_goal'] = state == 'created' and target == 'team'
                 payload['file'] = self._save_chat_file(gid, file, db)
             cursor=db.execute('INSERT INTO messages(group_id,payload) VALUES (?,?)',(gid,json.dumps(payload,ensure_ascii=False)))
             seq=cursor.lastrowid
+            if as_task:
+                self._record_goal(db, gid, seq, goal)
         self._event(gid,dict(kind='human_message',message_id=seq,target=target))
         return dict(sequence=seq,group_id=gid,**payload)
 
@@ -789,12 +834,15 @@ class GroupService:
         with self._connect() as db:
             rows=db.execute("""
                 SELECT sequence,payload FROM messages WHERE group_id=? AND sequence>? AND (
-                    (json_extract(payload,'$.sender')='human' AND json_extract(payload,'$.file') IS NULL)
+                    (json_extract(payload,'$.sender')='human' AND json_extract(payload,'$.kind')!='task' AND json_extract(payload,'$.file') IS NULL)
                     OR (json_extract(payload,'$.file') IS NOT NULL AND (
                         (json_extract(payload,'$.kind')='mention' AND json_extract(payload,'$.target')=?)
-                        OR (json_extract(payload,'$.kind')='task_brief' AND ?='lead')
+                        OR (json_extract(payload,'$.kind')='task_brief' AND ?='lead'
+                            AND json_extract(payload,'$.source_message') >= (
+                                SELECT coalesce(json_extract(data,'$.goal_source'),0) FROM groups WHERE id=?
+                            ))
                     ))
-                ) ORDER BY sequence LIMIT 100""",(gid,after,aid,aid)).fetchall()
+                ) ORDER BY sequence LIMIT 100""",(gid,after,aid,aid,gid)).fetchall()
         for seq,payload in rows:
             message=dict(sequence=seq,**json.loads(payload))
             if message.get('attachment'):
@@ -943,9 +991,10 @@ class GroupService:
             path.write_text(content,encoding='utf-8')
             fid=self._register_file(gid,rel)
             if as_input:
-                inputs[name]=fid;group['inputs']=inputs;group.pop('state',None)
+                inputs[name]=fid
                 with self._connect() as db:
-                    db.execute('UPDATE groups SET data=? WHERE id=?',(json.dumps(group,ensure_ascii=False),gid))
+                    db.execute("UPDATE groups SET data=json_set(data,'$.inputs',json(?)) WHERE id=?",
+                               (json.dumps(inputs,ensure_ascii=False),gid))
             self._event(gid,dict(kind='file_uploaded',file_id=fid,name=name))
             return dict(id=fid,group_id=gid,path=rel)
 

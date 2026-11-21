@@ -49,7 +49,8 @@ def test_group_attachment_dispatch_and_live_worker_read(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Scenario, "run_goal", run)
     with GroupService(tmp_path, model_factory=lambda _, aid: Model(aid)) as service:
-        gid = service.create_group("build", members=["engineer", "writer"])["id"]
+        gid = service.create_group(members=["engineer", "writer"])["id"]
+        service.publish_task(gid, "build")
         task = service.start(gid)
         assert running.wait(5)
         file = {"name": "notes.txt", "content": "x" * 8192 + "fixture"}
@@ -80,8 +81,8 @@ def test_mentions_and_private_file_boundaries(tmp_path):
             return decision("reply", "This file does not help this task.")
 
     with GroupService(tmp_path, model_factory=Model) as service:
-        gid = service.create_group("test", members=["writer", "engineer"])["id"]
-        other = service.create_group("another", members=["writer"])["id"]
+        gid = service.create_group(members=["writer", "engineer"])["id"]
+        other = service.create_group(members=["writer"])["id"]
         dm = service.open_direct("writer")["id"]
         file = {"name": "sample.txt", "content": "sample text"}
         public, f = service.send_group(gid, mention="writer", file=file)
@@ -116,10 +117,32 @@ def test_start_waits_for_lead_to_read_task_brief(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Scenario, "run_goal", run)
     with GroupService(tmp_path, model_factory=lambda *_: Lead()) as service:
-        gid = service.create_group("Process this request", members=["writer"])["id"]
+        gid = service.create_group(members=["writer"])["id"]
         msg, reply = service.send_group(gid, file={"name":"brief.md", "content":"Count the words"})
         task = service.start(gid)
         allow_reply.set()
         assert reply.result(5)["kind"] == "task_brief"
         task.result(5)
         assert "Deliver the frequency report" in goals[0]
+
+def test_late_attachment_review_preserves_newer_task_across_restart(tmp_path):
+    release = threading.Event()
+
+    class Lead:
+        def complete_structured(self, messages, schema):
+            assert release.wait(5)
+            return decision("task", "Earlier request")
+
+    with GroupService(tmp_path, model_factory=lambda *_: Lead()) as service:
+        gid = service.create_group()["id"]
+        _, review = service.send_group(gid, file={"name":"brief.md", "content":"Earlier request"})
+        try:
+            latest = service.publish_task(gid, "Updated request")
+        finally:
+            release.set()
+        assert review.result(5)["kind"] == "task_brief"
+    with GroupService(tmp_path) as reopened:
+        group = reopened.get_group(gid)
+        assert group["goal"] == "Updated request"
+        assert group["goal_source"] == latest["sequence"]
+        assert not reopened._model_messages(gid, "lead", 0)

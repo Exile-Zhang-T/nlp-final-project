@@ -10,7 +10,7 @@ def dispatch(service, command):
     action = command['action']
     args = command.get('args', {})
     methods = {'agents':'list_agents','groups':'list_groups','group':'get_group',
-               'create':'create_group','events':'events','messages':'messages',
+               'create':'create_group','publish_task':'publish_task','events':'events','messages':'messages',
                'files':'files','read_file':'read_file','upload':'upload_file',
                'questions':'questions','answer':'answer','retry':'retry',
                'cancel':'cancel','waiting':'waiting','friend':'set_friend',

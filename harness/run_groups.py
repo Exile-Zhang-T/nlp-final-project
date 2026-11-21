@@ -33,7 +33,11 @@ def main():
             requests=json.loads(args.requests.read_text(encoding='utf-8-sig'))
             if not isinstance(requests,list):parser.error('requests must be an array')
             for request in requests:
+                goal = request.pop("goal", None)
                 group=service.create_group(**request)
+                if not goal:
+                    continue
+                service.publish_task(group["id"], goal)
                 service.start(group['id'])
         url=f'http://127.0.0.1:{server.server_port}/'
         print(f'Open workbench: {url}\nData: {service.root}\nCtrl+C stops the service.',flush=True)

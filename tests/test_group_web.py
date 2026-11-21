@@ -28,7 +28,14 @@ def test_local_web_api_and_private_routes(tmp_path):
             with pytest.raises(urllib.error.HTTPError) as e:call('agents',auth=False)
             assert e.value.code==403
             with pytest.raises(urllib.error.HTTPError):call('agents',origin='https://example.invalid')
-            group=call('create',dict(goal='task',members=['engineer']))
+            group=call('create',dict(members=['engineer']))
+            assert group['goal'] == ''
+            assert group['title'] == '你，lead，engineer，worker_1(4)'
+            with pytest.raises(urllib.error.HTTPError):
+                call('start', dict(group_id=group['id']))
+            msg = call('publish_task', dict(gid=group['id'], text='Write a report'))
+            saved = call('group', dict(group_id=group['id']))
+            assert saved['goal'] == 'Write a report' and saved['goal_source'] == msg['sequence']
             assert call('groups')[0]['id']==group['id']
             assert call('memory',dict(agent_id='engineer'))['participation'][0]['id']==group['id']
             assert call('assets',dict(gid=group['id']))==[]

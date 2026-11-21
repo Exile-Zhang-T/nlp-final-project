@@ -72,7 +72,7 @@ html,body{height:100%}.wechat-app{display:grid;grid-template-columns:64px 300px 
     <div id="error" class="error" role="alert"></div><div id="wait"></div>
     <nav class="tabs" id="tabs" hidden><button data-tab="chat" class="active">聊天</button><button data-tab="files">群文件</button><button data-tab="approvals">待确认</button><button data-tab="activity">任务动态</button><button data-tab="assets">共享资产</button><button data-tab="context">上下文</button><button data-tab="memory">个人工作记忆</button></nav>
     <div class="body" id="body"><div class="empty"><h2>让协作在群里发生。</h2><p>选择智能体创建任务群，或让 Lead 为你选择成员。<br>多个群可以同时工作，你也可以随时进入私信。</p></div></div>
-    <div class="compose" id="compose" hidden><textarea id="message" placeholder="输入消息…"></textarea><footer><div><select id="mention"></select> <label>文本附件 <input type="file" id="chat-file"></label><span id="visibility" class="muted" style="margin-left:9px"></span></div><button class="primary" id="send">发送</button></footer><div class="notice">群附件可随消息发送，未指定成员时由 Lead 处理。私聊附件仅双方可见。</div></div>
+    <div class="compose" id="compose" hidden><textarea id="message" placeholder="输入消息…"></textarea><footer><div><select id="mention"></select> <label>文本附件 <input type="file" id="chat-file"></label><span id="visibility" class="muted" style="margin-left:9px"></span></div><button id="publish" hidden>发布文字任务</button><button class="primary" id="send">发送</button></footer><div class="notice">群附件可随消息发送，未指定成员时由 Lead 处理。私聊附件仅双方可见。</div></div>
   </main>
   <aside class="members-panel">
     <div class="members-head"><div><h2>成员</h2><span id="members-count">当前会话</span></div><button class="icon-btn" id="members-refresh" title="刷新成员">↻</button></div>
@@ -81,7 +81,7 @@ html,body{height:100%}.wechat-app{display:grid;grid-template-columns:64px 300px 
     <div class="members-foot"><span class="online"></span><span>本机协作空间</span></div>
   </aside>
 </div>
-<dialog id="create"><h2>创建任务群</h2><label>群名称</label><input id="groupTitle" type="text" placeholder="例如：文本分析工具"><label>任务目标</label><textarea id="goal" placeholder="描述你想完成什么，无需指定分工或工作流。"></textarea><label><input type="checkbox" id="automatic" checked> 让 Lead 根据任务选择成员</label><div id="members"></div><div class="notice">Lead 自动加入。新成员与能力变更仍需你确认。创建后可先上传输入文件，再开始任务。</div><div class="actions" style="justify-content:flex-end;margin-top:22px"><button id="dismiss">取消</button><button id="confirm" class="primary">创建并进入</button></div></dialog>
+<dialog id="create"><h2>创建任务群</h2><label>群名称（可选）</label><input id="groupTitle" type="text" placeholder="留空时按群成员命名"><label><input type="checkbox" id="automatic" checked> 让 Lead 根据任务选择成员</label><div id="members"></div><div class="notice">Lead 自动加入。新成员与能力变更仍需你确认。进群后可发布文字任务或发送任务附件。</div><div class="actions" style="justify-content:flex-end;margin-top:22px"><button id="dismiss">取消</button><button id="confirm" class="primary">创建并进入</button></div></dialog>
 <script>
 const token='__TOKEN__';let selected=null,tab='chat',agents=[],groups=[],busy=false,lastRender='',navSignature='',mentionSignature='';
 const $=id=>document.getElementById(id);
@@ -109,6 +109,9 @@ async function refresh(){if(busy)return;busy=true;try{
  $('title').textContent=isGroup?g.title:'与 '+name(selected.agent)+' 的私信';$('subtitle').textContent=isGroup?(states[g.state]+' · '+g.members.map(p=>p.name).join('、')):'同一位智能体 · 可以回忆自己在各群的工作，私信不向群内广播';
  $('tabs').hidden=false;document.querySelectorAll('[data-tab]').forEach(b=>b.hidden=isGroup? !['chat','files','approvals','activity','assets','context'].includes(b.dataset.tab):!['chat','memory'].includes(b.dataset.tab));$('compose').hidden=tab!=='chat';$('start').hidden=!isGroup||g.state!=='created';$('cancel').hidden=!isGroup||!['running','queued','waiting_connection','waiting_human'].includes(g.state);
  const waiting=await api('waiting',{gid:snapshot});$('retry').hidden=!waiting.some(w=>w.kind==='waiting_connection');$('wait').style.display=waiting.length?'block':'none';$('wait').textContent=waiting.map(w=>w.kind==='waiting_connection'?'连接中断，正在重试；已完成工具不会重跑':'有待处理的人类确认请求').join(' · ');
+ $('start').disabled=isGroup&&!g.goal;
+ $('publish').hidden=!isGroup||g.state!=='created';
+ if(isGroup && g.state==='created') $('subtitle').textContent += ' · '+(g.goal?.slice(0,160)||'等待发布任务');
  $('mention').hidden=!isGroup;$('visibility').textContent=isGroup?'全群可见，包括 @ 消息':'仅当前私信可见';
  renderMembers(isGroup,g);
  if(isGroup&&mentionSignature!==JSON.stringify([snapshot,g.members])){mentionSignature=JSON.stringify([snapshot,g.members]);let old=$('mention').value;let choices=[{id:'team',name:'直接发言 · Lead 回应'},g.lead,...g.members];$('mention').replaceChildren(...choices.map(p=>{let o=node('option',p.id==='team'?p.name:'@ '+p.name);o.value=p.id;return o}));if(choices.some(p=>p.id===old))$('mention').value=old}
@@ -125,7 +128,7 @@ async function refresh(){if(busy)return;busy=true;try{
  if(selected?.id!==snapshot)return;
  const signature=JSON.stringify([snapshot,tab,data]);if(signature===lastRender)return;lastRender=signature;
  const body=$('body');let atEnd=body.scrollHeight-body.scrollTop-body.clientHeight<100;body.replaceChildren();
- if(tab==='chat'){for(const m of data){let b=node('div',undefined,'bubble'+(m.sender==='human'?' human':''));b.id='msg-'+m.sequence;let who=m.sender==='human'?'你':name(m.sender);if(m.kind==='mention')who+=' → @'+name(m.target)+'（全群可见）';b.append(node('div',who,'sender'),node('div',m.text,'text'));if(m.file){
+ if(tab==='chat'){for(const m of data){let b=node('div',undefined,'bubble'+(m.sender==='human'?' human':''));b.id='msg-'+m.sequence;let who=m.sender==='human'?'你':name(m.sender);if(m.kind==='task')who+=' · 发布任务';if(m.kind==='mention')who+=' → @'+name(m.target)+'（全群可见）';b.append(node('div',who,'sender'),node('div',m.text,'text'));if(m.file){
   if(m.source_message)b.append(button('查看原消息 · '+m.file.name,()=>{
     const origin=$('msg-'+m.source_message);
     if(origin)origin.scrollIntoView({block:'center'});else return download(snapshot,m.file)
@@ -145,7 +148,14 @@ async function allFiles(id){let out=[],after='';for(let i=0;i<20;i++){let page=a
 async function download(gid,f){let pieces=[],offset=0;while(offset<f.size){let r=await api('read_file',{gid,fid:f.id,offset});let bytes=Uint8Array.from(atob(r.data),c=>c.charCodeAt(0));if(!bytes.length)break;pieces.push(bytes);offset=r.next_offset}let u=URL.createObjectURL(new Blob(pieces));let a=document.createElement('a');a.href=u;a.download=f.name||f.path.split('/').at(-1);a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 $('new').onclick=()=>{$('members').replaceChildren(...agents.filter(a=>a.id!=='lead'&&!a.id.startsWith('worker')).map(a=>{let l=node('label',undefined,'member');let c=document.createElement('input');c.type='checkbox';c.value=a.id;c.disabled=$('automatic').checked;l.append(c,document.createTextNode(a.name));return l}));$('create').showModal()};
 $('automatic').onchange=()=>document.querySelectorAll('#members input').forEach(i=>i.disabled=$('automatic').checked);$('dismiss').onclick=()=>$('create').close();
-$('confirm').onclick=wrap(async()=>{let members=$('automatic').checked?null:[...document.querySelectorAll('#members input:checked')].map(i=>i.value);let g=await api('create',{goal:$('goal').value,title:$('groupTitle').value||null,members});$('create').close();await choose({id:g.id,kind:'group'})});
+$('confirm').onclick=wrap(async()=>{let members=$('automatic').checked?null:[...document.querySelectorAll('#members input:checked')].map(i=>i.value);let g=await api('create',{title:$('groupTitle').value||null,members});$('create').close();await choose({id:g.id,kind:'group'})});
+$('publish').onclick=wrap(async()=>{
+ const gid=selected.id;
+ if($('chat-file').files.length || $('mention').value!=='team')throw Error('发布文字任务时请选择直接发言；附件请点击发送');
+ await api('publish_task',{gid,text:$('message').value});
+ if(selected.id===gid)$('message').value='';
+ await refresh();
+});
 $('send').onclick=wrap(async()=>{
  const conversation=selected, text=$('message').value, picked=$('chat-file').files[0], mention=$('mention').value;
  if(!text.trim()&&!picked)return;
