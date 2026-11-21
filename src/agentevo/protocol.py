@@ -48,7 +48,7 @@ TOOL_ARGS={
  'task_board':obj({'action':S,'task_id':S,'title':S,'details':S,'depends_on':SA,'result':{'type':'object'}}),
 }
 TASK=obj({'id':S,'assignee':S,'description':S,'assignment_reason':S,'depends_on':SA,'outputs':SA,'acceptance':SA},['id','assignee','description','assignment_reason','outputs','acceptance'])
-CHANGE=obj({'action':{'enum':['create','add_skill']},'agent':S,'reason':S,'skill':S,'procedure':S},['action','agent','reason','skill','procedure'])
+CHANGE=obj({'action':{'enum':['create','add_skill','invite']},'agent':S,'reason':S,'skill':S,'procedure':S,'friend_id':S},['action','agent','reason'])
 PLAN=obj({'questions':SA,'tasks':{'type':'array','items':TASK},'team_change':CHANGE})
 PATCH=obj(TASK['properties'],['id'])
 DECISION=obj({'action':{'enum':['keep','replan','request_human','stop']},'reason':S,'question':S,'blocking_reason':S,'tasks':{'type':'array','items':TASK},'updates':{'type':'array','items':PATCH},'team_change':CHANGE},['action','reason'])

@@ -24,6 +24,7 @@ from .chat_files import discuss_file
 from .recovery import Runtime, RecoveringModel, GroupInterrupted
 from .llm import HKGAILLM, Message
 from .protocol import obj, S, loads
+from .diagnostics import complete
 
 
 class GroupService:
@@ -38,7 +39,7 @@ class GroupService:
         self.retry_initial, self.retry_max = retry_initial, retry_max
         self._lock = threading.RLock()
         self._runtimes = {}
-        self._attachment_decisions = {}
+        self._goal_decisions = {}
         self._closed = False
         self.pool = ThreadPoolExecutor(max_workers=max_groups, thread_name_prefix='group')
         self.chat_pool = ThreadPoolExecutor(max_workers=max_groups, thread_name_prefix='chat')
@@ -88,6 +89,15 @@ class GroupService:
                         persona="任务级空白执行体：只处理被分配的子任务，不继承完整项目史。",
                     )
                 db.execute('INSERT OR IGNORE INTO agents VALUES (?,?)', (name, json.dumps(profile)))
+
+            # Old unstarted automatic groups contained only a placeholder worker.
+            for gid, data in db.execute("""SELECT id,data FROM groups WHERE state='created'
+                    AND json_extract(data,'$.selection.pending')=1""").fetchall():
+                group = json.loads(data)
+                group.pop('selection')
+                group['members'] = [json.loads(db.execute('SELECT profile FROM agents WHERE id=?',
+                                    (aid,)).fetchone()[0]) for aid in ('engineer', 'writer', 'researcher')]
+                db.execute('UPDATE groups SET data=? WHERE id=?', (json.dumps(group,ensure_ascii=False),gid))
 
     @contextmanager
     def _connect(self):
@@ -139,26 +149,23 @@ class GroupService:
         title = (title or '').strip()
         profiles = {p['id']:p for p in self.list_agents()}
         group_id = uuid.uuid4().hex
-        if members is None:
-            selected = []
-            selection = {'mode':'lead','pending':True}
-        else:
-            if not isinstance(members,(list,tuple)) or not members or any(not isinstance(i,str) for i in members) or len(set(members))!=len(members):
-                raise ValueError('choose distinct collaborator IDs')
-            if any(i not in profiles or i=='lead' for i in members): raise ValueError('unknown collaborator')
-            selected = [profiles[i] for i in members]
-            if len({p['name'] for p in selected}) != len(selected): raise ValueError('group members must have distinct names')
-            selection = {'mode':'human'}
-        worker = next((p for p in profiles.values() if p["id"] == "worker_1"), None)
-        if worker is not None and worker not in selected:
-            selected = [*selected, worker]
+        if members is None or members == [] or members == ():
+            members = ['engineer', 'writer', 'researcher']
+        if (not isinstance(members, (list, tuple)) or any(not isinstance(i, str) for i in members)
+                or len(set(members)) != len(members)):
+            raise ValueError('choose distinct collaborator IDs')
+        if any(i not in profiles or i == 'lead' for i in members):
+            raise ValueError('unknown collaborator')
+        selected = [profiles[i] for i in members]
+        if len({p['name'] for p in selected}) != len(selected):
+            raise ValueError('group members must have distinct names')
         data = dict(id=group_id,title=title,auto_title=not title,goal='',members=selected,
-                    lead=profiles['lead'],selection=selection,files=str(self.root/'groups'/group_id),
+                    lead=profiles['lead'],files=str(self.root/'groups'/group_id),
                     inputs={},created_at=datetime.now(timezone.utc).isoformat())
         with self._connect() as db:
             db.execute('INSERT INTO groups VALUES (?,?,?)',(group_id,json.dumps(data,ensure_ascii=False),'created'))
         (self.root/'groups'/group_id/'files').mkdir(parents=True,exist_ok=True)
-        self._event(group_id,dict(kind='group_created',members=members,selection=selection))
+        self._event(group_id,dict(kind='group_created',members=members))
         return self.get_group(group_id)
 
     def start(self, group_id, **options):
@@ -170,7 +177,7 @@ class GroupService:
         with self._lock:
             if self._closed: raise RuntimeError('service closed')
             group=self.get_group(group_id)
-            pending = tuple(self._attachment_decisions.get(group_id, ()))
+            pending = tuple(self._goal_decisions.get(group_id, ()))
             if not group['goal'] and not pending:
                 raise ValueError('请先在群里发布文字任务或发送任务附件')
             with self._connect() as db:
@@ -257,33 +264,6 @@ class GroupService:
             db.execute('UPDATE groups SET data=? WHERE id=?',(json.dumps(group,ensure_ascii=False),group_id))
         self._event(group_id,dict(kind='identity_updated',agent_id=profile['id']))
 
-    def _select(self, group, model):
-        profiles={p['id']:p for p in self.list_agents()}
-        schema=obj({'members':{'type':'array','minItems':1,'uniqueItems':True,
-            'items':{'enum':[i for i in profiles if i!='lead' and not i.startswith('worker')]}},'reason':S},['members','reason'])
-        messages=[Message('system','Choose existing collaborators based on goal and skills. Return members (stable IDs) and reason. Lead is included automatically. Do not invent identities.'),
-            Message('user',json.dumps({'goal':group['goal'],'agents':list(profiles.values())},ensure_ascii=False))]
-        from .diagnostics import complete
-        for attempt in range(3):
-            try:
-                choice=loads(complete(model,messages,phase='group_selection',schema=schema),schema)
-                selected=[profiles[i] for i in choice['members']]
-                if len({p['name'] for p in selected})!=len(selected): raise ValueError('duplicate member display names')
-                break
-            except (ValueError,KeyError) as exc:
-                if attempt==2: raise
-                messages.append(Message('user',f'Repair selection: {exc}'))
-        worker = next((p for p in profiles.values() if p["id"] == "worker_1"), None)
-        if worker is not None and worker not in selected:
-            selected = [*selected, worker]
-        group['members']=selected
-        group['selection']={'mode':'lead','reason':choice['reason'],'pending':False}
-        group.pop('state',None)
-        with self._connect() as db:
-            db.execute('UPDATE groups SET data=? WHERE id=?',(json.dumps(group,ensure_ascii=False),group['id']))
-        self._event(group['id'],dict(kind='members_selected',members=choice['members'],reason=choice['reason']))
-        return group
-
     def _run(self, group, options, pending=()):
         gid=group['id']; runtime=self._runtimes[gid]
         options=dict(options)
@@ -315,8 +295,6 @@ class GroupService:
                 return
             self._state(gid, 'running')
             lead=model('lead')
-            if group['selection'].get('pending'):
-                group=self._select(group,lead)
             profiles={p['name']:p for p in group['members']}
             with build_scenario(self._group_path(gid),clean=False,
                 teammates=[(p['name'],p['skills']) for p in group['members']],
@@ -328,19 +306,47 @@ class GroupService:
                 with runtime.lock:
                     runtime.scenario=scenario
                 scenario.room.on_message=lambda m:self._room_message(gid,m,scenario.room)
-                original_create=scenario.create_member
-                def create(name,skills):
-                    profiles.setdefault(name,dict(id=uuid.uuid4().hex,name=name,skills=list(skills)))
-                    result=original_create(name,skills)
-                    scenario.agents[name].system_note+='\nRole: '+name+'; preserve this identity across group sessions.'
-                    scenario.agents[name].read_human_message=lambda mid,offset,limit:self.read_human_message(gid,profiles[name]['id'],mid,offset,limit)
-                    return result
-                scenario.create_member=create
+                def bind_identity(name, profile):
+                    agent = scenario.agents[name]
+                    aid = profile['id']
+                    agent.read_human_message = lambda mid,offset,limit:self.read_human_message(gid,aid,mid,offset,limit)
+                    agent.system_note += '\nStable identity: ' + json.dumps(self.identity_context(aid,gid),ensure_ascii=False)
+                    if profile.get('procedure'):
+                        agent.system_note += '\n' + profile['procedure']
+
+                original_create = scenario.create_member
+                def create(name, skills):
+                    profiles.setdefault(name, dict(id=uuid.uuid4().hex,name=name,skills=list(skills)))
+                    original_create(name, skills)
+                    scenario.agents[name].read_human_message = lambda mid,offset,limit:self.read_human_message(gid,profiles[name]['id'],mid,offset,limit)
+
+                def friends():
+                    return [p for p in self.list_agents() if p['relationship']=='friend'
+                            and p['name'] not in profiles and p['name']!='lead']
+
+                def invite(friend_id):
+                    profile = next((p for p in friends() if p['id']==friend_id), None)
+                    if profile is None:
+                        raise ValueError('friend is no longer available')
+                    name = profile['name']
+                    profiles[name] = profile
+                    try:
+                        original_create(name, profile['skills'])
+                    except Exception:
+                        profiles.pop(name)
+                        raise
+                    with self._connect() as db:
+                        db.execute("UPDATE groups SET data=json_insert(data,'$.members[#]',json(?)) WHERE id=?",
+                                   (json.dumps(profile,ensure_ascii=False),gid))
+                    bind_identity(name, profile)
+                    self._event(gid,dict(kind='friend_invited',agent_id=friend_id))
+
+                scenario.create_member = create
+                scenario.available_friends = friends
+                scenario.invite_friend = invite
                 scenario.on_capability_change=lambda p:self._remember_change(gid,p,profiles[p['agent']]['id'])
-                for name,profile in profiles.items():
-                    scenario.agents[name].read_human_message=lambda mid,offset,limit,aid=profile['id']:self.read_human_message(gid,aid,mid,offset,limit)
-                    scenario.agents[name].system_note+='\nStable identity: '+json.dumps(self.identity_context(profile['id'],gid),ensure_ascii=False)
-                    if profile.get('procedure'): scenario.agents[name].system_note+='\n'+profile['procedure']
+                for name, profile in profiles.items():
+                    bind_identity(name, profile)
                 inputs={name:self._read_input(gid,fid) for name,fid in group.get('inputs',{}).items()}
                 goal=group['goal']
                 # ClarificationRequired is raised before any board tasks are created.
@@ -545,7 +551,7 @@ class GroupService:
     def _chat_model(self,scope,aid,runtime):
         inner=self.model_factory(scope,aid)
         if hasattr(inner,'max_retries'):inner.max_retries=0
-        return RecoveringModel(inner,self,scope,aid,runtime)
+        return RecoveringModel(inner,self,scope,aid,runtime,include_live_messages=False)
 
     def send_direct(self,chat_id,text="",*,file=None):
         chat=self.get_direct(chat_id)
@@ -606,9 +612,9 @@ class GroupService:
             runtime=self._runtimes.setdefault(gid,Runtime())
             runtime.check()
             message=self.post_message(gid,text,target=target,file=file)
-            future=self.chat_pool.submit(self._reply_group,gid,aid,message['sequence'],runtime)
-            if file is not None and target == 'team':
-                waiting = self._attachment_decisions.setdefault(gid, set())
+            future=self.chat_pool.submit(self._reply_group,gid,aid,message['sequence'],runtime,text)
+            if message.get('can_set_goal'):
+                waiting = self._goal_decisions.setdefault(gid, set())
                 waiting.add(future)
                 def finished(done):
                     with self._lock:
@@ -645,7 +651,18 @@ class GroupService:
             {"tool", "final", "thought"} & set(payload)
         )
 
-    def _reply_group(self,gid,aid,source_id,runtime):
+    @staticmethod
+    def _intake_text(model, group, history, text):
+        schema = obj({'action':{'enum':['task','reply']}, 'text':S}, ['action','text'])
+        instruction = ("Handle a pre-start group message. Choose task only when the latest human message "
+                       "assigns work or revises the goal; for a question or conversation choose reply. "
+                       "For task acknowledge the request. For reply answer naturally. Use the human language.")
+        context = {'current_goal':group['goal'], 'members':[p['name'] for p in group['members']],
+                   'recent_messages':history[:-1], 'latest_text':text[:8192]}
+        messages = [Message('system', instruction), Message('user', json.dumps(context,ensure_ascii=False))]
+        return loads(complete(model,messages,phase='goal_intake',schema=schema),schema)
+
+    def _reply_group(self,gid,aid,source_id,runtime,original_text=None):
         history = []
         try:
             group=self.get_group(gid)
@@ -661,7 +678,15 @@ class GroupService:
             model.cursor=source_id
             if history[-1].get('file'):
                 return self._reply_attachment(gid, aid, group, history[-1], model)
-            raw=model.complete(messages)
+            goal = None
+            source = history[-1]
+            if source.get('can_set_goal') and aid == 'lead':
+                decision = self._intake_text(model, group, history, original_text)
+                raw = decision['text']
+                if decision['action'] == 'task':
+                    goal = original_text
+            else:
+                raw=model.complete(messages)
             if self._needs_chat_fallback(raw):
                 raw=self._chat_fallback(gid,aid,history)
             text,attachment=TextStore(self._group_path(gid)/'files'/'messages').message(raw)
@@ -669,15 +694,19 @@ class GroupService:
                          text=text,attachment=attachment,at=datetime.now(timezone.utc).isoformat())
             with self._connect() as db:
                 db.execute('INSERT INTO messages(group_id,payload) VALUES (?,?)',(gid,json.dumps(payload,ensure_ascii=False)))
+                if goal:
+                    self._record_goal(db,gid,source_id,goal.strip())
+                    db.execute("""UPDATE messages SET payload=json_set(payload,'$.is_task',1)
+                                  WHERE group_id=? AND sequence=?""", (gid,source_id))
             self._event(gid,dict(kind='group_reply',agent_id=aid,reply_to=source_id))
             return payload
         except GroupInterrupted:raise
         except Exception as exc:
             self._event(gid,dict(kind='group_reply_error',agent_id=aid,error_type=type(exc).__name__))
-            if history and history[-1].get('file'):
+            if history and (history[-1].get('file') or history[-1].get('can_set_goal')):
                 with self._connect() as db:
                     notice = dict(sender='system',target='team',visibility='group',kind='error',
-                                  reply_to=source_id,text=f"附件仍保存在群内，{aid} 处理失败（{type(exc).__name__}）。",
+                                  reply_to=source_id,text=f"消息仍保存在群内，{aid} 处理失败（{type(exc).__name__}）。",
                                   at=datetime.now(timezone.utc).isoformat())
                     db.execute('INSERT INTO messages(group_id,payload) VALUES (?,?)',
                                (gid,json.dumps(notice,ensure_ascii=False)))
@@ -811,8 +840,8 @@ class GroupService:
                 if state != 'created' or target != 'team' or file is not None:
                     raise ValueError('请在任务开始前向群聊发布文字任务')
                 payload['kind'] = 'task'
+            payload['can_set_goal'] = state == 'created' and (target == 'team' or (target == 'lead' and file is None))
             if file is not None:
-                payload['can_set_goal'] = state == 'created' and target == 'team'
                 payload['file'] = self._save_chat_file(gid, file, db)
             cursor=db.execute('INSERT INTO messages(group_id,payload) VALUES (?,?)',(gid,json.dumps(payload,ensure_ascii=False)))
             seq=cursor.lastrowid
@@ -834,7 +863,7 @@ class GroupService:
         with self._connect() as db:
             rows=db.execute("""
                 SELECT sequence,payload FROM messages WHERE group_id=? AND sequence>? AND (
-                    (json_extract(payload,'$.sender')='human' AND json_extract(payload,'$.kind')!='task' AND json_extract(payload,'$.file') IS NULL)
+                    (json_extract(payload,'$.sender')='human' AND json_extract(payload,'$.kind')!='task' AND coalesce(json_extract(payload,'$.is_task'),0)=0 AND json_extract(payload,'$.file') IS NULL)
                     OR (json_extract(payload,'$.file') IS NOT NULL AND (
                         (json_extract(payload,'$.kind')='mention' AND json_extract(payload,'$.target')=?)
                         OR (json_extract(payload,'$.kind')='task_brief' AND ?='lead'

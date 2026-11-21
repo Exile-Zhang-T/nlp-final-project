@@ -606,8 +606,12 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         raise PlanError("run_goal requires a lead_llm; no silent single-task fallback")
     roster = [{"name": name, "skills": list(scenario.team.get_member(name).skills),
                "tools": agent.tools.names()} for name, agent in scenario.agents.items()]
+    def available_friends():
+        return [{key: profile[key] for key in ("id", "name", "skills")}
+                for profile in scenario.available_friends()]
+
     prompt = (
-        "Plan the user's goal using only existing members. Interpret arbitrary wording; "
+        "Plan the user's goal with the current group. Interpret arbitrary wording; "
         "do not require user capability tags. Assign by task meaning, tools and skills. "
         "Create independent tasks in parallel where possible; declare every data dependency. "
         "Each task must be self-contained; never refer to data as above or same as above. "
@@ -631,7 +635,10 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         "You may propose ONE team_change per plan if capabilities are insufficient: "
         '{"action":"create" or "add_skill","agent":"name","reason":"why",'
         '"skill":"skill name","procedure":"concrete steps, inputs, outputs and checks"}. '
-        "All changes require explicit human approval. Prefer existing members. "
+        "Creating identities and adding skills require explicit human approval. Prefer current members. "
+        "If a missing skill is available in available_friends, invite that identity without approval: "
+        '{"action":"invite","agent":"listed name","friend_id":"listed id","reason":"why"}. '
+        "You may assign work to the newly invited member in this plan. "
         "No new tools, network permissions or fabricated input data. "
         "Ask questions only if essential information is missing. All deliverables must cover "
         "the original goal. Documents are Markdown/text; code files are allowed. "
@@ -657,7 +664,7 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         '"max_steps":20,"deadline_sec":600,"context":'
         '{"room_chars":5000,"memory_top_k":3}}]}')
     messages = [Message("system", prompt), Message("user", json.dumps(
-        {"goal": goal, "members": roster, "inputs": inputs}, ensure_ascii=False))]
+        {"goal": goal, "members": roster, "available_friends": available_friends(), "inputs": inputs}, ensure_ascii=False))]
     plan = None
     for attempt in range(3):
         raw = None
@@ -666,7 +673,7 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
             proposed = validate_json(raw, PLAN)
             change = prepare_change(scenario, proposed.get("team_change"))
             candidates = set(scenario.agents)
-            if change and change["action"] == "create":
+            if change and change["action"] in {"create", "invite"}:
                 candidates.add(change["agent"])
             plan = validate_plan(proposed, candidates, max_tasks)
             apply_change(scenario, change)
@@ -1028,7 +1035,7 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                 decision_number = decisions
             # Invalid, keep and stop responses consume the same family budget.
             emit("lead_deciding", f"Lead 正在处理执行反馈（第 {decision_number}/{max_replans} 次调整决策）。")
-        payload = {"goal": goal, "plan": plan, "members": [{"name": n, "skills": sorted(set(scenario.team.get_member(n).skills) | {s.name for s in scenario.memories[n].skills()}), "tools": a.tools.names()} for n, a in scenario.agents.items()], "inputs": inputs,
+        payload = {"goal": goal, "plan": plan, "available_friends": available_friends(), "members": [{"name": n, "skills": sorted(set(scenario.team.get_member(n).skills) | {s.name for s in scenario.memories[n].skills()}), "tools": a.tools.names()} for n, a in scenario.agents.items()], "inputs": inputs,
                    "feedback": feedback, "results": _decision_records(records)}
         if previous_error is not None:
             payload["previous_replan_error"] = previous_error
@@ -1078,7 +1085,7 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                 raise PlanError("unknown feedback action")
             change = prepare_change(scenario, decision.get("team_change"))
             candidates = set(scenario.agents)
-            if change and change["action"] == "create":
+            if change and change["action"] in {"create", "invite"}:
                 candidates.add(change["agent"])
             completed_ids = {
                 ident for ident, record in records.items()

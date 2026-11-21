@@ -64,7 +64,7 @@ docker build -t agentevo-sandbox:latest sandbox
 python harness/run_groups.py
 ```
 
-浏览器自动打开系统分配的地址；如需固定端口，可指定 `--port 8767`。点击“创建任务群”，群名称可留空，成员可手选或交给 Lead。进群后输入目标并点击“发布文字任务”，或直接发送任务附件。确认群内显示的目标后点击“开始任务”。多个群可以同时工作。旧 `harness/run_goal.py` 已移除。
+浏览器自动打开系统分配的地址；如需固定端口，可指定 `--port 8767`。点击“创建任务群”，群名称可留空，成员可手选，留空默认加入 engineer、writer、researcher，Lead 始终在群内。进群后直接发送文字任务、@Lead 交代任务，或发送任务附件。确认群内显示的目标后点击“开始任务”。多个群可以同时工作。旧 `harness/run_goal.py` 已移除。
 
 ```bash
 python harness/run_groups.py --root .agentevo --concurrent-groups 4

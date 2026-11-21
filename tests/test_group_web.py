@@ -1,17 +1,18 @@
 import json
 import re
+import time
 import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
 import pytest
 from agentevo.groups import GroupService
-from agentevo.llm import ScriptedLLM
+from agentevo.supervisor import DemoLeadLLM
 from agentevo.web import make_server
 
 
 def test_local_web_api_and_private_routes(tmp_path):
-    with GroupService(tmp_path,model_factory=lambda *a:ScriptedLLM(['hello'])) as service:
+    with GroupService(tmp_path,model_factory=lambda *a:DemoLeadLLM()) as service:
         server=make_server(service,0)
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
         base=f'http://127.0.0.1:{server.server_port}'
@@ -30,10 +31,14 @@ def test_local_web_api_and_private_routes(tmp_path):
             with pytest.raises(urllib.error.HTTPError):call('agents',origin='https://example.invalid')
             group=call('create',dict(members=['engineer']))
             assert group['goal'] == ''
-            assert group['title'] == '你，lead，engineer，worker_1(4)'
+            assert group['title'] == '你，lead，engineer(3)'
             with pytest.raises(urllib.error.HTTPError):
                 call('start', dict(group_id=group['id']))
-            msg = call('publish_task', dict(gid=group['id'], text='Write a report'))
+            msg = call('send_group', dict(gid=group['id'], mention='lead', text='Write a report'))
+            assert msg['target'] == 'lead' and msg['visibility'] == 'group'
+            deadline = time.monotonic() + 5
+            while not call('group', dict(group_id=group['id']))['goal'] and time.monotonic() < deadline:
+                time.sleep(0.02)
             saved = call('group', dict(group_id=group['id']))
             assert saved['goal'] == 'Write a report' and saved['goal_source'] == msg['sequence']
             assert call('groups')[0]['id']==group['id']
