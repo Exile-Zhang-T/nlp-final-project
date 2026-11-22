@@ -23,6 +23,7 @@ from .attachments import TextStore
 from .recovery import Runtime, RecoveringModel, GroupInterrupted
 from .llm import HKGAILLM, Message
 from .protocol import obj, S, loads
+from .skill_registry import SkillFeedbackStore
 
 
 class GroupService:
@@ -36,6 +37,9 @@ class GroupService:
             raise ValueError('invalid retry delay')
         self.retry_initial, self.retry_max = retry_initial, retry_max
         self.skill_sync = skill_sync
+        self.skill_feedback = SkillFeedbackStore(
+            self.root/'skill-library'/'feedback.jsonl'
+        )
         self._lock = threading.RLock()
         self._runtimes = {}
         self._closed = False
@@ -311,7 +315,8 @@ class GroupService:
                 lead_llm=lead,human=self.human_factory(gid),max_steps=max_steps,
                 with_web_tools=False,allow_network=False,
                 system_note=f'You are working exclusively in group {gid}. Never infer access to other groups.',
-                skill_snapshot=runtime.skill_snapshot) as scenario:
+                skill_snapshot=runtime.skill_snapshot,
+                skill_feedback=self.skill_feedback) as scenario:
                 team = SuperTeam(scenario)
                 with runtime.lock:
                     runtime.scenario=scenario

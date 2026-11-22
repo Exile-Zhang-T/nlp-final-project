@@ -148,6 +148,7 @@ class Scenario:
     tracer: Tracer
     use_memory: bool = True
     skill_snapshot: object | None = None
+    skill_feedback: object | None = None
     teammates: tuple[tuple[str, tuple[str, ...]], ...] = DEFAULT_TEAMMATES
     create_member: Callable | None = field(default=None, repr=False)
     _created_at: float = field(default=0.0, repr=False)
@@ -247,6 +248,7 @@ def build_scenario(
     consolidate_lessons: bool = False,
     memory_top_k: int = 3,
     skill_snapshot=None,
+    skill_feedback=None,
     record_human_log: bool = False,
     share_learning: bool = True,
     room_in_prompt: bool = True,
@@ -360,6 +362,7 @@ def build_scenario(
             system_notes=system_notes,
             memory_top_k=memory_top_k,
             skill_snapshot=skill_snapshot,
+            skill_feedback=skill_feedback,
         )
 
     for name, skills in teammate_specs:
@@ -407,6 +410,7 @@ def build_scenario(
         tracer=tracer,
         use_memory=use_memory,
         skill_snapshot=skill_snapshot,
+        skill_feedback=skill_feedback,
         teammates=teammate_specs,
         create_member=create_member,
     )

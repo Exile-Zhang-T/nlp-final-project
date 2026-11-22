@@ -218,6 +218,7 @@ class Agent:
         system_notes: dict[str, str] | None = None,
         memory_top_k: int = 3,
         skill_snapshot=None,
+        skill_feedback=None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.name = name
@@ -283,6 +284,7 @@ class Agent:
         #: lesson can crowd out the one instruction that matters.
         self.memory_top_k = max(0, int(memory_top_k))
         self.skill_snapshot = skill_snapshot
+        self.skill_feedback = skill_feedback
         self._clock = clock
 
     # -- public API --------------------------------------------------------
@@ -555,6 +557,31 @@ class Agent:
             except Exception:
                 continue
         result.artifact_samples = samples
+
+        if self.skill_feedback is not None and self.skill_snapshot is not None:
+            for item in registry_matches:
+                try:
+                    self.skill_feedback.record(
+                        item.skill_id,
+                        variant=item.variant,
+                        registry_commit=self.skill_snapshot.commit,
+                        task_family=task_family,
+                        task_id=task_id,
+                        used=True,
+                        success=result.outcome == "success",
+                        failure_class=(
+                            None
+                            if result.outcome == "success"
+                            else "task_failed"
+                        ),
+                    )
+                except Exception as exc:
+                    diag.failure(
+                        "skill_feedback",
+                        exc,
+                        agent=self.name,
+                        task_id=task_id,
+                    )
 
         if self.memory is not None:
             self.memory.record_episode(

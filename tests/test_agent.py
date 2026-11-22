@@ -118,9 +118,10 @@ def test_task_deadline_stops_before_a_tool_call_after_a_slow_model(tmp_path: Pat
 
 def test_agent_injects_only_relevant_canonical_skill(tmp_path: Path) -> None:
     from tests.test_skill_registry import variant_files
-    from agentevo.skill_registry import load_registry
+    from agentevo.skill_registry import SkillFeedbackStore, load_registry
 
     snapshot = load_registry(variant_files(), commit="abc")
+    feedback = SkillFeedbackStore(tmp_path / "feedback.jsonl")
     llm = ScriptedLLM([_write("out.txt", "x"), _final()])
     llm.model = "t2_hkgai-v3_fp8_1m_e7"
     agent = Agent(
@@ -128,6 +129,7 @@ def test_agent_injects_only_relevant_canonical_skill(tmp_path: Path) -> None:
         llm,
         Workspace("tester", tmp_path / "ws"),
         skill_snapshot=snapshot,
+        skill_feedback=feedback,
     )
     result = agent.run(
         task_id="t",
@@ -141,6 +143,12 @@ def test_agent_injects_only_relevant_canonical_skill(tmp_path: Path) -> None:
     assert result.registry_skills == [
         {"skill_id": "python-web-app", "variant": "hkgai-native"}
     ]
+    saved = json.loads(
+        (tmp_path / "feedback.jsonl").read_text(encoding="utf-8")
+    )
+    assert saved["registry_commit"] == "abc"
+    assert saved["variant"] == "hkgai-native"
+    assert saved["success"] is True
 
 
 def test_agent_records_an_episode(tmp_path: Path) -> None:

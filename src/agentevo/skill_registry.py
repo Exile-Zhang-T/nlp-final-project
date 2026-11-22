@@ -6,12 +6,14 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Mapping
 
 from jsonschema import Draft202012Validator
 
 from .memory import _cosine_scores
+from .journal import append_line
 
 
 SAFE_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -352,6 +354,68 @@ class SkillSnapshot:
         ]
         result.sort(key=lambda item: (-item.score, item.skill_id))
         return result[:k]
+
+    def render_for_prompt(self, matches: list[SkillMatch]) -> str:
+        if not matches:
+            return ""
+        lines = [f"Shared capability skills at commit {self.commit}:"]
+        for match in matches:
+            variant = f"; variant {match.variant}" if match.variant else ""
+            lines.append(
+                f"- [Capability {match.skill_id}{variant}] {match.body}"
+            )
+        return "\n".join(lines)
+
+
+class SkillFeedbackStore:
+    """Append local outcomes without mutating canonical skill files."""
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+
+    def record(
+        self,
+        skill_id: str,
+        *,
+        variant,
+        registry_commit: str,
+        task_family: str,
+        task_id: str,
+        used: bool,
+        success: bool,
+        failure_class=None,
+    ) -> dict:
+        if not isinstance(skill_id, str) or not SAFE_ID.fullmatch(skill_id):
+            raise ValueError("skill_id must be a portable capability id")
+        if variant is not None and (
+            not isinstance(variant, str) or not SAFE_ID.fullmatch(variant)
+        ):
+            raise ValueError("variant must be a portable variant id or None")
+        if not isinstance(registry_commit, str) or not registry_commit:
+            raise ValueError("registry_commit must be nonempty")
+        if not isinstance(task_family, str) or not task_family:
+            raise ValueError("task_family must be nonempty")
+        if not isinstance(task_id, str) or not task_id:
+            raise ValueError("task_id must be nonempty")
+        if type(used) is not bool or type(success) is not bool:
+            raise ValueError("used and success must be booleans")
+        if failure_class is not None and (
+            not isinstance(failure_class, str) or not failure_class
+        ):
+            raise ValueError("failure_class must be nonempty text or None")
+        row = {
+            "skill_id": skill_id,
+            "variant": variant,
+            "registry_commit": registry_commit,
+            "task_family": task_family,
+            "task_id": task_id,
+            "used": used,
+            "success": success,
+            "failure_class": failure_class,
+            "at": datetime.now(timezone.utc).isoformat(),
+        }
+        append_line(self.path, row)
+        return row
 
     def to_dict(self) -> dict:
         return {

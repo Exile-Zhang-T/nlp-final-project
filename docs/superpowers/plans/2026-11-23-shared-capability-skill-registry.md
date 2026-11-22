@@ -715,7 +715,7 @@ git commit -m "feat(workbench): pin and sync shared skill snapshots"
   - `record(skill_id, *, variant, registry_commit, task_family, task_id, used, success, failure_class=None)`
   - append-only `skill_feedback.jsonl`.
 
-- [ ] **Step 1: Write failing feedback test**
+- [x] **Step 1: Write failing feedback test**
 
 ```python
 def test_canonical_feedback_records_commit_and_variant(tmp_path):
@@ -737,7 +737,7 @@ def test_canonical_feedback_records_commit_and_variant(tmp_path):
     ] is True
 ```
 
-- [ ] **Step 2: Verify failure**
+- [x] **Step 2: Verify failure**
 
 ```bash
 /opt/homebrew/anaconda3/envs/agentevo/bin/python -m pytest \
@@ -746,7 +746,7 @@ def test_canonical_feedback_records_commit_and_variant(tmp_path):
 
 Expected: import failure for `SkillFeedbackStore`.
 
-- [ ] **Step 3: Implement append-only feedback**
+- [x] **Step 3: Implement append-only feedback**
 
 Use `journal.append_line` and enforce:
 
@@ -774,7 +774,7 @@ for item in registry_matches:
 
 `GroupService` uses `<root>/skill-library/feedback.jsonl`.
 
-- [ ] **Step 4: Run feedback and memory regressions**
+- [x] **Step 4: Run feedback and memory regressions**
 
 ```bash
 /opt/homebrew/anaconda3/envs/agentevo/bin/python -m pytest \
@@ -784,7 +784,7 @@ for item in registry_matches:
 
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/agentevo/skill_registry.py src/agentevo/agent.py \
