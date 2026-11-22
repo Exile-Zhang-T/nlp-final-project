@@ -456,7 +456,7 @@ git commit -m "feat(skills): cache immutable git registry snapshots"
   - `build_scenario(..., skill_snapshot=None)`
   - goal artifact `skill-snapshot.json`
 
-- [ ] **Step 1: Write failing prompt and result tests**
+- [x] **Step 1: Write failing prompt and result tests**
 
 ```python
 def test_agent_injects_only_relevant_canonical_skill(tmp_path):
@@ -480,7 +480,7 @@ def test_agent_injects_only_relevant_canonical_skill(tmp_path):
     }]
 ```
 
-- [ ] **Step 2: Verify failure**
+- [x] **Step 2: Verify failure**
 
 ```bash
 /opt/homebrew/anaconda3/envs/agentevo/bin/python -m pytest \
@@ -490,7 +490,7 @@ def test_agent_injects_only_relevant_canonical_skill(tmp_path):
 
 Expected: `Agent` does not accept `skill_snapshot`.
 
-- [ ] **Step 3: Integrate snapshot into Agent and Scenario**
+- [x] **Step 3: Integrate snapshot into Agent and Scenario**
 
 In `Agent.__init__`, store `self.skill_snapshot = skill_snapshot`.
 
@@ -540,7 +540,7 @@ if scenario.skill_snapshot is not None:
 
 Add the compact catalog to the Lead planning payload under `shared_skills`.
 
-- [ ] **Step 4: Run agent/goal/scenario regressions**
+- [x] **Step 4: Run agent/goal/scenario regressions**
 
 ```bash
 /opt/homebrew/anaconda3/envs/agentevo/bin/python -m pytest \
@@ -550,7 +550,7 @@ Add the compact catalog to the Lead planning payload under `shared_skills`.
 
 Expected: all pass; concurrency tests are skipped by their existing conditions.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/agentevo/agent.py src/agentevo/scenario.py src/agentevo/goals.py \

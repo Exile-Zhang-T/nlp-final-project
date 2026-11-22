@@ -30,6 +30,35 @@ def test_plan_topological_order_and_semantic_assignment():
     assert [r["id"] for r in plan["tasks"]] == ["a", "b"]
 
 
+def test_goal_records_and_exposes_pinned_skill_snapshot(tmp_path):
+    from pathlib import Path
+    from tests.test_skill_registry import variant_files
+    from agentevo.skill_registry import load_registry
+
+    snapshot = load_registry(variant_files(), commit="pinned-sha")
+    lead = ScriptedLLM([
+        json.dumps({"tasks": [task("a")]}),
+        verdict(),
+        verdict(),
+    ])
+    with build_scenario(
+        tmp_path / "run",
+        lead_llm=lead,
+        skill_snapshot=snapshot,
+    ) as scenario:
+        fake_workers(scenario)
+        result = scenario.run_goal("Build a local Python web app")
+    assert result.outcome == "success"
+    saved = json.loads(
+        (Path(result.directory) / "skill-snapshot.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert saved["commit"] == "pinned-sha"
+    planning = json.loads(lead.calls[0][-1].content)
+    assert planning["shared_skills"][0]["id"] == "python-web-app"
+
+
 def test_replan_context_keeps_artifact_identity_not_contents():
     compact = _decision_records(
         {

@@ -158,6 +158,7 @@ class AgentResult:
     completion_tokens: int = 0
     llm_calls: int = 0
     artifact_samples: dict[str, str] = field(default_factory=dict)
+    registry_skills: list[dict] = field(default_factory=list)
 
     def as_episode(self, *, task_family: str, description: str) -> Episode:
         return Episode(
@@ -216,6 +217,7 @@ class Agent:
         system_note: str = "",
         system_notes: dict[str, str] | None = None,
         memory_top_k: int = 3,
+        skill_snapshot=None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.name = name
@@ -280,6 +282,7 @@ class Agent:
         #: ranks by similarity * weight, but three paraphrases of the same
         #: lesson can crowd out the one instruction that matters.
         self.memory_top_k = max(0, int(memory_top_k))
+        self.skill_snapshot = skill_snapshot
         self._clock = clock
 
     # -- public API --------------------------------------------------------
@@ -344,12 +347,29 @@ class Agent:
             if self.memory is not None and recalled
             else ""
         )
+        registry_matches = (
+            self.skill_snapshot.retrieve(
+                description,
+                task_family=task_family,
+                tools=set(self.tools.names()),
+                model=getattr(self.llm, "model", None) or None,
+                k=recall_k,
+            )
+            if self.skill_snapshot is not None
+            else []
+        )
+        registry_block = (
+            self.skill_snapshot.render_for_prompt(registry_matches)
+            if self.skill_snapshot is not None
+            else ""
+        )
         messages = self._initial_messages(
             task_family,
             description,
             recalled,
             inbox,
             recalled_block,
+            registry_block,
             room_compact=context_limit,
         )
         invocations: list[ToolInvocation] = []
@@ -516,6 +536,13 @@ class Agent:
             prompt_tokens=max(0, _usage_of(self.llm)[0] - usage_before[0]),
             completion_tokens=max(0, _usage_of(self.llm)[1] - usage_before[1]),
             llm_calls=max(0, _usage_of(self.llm)[2] - usage_before[2]),
+            registry_skills=[
+                {
+                    "skill_id": item.skill_id,
+                    "variant": item.variant,
+                }
+                for item in registry_matches
+            ],
         )
 
         # Keep a truncated copy of what was produced. Distillation needs to
@@ -565,6 +592,7 @@ class Agent:
         recalled: list[Recalled],
         inbox: list[Message] | None = None,
         recalled_block: str = "",
+        registry_block: str = "",
         room_compact: int | None = None,
     ) -> list[Message]:
         system = build_system_prompt(self.tools)
@@ -597,6 +625,8 @@ class Agent:
             recalled_block = self.memory.render_for_prompt(recalled)
         if recalled_block:
             system = f"{system}\n{recalled_block}\n"
+        if registry_block:
+            system = f"{system}\n{registry_block}\n"
         return [
             Message(role="system", content=system),
             Message(role="user", content=f"Task family: {task_family}\n{description}"),

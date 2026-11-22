@@ -656,8 +656,17 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         '"depends_on":[],"deliverables":["research findings"],"acceptance":["..."],'
         '"max_steps":20,"deadline_sec":600,"context":'
         '{"room_chars":5000,"memory_top_k":3}}]}')
-    messages = [Message("system", prompt), Message("user", json.dumps(
-        {"goal": goal, "members": roster, "inputs": inputs}, ensure_ascii=False))]
+    planning_payload = {
+        "goal": goal,
+        "members": roster,
+        "inputs": inputs,
+    }
+    if scenario.skill_snapshot is not None:
+        planning_payload["shared_skills"] = scenario.skill_snapshot.catalog()
+    messages = [
+        Message("system", prompt),
+        Message("user", json.dumps(planning_payload, ensure_ascii=False)),
+    ]
     plan = None
     for attempt in range(3):
         raw = None
@@ -710,6 +719,21 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                 pass
     def save(name, value):
         (directory / name).write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+    if scenario.skill_snapshot is not None:
+        save(
+            "skill-snapshot.json",
+            {
+                "commit": scenario.skill_snapshot.commit,
+                "digest": scenario.skill_snapshot.digest,
+                "catalog": scenario.skill_snapshot.catalog(),
+            },
+        )
+        emit(
+            "skill_snapshot_selected",
+            f"共享 Skill 固定在 commit {scenario.skill_snapshot.commit[:12]}。",
+            commit=scenario.skill_snapshot.commit,
+            digest=scenario.skill_snapshot.digest,
+        )
     save("plan.json", {"goal": goal, "inputs": inputs, **plan})
     save("plan-v1.json", plan)
     assignments = "; ".join(f"{r['id']} → {r['assignee']}" for r in plan["tasks"])
@@ -953,6 +977,7 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                     "artifacts": evidence if success else {}, "review": verdict, "error": result.error,
                     "execution": getattr(verify, "execution_evidence", []), "provenance": provenance,
                     "registered_artifacts": registry.catalog() if success else [],
+                    "registry_skills": getattr(result, "registry_skills", []),
                     "feedback": getattr(result, "answer", ""), "version": version}
         except Exception as exc:
             diag.failure("task_execution", exc, task_id=ident, agent=name, version=version)
