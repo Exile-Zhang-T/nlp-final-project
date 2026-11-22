@@ -135,3 +135,58 @@ def test_read_registry_files_rejects_symlinks(tmp_path: Path):
     (skill_dir / "manifest.json").symlink_to(outside)
     with pytest.raises(RegistryError, match="symlink"):
         read_registry_files(tmp_path)
+
+
+def variant_files():
+    value = manifest(variants=[{
+        "id": "hkgai-native",
+        "path": "variants/hkgai-native.md",
+        "models": ["t2_hkgai-v3_fp8_1m_e7"],
+        "tools": ["write_file"],
+    }])
+    rows = files(value)
+    rows["skills/software/python-web-app/variants/hkgai-native.md"] = (
+        "Use native function calls.\n"
+    )
+    return rows
+
+
+def test_catalog_filters_family_tools_and_variant_model():
+    snapshot = load_registry(variant_files(), commit="abc")
+    catalog = snapshot.catalog(
+        task_family="goal_task",
+        tools={"write_file"},
+        model="t2_hkgai-v3_fp8_1m_e7",
+    )
+    assert catalog[0]["id"] == "python-web-app"
+    assert catalog[0]["variant_ids"] == ["hkgai-native"]
+    assert snapshot.catalog(task_family="writing") == []
+    assert snapshot.catalog(
+        task_family="goal_task",
+        tools={"write_file"},
+        model="incompatible-model",
+    ) == []
+
+
+def test_retrieve_selects_compatible_variant():
+    snapshot = load_registry(variant_files(), commit="abc")
+    match = snapshot.retrieve(
+        "Build a local Python web app",
+        task_family="goal_task",
+        tools={"write_file"},
+        model="t2_hkgai-v3_fp8_1m_e7",
+    )[0]
+    assert match.skill_id == "python-web-app"
+    assert match.variant == "hkgai-native"
+    assert "Use native function calls" in match.body
+    assert "Use the Python standard library" in match.body
+
+
+def test_retrieve_drops_zero_similarity_skills():
+    snapshot = load_registry(variant_files(), commit="abc")
+    assert snapshot.retrieve(
+        "water the office plants",
+        task_family="goal_task",
+        tools={"write_file"},
+        model="t2_hkgai-v3_fp8_1m_e7",
+    ) == []

@@ -202,7 +202,7 @@ git commit -m "feat(skills): validate canonical skill snapshots"
   - `SkillSnapshot.catalog(*, task_family=None, tools=None, model=None) -> list[dict]`
   - `SkillSnapshot.retrieve(task_description, *, task_family, tools, model, k=3) -> list[SkillMatch]`
 
-- [ ] **Step 1: Add failing tests for variants and filtering**
+- [x] **Step 1: Add failing tests for variants and filtering**
 
 ```python
 def variant_files():
@@ -238,7 +238,7 @@ def test_retrieve_selects_compatible_variant_and_skips_irrelevant_skill():
     ) == []
 ```
 
-- [ ] **Step 2: Verify new tests fail**
+- [x] **Step 2: Verify new tests fail**
 
 Run:
 
@@ -248,7 +248,7 @@ Run:
 
 Expected: missing retrieval/variant methods or empty output.
 
-- [ ] **Step 3: Implement filtering and retrieval**
+- [x] **Step 3: Implement filtering and retrieval**
 
 `catalog()` returns compact dictionaries containing only:
 
@@ -274,7 +274,7 @@ document = f"{summary}\n{body}\n" + "\n".join(applies_when)
 
 Reuse `memory._cosine_scores` for transparent TF-IDF scoring, drop zero scores, sort by descending score then skill ID, and cap at `k`.
 
-- [ ] **Step 4: Run focused and memory regression tests**
+- [x] **Step 4: Run focused and memory regression tests**
 
 ```bash
 /opt/homebrew/anaconda3/envs/agentevo/bin/python -m pytest \
@@ -284,7 +284,7 @@ Reuse `memory._cosine_scores` for transparent TF-IDF scoring, drop zero scores, 
 
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/agentevo/skill_registry.py tests/test_skill_registry.py

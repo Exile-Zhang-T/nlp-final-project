@@ -11,6 +11,8 @@ from typing import Mapping
 
 from jsonschema import Draft202012Validator
 
+from .memory import _cosine_scores
+
 
 SAFE_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$")
@@ -23,6 +25,11 @@ _IMPROVEMENT_CATEGORIES = {
     "failure_coverage",
     "safety",
     "applicability",
+}
+_STOPWORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from",
+    "in", "is", "it", "of", "on", "or", "that", "the", "this", "to",
+    "with",
 }
 
 
@@ -212,12 +219,139 @@ class CapabilitySkill:
 
 
 @dataclass(frozen=True)
+class SkillMatch:
+    skill_id: str
+    variant: str | None
+    body: str
+    score: float
+
+
+@dataclass(frozen=True)
 class SkillSnapshot:
     commit: str
     source: str
     digest: str
     skills: tuple[CapabilitySkill, ...]
     files: dict[str, str] = field(repr=False)
+
+    @staticmethod
+    def _variants_for(skill, tools, model):
+        matches = []
+        for variant in skill.variants:
+            if tools is not None and not set(variant.tools).issubset(tools):
+                continue
+            if model and variant.models and model not in variant.models:
+                continue
+            matches.append(variant)
+        return matches
+
+    @classmethod
+    def _applicable(cls, skill, *, task_family, tools, model):
+        if skill.status != "active":
+            return False
+        if task_family is not None and task_family not in skill.task_families:
+            return False
+        if tools is not None and not set(skill.tools).issubset(tools):
+            return False
+        variants = cls._variants_for(skill, tools, model)
+        if skill.variants and model and not variants:
+            return False
+        return True
+
+    def catalog(self, *, task_family=None, tools=None, model=None) -> list[dict]:
+        available = set(tools) if tools is not None else None
+        result = []
+        for skill in self.skills:
+            if not self._applicable(
+                skill,
+                task_family=task_family,
+                tools=available,
+                model=model,
+            ):
+                continue
+            result.append({
+                "id": skill.id,
+                "name": skill.name,
+                "summary": skill.summary,
+                "task_families": list(skill.task_families),
+                "applies_when": list(skill.applies_when),
+                "variant_ids": [
+                    variant.id
+                    for variant in self._variants_for(skill, available, model)
+                ],
+            })
+        return result
+
+    def retrieve(
+        self,
+        task_description: str,
+        *,
+        task_family=None,
+        tools=None,
+        model=None,
+        k: int = 3,
+    ) -> list[SkillMatch]:
+        if not isinstance(task_description, str) or not task_description.strip():
+            raise ValueError("task_description must be nonempty")
+        if type(k) is not int or k < 0:
+            raise ValueError("k must be a nonnegative integer")
+        if k == 0:
+            return []
+        available = set(tools) if tools is not None else None
+        rows = []
+        for skill in self.skills:
+            if not self._applicable(
+                skill,
+                task_family=task_family,
+                tools=available,
+                model=model,
+            ):
+                continue
+            variants = self._variants_for(skill, available, model)
+            variant = variants[0] if variants else None
+            body = skill.body
+            if variant is not None:
+                body = (
+                    f"{body}\n\n## Variant: {variant.id}\n"
+                    f"{variant.body}"
+                )
+            document = (
+                f"{skill.summary}\n{skill.body}\n"
+                + "\n".join(skill.applies_when)
+            )
+            rows.append((skill, variant, body, document))
+        if not rows:
+            return []
+        family = "" if task_family is None else f"{task_family} "
+        query = family + task_description.strip()
+        query_terms = {
+            term for term in re.findall(r"[a-z0-9]+", query.casefold())
+            if term not in _STOPWORDS
+        }
+        rows = [
+            row for row in rows
+            if query_terms & {
+                term for term in re.findall(
+                    r"[a-z0-9]+", row[3].casefold()
+                )
+                if term not in _STOPWORDS
+            }
+        ]
+        if not rows:
+            return []
+        scores = _cosine_scores(query, [row[3] for row in rows])
+        result = [
+            SkillMatch(
+                skill_id=skill.id,
+                variant=variant.id if variant is not None else None,
+                body=body,
+                score=round(float(score), 6),
+            )
+            for (skill, variant, body, _), score in zip(rows, scores)
+            if score > 0.0
+        ]
+        result.sort(key=lambda item: (-item.score, item.skill_id))
+        return result[:k]
 
     def to_dict(self) -> dict:
         return {
