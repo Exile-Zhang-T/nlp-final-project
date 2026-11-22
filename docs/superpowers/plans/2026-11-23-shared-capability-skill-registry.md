@@ -579,7 +579,7 @@ git commit -m "feat(skills): inject pinned capability skills into runs"
   - web actions `skills_status` and `sync_skills`
   - group field `skill_registry_commit`.
 
-- [ ] **Step 1: Write failing group pinning and API tests**
+- [x] **Step 1: Write failing group pinning and API tests**
 
 ```python
 class FakeSkillSync:
@@ -621,7 +621,7 @@ assert call("skills_status")["commit"] == "pinned-sha"
 assert call("sync_skills")["commit"] == "pinned-sha"
 ```
 
-- [ ] **Step 2: Verify tests fail**
+- [x] **Step 2: Verify tests fail**
 
 ```bash
 /opt/homebrew/anaconda3/envs/agentevo/bin/python -m pytest \
@@ -630,7 +630,7 @@ assert call("sync_skills")["commit"] == "pinned-sha"
 
 Expected: unexpected `skill_sync` argument and unknown web actions.
 
-- [ ] **Step 3: Integrate GroupService and web API**
+- [x] **Step 3: Integrate GroupService and web API**
 
 `GroupService.__init__` accepts `skill_sync=None`.
 
@@ -679,7 +679,7 @@ Update the workbench header with:
 
 The sync button calls the new web action and refreshes the status. It must not start a task.
 
-- [ ] **Step 4: Run group and web regressions**
+- [x] **Step 4: Run group and web regressions**
 
 ```bash
 /opt/homebrew/anaconda3/envs/agentevo/bin/python -m pytest \
@@ -689,7 +689,7 @@ The sync button calls the new web action and refreshes the status. It must not s
 
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/agentevo/groups.py src/agentevo/web.py src/agentevo/workbench.html \

@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 from agentevo.groups import GroupService
 from agentevo.llm import ScriptedLLM
-from agentevo.web import make_server
+from agentevo.web import dispatch, make_server
+from agentevo.skill_registry import load_registry
+from tests.test_skill_registry import variant_files
 
 
 def test_local_web_api_and_private_routes(tmp_path):
@@ -18,6 +20,7 @@ def test_local_web_api_and_private_routes(tmp_path):
         try:
             html=urllib.request.urlopen(base+'/').read().decode()
             assert '个人工作记忆' in html
+            assert 'sync-skills' in html and 'skills_status' in html
             token=re.search("const token='([^']+)'",html)[1]
             def call(action,args={},auth=True,origin=None):
                 headers={'Content-Type':'application/json'}
@@ -28,6 +31,12 @@ def test_local_web_api_and_private_routes(tmp_path):
             with pytest.raises(urllib.error.HTTPError) as e:call('agents',auth=False)
             assert e.value.code==403
             with pytest.raises(urllib.error.HTTPError):call('agents',origin='https://example.invalid')
+            assert call('skills_status') == {
+                'enabled': False,
+                'commit': None,
+                'count': 0,
+            }
+            assert call('sync_skills')['enabled'] is False
             group=call('create',dict(goal='task',members=['engineer']))
             assert call('groups')[0]['id']==group['id']
             assert call('memory',dict(agent_id='engineer'))['participation'][0]['id']==group['id']
@@ -47,3 +56,32 @@ def test_removed_single_goal_entry_and_html_is_packaged():
     root=Path(__file__).resolve().parents[1]
     assert not (root/'harness/run_goal.py').exists()
     assert 'workbench.html' in (root/'pyproject.toml').read_text()
+
+
+def test_web_dispatches_skill_status_and_manual_sync(tmp_path):
+    snapshot = load_registry(variant_files(), commit="abc")
+
+    class FakeSkillSync:
+        def sync(self, *, force=False):
+            assert force is True
+            return {"commit": "abc", "count": 1, "skipped": False}
+
+        def current(self):
+            return snapshot
+
+        def status(self):
+            return {"commit": "abc", "count": 1}
+
+    with GroupService(
+        tmp_path,
+        model_factory=lambda *args: ScriptedLLM([]),
+        skill_sync=FakeSkillSync(),
+    ) as service:
+        status = dispatch(service, {"action": "skills_status", "args": {}})
+        assert status == {"enabled": True, "commit": "abc", "count": 1}
+        state = dispatch(service, {
+            "action": "sync_skills",
+            "args": {"force": True},
+        })
+        assert state["commit"] == "abc"
+        assert state["enabled"] is True

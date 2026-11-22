@@ -110,6 +110,44 @@ def test_group_persists_shared_assets_and_context(tmp_path,monkeypatch):
         assert context["assets"]
 
 
+def test_group_pins_registry_commit_before_execution(tmp_path, monkeypatch):
+    from tests.test_skill_registry import variant_files
+    from agentevo.skill_registry import load_registry
+
+    snapshot = load_registry(variant_files(), commit="pinned-sha")
+    seen = {}
+
+    class FakeSkillSync:
+        def sync(self, *, force=False):
+            return {"commit": snapshot.commit, "count": 1, "skipped": False}
+
+        def current(self):
+            return snapshot
+
+        def status(self):
+            return {"commit": snapshot.commit, "count": 1}
+
+    def run(scenario, *args, **kwargs):
+        seen["snapshot"] = scenario.skill_snapshot
+        return SimpleNamespace(
+            outcome="success",
+            directory=str(scenario.base_dir),
+        )
+
+    monkeypatch.setattr(Scenario, "run_goal", run)
+    with GroupService(
+        tmp_path,
+        model_factory=lambda *a: ScriptedLLM([]),
+        skill_sync=FakeSkillSync(),
+    ) as service:
+        group = service.create_group("task", members=["engineer"])
+        service.start(group["id"]).result(timeout=10)
+        saved = service.get_group(group["id"])
+        assert saved["skill_registry_commit"] == "pinned-sha"
+        assert saved["skill_registry_digest"] == snapshot.digest
+        assert seen["snapshot"].commit == "pinned-sha"
+
+
 def test_group_chat_replaces_empty_model_json_with_text(tmp_path):
     with GroupService(
         tmp_path,
