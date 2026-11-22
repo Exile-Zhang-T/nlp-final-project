@@ -2,7 +2,7 @@
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>agentevo · 协作空间</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2307c160'/%3E%3Ctext x='32' y='42' font-size='28' text-anchor='middle' fill='white' font-family='sans-serif'%3Eae%3C/text%3E%3C/svg%3E">
 <style>
 :root{font-family:Inter,"Segoe UI","Microsoft YaHei",sans-serif;color:#24342e;background:#f5f7f4;font-size:14px}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0}button,input,select,textarea{font:inherit}button{cursor:pointer;border:1px solid #d7dfd9;background:white;color:#294637;border-radius:9px;padding:9px 12px}button:hover{background:#e9f1eb}button:disabled{opacity:.45;cursor:default}.primary{background:#27664e;color:white;border-color:#27664e}.primary:hover{background:#1d503c}aside{width:265px;background:#eaf0e9;border-right:1px solid #d8e1d9;padding:26px 18px;height:100vh;overflow:auto}h1{font-size:23px;margin:0 0 5px;letter-spacing:-.5px}.muted{color:#748278;font-size:12px}.section{font-size:11px;color:#68776d;letter-spacing:1px;margin:27px 5px 10px}.navitem{display:block;width:100%;text-align:left;border:0;background:transparent;margin:4px 0;padding:11px 10px;overflow-wrap:anywhere}.navitem.active{background:#fff;box-shadow:0 2px 8px #2946370a}.navitem small{display:block;color:#718076;margin-top:5px}.app{display:flex;height:100vh}main{flex:1;min-width:0;display:flex;flex-direction:column}header{padding:24px 30px;background:#fff;border-bottom:1px solid #e1e7e1;display:flex;align-items:center;justify-content:space-between;gap:12px}h2{font-size:20px;margin:0 0 7px}.actions{display:flex;gap:8px;flex-wrap:wrap}.tabs{display:flex;gap:5px;padding:12px 28px;border-bottom:1px solid #e1e7e1}.tabs{flex-wrap:wrap}.tabs button{border:0;background:transparent;white-space:nowrap}.tabs .active{background:#dceade;color:#246447}.body{flex:1;overflow:auto;padding:24px 30px}.empty{margin:12vh auto;max-width:490px;text-align:center}.empty h2{font-size:28px}.empty p{line-height:1.9;color:#718076}.bubble{background:white;border:1px solid #e1e7e1;border-radius:12px;padding:14px 17px;margin:0 0 14px;max-width:850px}.bubble.human{background:#e7f2e8;border-color:#d1e5d4;margin-left:35px}.bubble .sender{font-size:12px;color:#52715d;font-weight:600;margin-bottom:7px}.text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}.badge{font-size:11px;border-radius:6px;background:#e8efeb;padding:3px 6px;margin-left:6px}.compose{padding:16px 30px;background:#fff;border-top:1px solid #e1e7e1}.compose textarea{width:100%;resize:vertical;min-height:68px;max-height:220px;border:1px solid #d8e1d9;border-radius:10px;padding:12px;outline-color:#4c8d68}.compose footer{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:9px}select,input{border:1px solid #d4ded5;border-radius:7px;padding:8px;background:white;max-width:100%}.card{padding:18px;background:white;border:1px solid #dde5de;border-radius:12px;margin-bottom:14px}.card h3{margin:0 0 9px;font-size:15px}.row{display:flex;justify-content:space-between;align-items:center;gap:12px}.error{background:#fff1e9;color:#8f4028;padding:10px 20px;display:none}.file{padding:12px 0;border-bottom:1px solid #edf0ed;overflow-wrap:anywhere}.file small{display:block;margin-top:5px}.file button{flex-shrink:0}dialog{border:0;border-radius:16px;width:560px;max-width:95vw;box-shadow:0 20px 90px #183c3640;padding:26px}dialog::backdrop{background:#172d2955}label{display:block;margin:15px 0 7px}dialog input[type=text],dialog textarea{width:100%;border:1px solid #d5dfd7;border-radius:7px;padding:10px}dialog textarea{min-height:110px}.member{display:inline-flex;gap:7px;align-items:center;margin:8px 15px 4px 0}.notice{font-size:12px;color:#728478;line-height:1.7;margin-top:10px}#wait{color:#975a19;background:#fff4db;padding:9px 30px;display:none}@media(max-width:580px){aside{width:145px!important}h1{font-size:20px}.tabs{padding:8px}.tabs button{padding:8px;font-size:12px}.compose footer{flex-wrap:wrap}}@media(max-width:800px){aside{width:190px;padding:20px 10px}header,.body,.compose{padding:18px}.actions button{font-size:12px}}
-</style>
+.logs-panel{width:100%;height:100%;display:flex;flex-direction:column;gap:12px;padding:18px;overflow:hidden}.logs-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:#888;font-size:12px}.logs-toolbar span{margin-right:auto}.logs-list{overflow:auto;display:flex;flex-direction:column;gap:10px}.log-entry{background:#fff;border:1px solid #e7e7e7;border-radius:6px;padding:12px}.log-entry-head{display:flex;justify-content:space-between;gap:12px;color:#555;font-size:12px}.log-entry-head small{color:#999}.log-entry-message,.log-traceback{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 Consolas,monospace;color:#444;margin:8px 0 0}.log-traceback{background:#f7f7f7;padding:10px;border-radius:4px;max-height:260px;overflow:auto}.rail-foot{margin-top:auto;border:0;background:transparent;cursor:pointer}\n</style>
 <style>
 /* WeChat-inspired workbench: groups and DMs are conversations, not dashboards. */
 :root{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",Inter,sans-serif;color:#1d1d1f;background:#f2f2f2}
@@ -18,10 +18,10 @@ main{background:#f2f2f2}header{background:#f7f7f7;border-bottom:1px solid #e1e1e
 .error{background:#fff1e9}.member{display:flex;padding:8px 10px;margin:2px 0;border-bottom:1px solid #ececec}.member:last-child{border-bottom:0}.member .member-name{font-weight:600}.asset-card{border:1px solid #e8e8e8;background:#fff;border-radius:8px;padding:12px;margin-bottom:9px}.asset-actions{display:flex;gap:6px;margin-top:8px}.asset-actions button{font-size:11px;padding:4px 9px}
 .context-card{border:1px solid #e8e8e8;border-radius:8px;background:#fff;padding:12px;margin-bottom:9px}.context-card h3{font-size:13px;margin:0 0 5px}.context-card pre{white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.55 ui-monospace,Menlo,monospace;color:#666;max-height:180px;overflow:auto;margin:6px 0 0}
 @media(max-width:800px){aside{width:210px}.body,header,.compose{padding-left:14px;padding-right:14px}}
-</style>
+.logs-panel{width:100%;height:100%;display:flex;flex-direction:column;gap:12px;padding:18px;overflow:hidden}.logs-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:#888;font-size:12px}.logs-toolbar span{margin-right:auto}.logs-list{overflow:auto;display:flex;flex-direction:column;gap:10px}.log-entry{background:#fff;border:1px solid #e7e7e7;border-radius:6px;padding:12px}.log-entry-head{display:flex;justify-content:space-between;gap:12px;color:#555;font-size:12px}.log-entry-head small{color:#999}.log-entry-message,.log-traceback{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 Consolas,monospace;color:#444;margin:8px 0 0}.log-traceback{background:#f7f7f7;padding:10px;border-radius:4px;max-height:260px;overflow:auto}.rail-foot{margin-top:auto;border:0;background:transparent;cursor:pointer}\n</style>
 <style>
 /* Desktop WeChat layout: rail, chat list, conversation workspace. */
-html,body{height:100%}.wechat-app{display:grid;grid-template-columns:64px 300px minmax(0,1fr);height:100vh;background:#f5f5f5;overflow:hidden}
+html,body{height:100%}.wechat-app{display:grid;grid-template-columns:64px 300px minmax(0,1fr);height:100vh;background:#f5f5f5;overflow:hidden}.wechat-app.utility-mode{grid-template-columns:64px minmax(0,1fr)}.wechat-app.utility-mode>.sidebar{display:none}
 .rail{width:auto;height:100vh;padding:18px 0 12px;background:#2e2e2e;color:#b8b8b8;display:flex;flex-direction:column;align-items:center;border:0;overflow:visible}
 .rail-profile{width:38px;height:38px;border-radius:9px;background:linear-gradient(145deg,#16c76b,#07994b);color:white;display:grid;place-items:center;font-weight:700;margin-bottom:26px;box-shadow:0 2px 8px #0003}
 .rail-nav{display:flex;flex-direction:column;gap:8px}.rail-btn{width:44px;height:48px;border:0;background:transparent;color:#969696;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0}.rail-btn b{font-size:19px;font-weight:400;line-height:20px}.rail-btn span{font-size:9px}.rail-btn:hover{background:#393939;color:#eee}.rail-btn.active{background:#3b3b3b;color:#07c160}
@@ -36,7 +36,7 @@ html,body{height:100%}.wechat-app{display:grid;grid-template-columns:64px 300px 
 .empty{margin:8vh auto;max-width:460px}.empty h2{font-size:22px}.empty p{font-size:12px}.card,.asset-card,.context-card{border-radius:6px;border-color:#e8e8e8;padding:11px}.card h3{font-size:12px}.notice{font-size:10px}
 @media(max-width:900px){.wechat-app{grid-template-columns:56px 245px minmax(0,1fr)}.rail-btn{width:40px}.sidebar-profile{padding-left:10px}.chat-header{padding:0 14px}.tabs{padding:7px 14px}.body{padding:14px}.compose{padding:8px 14px}}
 @media(max-width:700px){.wechat-app{grid-template-columns:52px 1fr}.sidebar{display:none}.chat-header .head-left{min-width:0}.chat-header h2{max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tabs{overflow:auto;white-space:nowrap}.body{padding:10px}.compose{padding:8px 10px}}
-</style>
+.logs-panel{width:100%;height:100%;display:flex;flex-direction:column;gap:12px;padding:18px;overflow:hidden}.logs-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:#888;font-size:12px}.logs-toolbar span{margin-right:auto}.logs-list{overflow:auto;display:flex;flex-direction:column;gap:10px}.log-entry{background:#fff;border:1px solid #e7e7e7;border-radius:6px;padding:12px}.log-entry-head{display:flex;justify-content:space-between;gap:12px;color:#555;font-size:12px}.log-entry-head small{color:#999}.log-entry-message,.log-traceback{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 Consolas,monospace;color:#444;margin:8px 0 0}.log-traceback{background:#f7f7f7;padding:10px;border-radius:4px;max-height:260px;overflow:auto}.rail-foot{margin-top:auto;border:0;background:transparent;cursor:pointer}\n</style>
 <style>
 /* Three-column collaboration layout from the course reference screenshots. */
 .wechat-app{grid-template-columns:300px minmax(0,1fr) 260px}
@@ -50,8 +50,88 @@ html,body{height:100%}.wechat-app{display:grid;grid-template-columns:64px 300px 
 .members-list{flex:1;overflow:auto;padding:8px 8px}.member-row{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;padding:8px 7px;border-radius:6px;color:#333;text-align:left}.member-row:hover{background:#efefef}.member-row .mini-avatar{width:31px;height:31px;font-size:11px;background:#dbe8df;color:#3d7458;border-radius:6px}.member-row .member-copy{min-width:0;flex:1}.member-row b{display:block;font-size:11px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.member-row small{display:block;font-size:9px;color:#999;margin-top:2px}.member-row .role-dot{width:6px;height:6px;border-radius:50%;background:#bbb;flex:none}.member-row.running .role-dot{background:#07c160}.member-row.worker .mini-avatar{background:#e9e9e9;color:#777}.members-foot{margin-top:auto;padding:11px 14px;border-top:1px solid #ececec;color:#999;font-size:9px;display:flex;align-items:center;gap:6px}
 @media(max-width:1050px){.wechat-app{grid-template-columns:270px minmax(0,1fr)}.members-panel{display:none}}
 @media(max-width:700px){.wechat-app{grid-template-columns:1fr}.sidebar{display:none}}
-</style>
+.logs-panel{width:100%;height:100%;display:flex;flex-direction:column;gap:12px;padding:18px;overflow:hidden}.logs-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:#888;font-size:12px}.logs-toolbar span{margin-right:auto}.logs-list{overflow:auto;display:flex;flex-direction:column;gap:10px}.log-entry{background:#fff;border:1px solid #e7e7e7;border-radius:6px;padding:12px}.log-entry-head{display:flex;justify-content:space-between;gap:12px;color:#555;font-size:12px}.log-entry-head small{color:#999}.log-entry-message,.log-traceback{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 Consolas,monospace;color:#444;margin:8px 0 0}.log-traceback{background:#f7f7f7;padding:10px;border-radius:4px;max-height:260px;overflow:auto}.rail-foot{margin-top:auto;border:0;background:transparent;cursor:pointer}\n</style>
+
+<style>
+/* Classic WeChat desktop composition: icon rail, conversation list, chat canvas. */
+html,body{width:100%;height:100%;overflow:hidden}
+.wechat-app{grid-template-columns:66px 286px minmax(0,1fr)!important;height:100vh;min-width:720px;background:#ededed}
+.rail{display:flex!important;width:66px;height:100vh;box-sizing:border-box;background:#e7e7e7;color:#555;border-right:1px solid #dedede;padding:22px 0 14px;align-items:center}
+.rail-profile{width:38px;height:38px;border-radius:5px;margin-bottom:30px;background:#b8c7bd;color:#fff;box-shadow:none;font-size:15px}
+.rail-nav{width:100%;align-items:center;gap:12px}
+.rail-btn{width:48px;height:48px;color:#777;border-radius:5px;background:transparent;gap:3px}
+.rail-btn b{font-size:21px;line-height:22px}.rail-btn span{font-size:9px}
+.rail-btn:hover,.rail-btn.active{background:#d8d8d8;color:#07a653}
+.rail-foot{color:#777;font-size:18px}
+.sidebar{width:auto;height:100vh;box-sizing:border-box;background:#f7f7f7;border-right:1px solid #dcdcdc}
+.sidebar-head{height:62px;box-sizing:border-box;padding:14px 13px 7px}
+.sidebar-head h1{font-size:17px}
+.search-box{margin:3px 12px 10px;height:30px;background:#ededed}
+.chat-scroll{padding:0 5px 8px}
+.navitem{border-radius:3px;padding:10px 8px;margin:1px 0}
+.navitem.active{background:#dedede}
+.chat-avatar{width:40px;height:40px;border-radius:4px}
+.sidebar-profile{height:58px}
+.main{min-width:0;height:100vh;display:flex;flex-direction:column;background:#ededed}
+.chat-header{flex:none;height:60px;box-sizing:border-box;padding:0 22px;background:#f5f5f5;border-bottom:1px solid #e5e5e5}
+.chat-header h2{font-size:15px}
+.tabs{flex:none;background:#f5f5f5;padding:8px 22px}
+.body{flex:1;min-height:0;overflow:auto;padding:22px 5.5%;background:#ededed}
+.bubble{max-width:min(72%,680px);padding:9px 12px;margin-bottom:16px;border-radius:4px;background:#fff;box-shadow:none}
+.bubble.human{background:#95ec69;border-radius:4px;margin-left:auto}
+.compose{flex:none;box-sizing:border-box;background:#f7f7f7;border-top:1px solid #e2e2e2;padding:10px 20px 12px}
+.compose textarea{min-height:72px;max-height:150px;resize:vertical;border:0;background:transparent;padding:8px 2px;font-size:14px}
+.compose footer{align-items:center;margin-top:5px}
+.compose .primary{min-width:76px}
+.members-panel{display:none!important}
+@media(max-width:900px){.wechat-app{grid-template-columns:58px 238px minmax(0,1fr)!important}.rail{width:58px}.body{padding-left:18px;padding-right:18px}}
+@media(max-width:720px){.wechat-app{min-width:0;grid-template-columns:54px minmax(0,1fr)!important}.sidebar{display:none}.rail{width:54px}}
+
+/* Desktop WeChat-style refinements */
+.wechat-app{grid-template-columns:66px 300px minmax(0,1fr)!important}.wechat-app.utility-mode{grid-template-columns:66px minmax(0,1fr)!important}.wechat-app.utility-mode>.sidebar{display:none!important}
+.sidebar{min-width:0}
+.main{min-width:0}
+.chat-header{height:68px;padding:0 28px}
+.chat-header h2{font-size:16px;font-weight:600}
+.tabs{padding:0 28px;background:#f7f7f7;border-bottom:1px solid #e7e7e7}
+.tabs button{padding:11px 13px;border:0;border-bottom:2px solid transparent;background:transparent;color:#666}
+.tabs button.active{color:#08a357;border-bottom-color:#08a357}
+.body{padding:24px clamp(22px,4vw,56px);background:#ededed}
+.bubble{width:fit-content;max-width:min(76%,720px);padding:10px 14px;margin-bottom:18px;border-radius:7px;line-height:1.65;overflow-wrap:anywhere;word-break:break-word}
+.bubble.human{margin-left:auto;background:#95ec69}
+.bubble:not(.human){background:#fff}
+.bubble pre,.bubble code{white-space:pre-wrap;overflow-wrap:anywhere}
+.compose{padding:12px 24px 14px;background:#f7f7f7}
+.compose textarea{display:block;width:100%;min-height:88px;max-height:190px;resize:none;padding:10px 12px;border:1px solid #d8ded9;border-radius:7px;background:#fff;line-height:1.55;outline:none}
+.compose textarea:focus{border-color:#8bbda1;box-shadow:0 0 0 2px rgba(8,163,87,.08)}
+.compose footer{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-top:9px}
+.compose footer>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.compose footer select,.compose footer label{border:1px solid #dce1dd;border-radius:6px;padding:6px 9px;background:#fff;color:#555}
+.compose .primary{min-width:82px;padding:8px 20px;border-radius:6px;background:#07a653;color:#fff;border:0}
+.compose .primary:hover{background:#078f49}
+.compose .primary:disabled{opacity:.55;cursor:wait}
+.compose .notice{margin-top:7px;color:#999;font-size:11px}
+.chat-scroll{overflow:auto}
+.navitem{min-height:66px}
+@media(max-width:1000px){.wechat-app{grid-template-columns:60px 250px minmax(0,1fr)!important}.body{padding:18px 22px}}
+@media(max-width:720px){.wechat-app{grid-template-columns:54px minmax(0,1fr)!important}.sidebar{display:none}.rail{width:54px}.bubble{max-width:88%}.compose{padding:10px 12px}}
+.logs-panel{width:100%;height:100%;display:flex;flex-direction:column;gap:12px;padding:18px;overflow:hidden}.logs-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:#888;font-size:12px}.logs-toolbar span{margin-right:auto}.logs-list{overflow:auto;display:flex;flex-direction:column;gap:10px}.log-entry{background:#fff;border:1px solid #e7e7e7;border-radius:6px;padding:12px}.log-entry-head{display:flex;justify-content:space-between;gap:12px;color:#555;font-size:12px}.log-entry-head small{color:#999}.log-entry-message,.log-traceback{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 Consolas,monospace;color:#444;margin:8px 0 0}.log-traceback{background:#f7f7f7;padding:10px;border-radius:4px;max-height:260px;overflow:auto}.rail-foot{margin-top:auto;border:0;background:transparent;cursor:pointer}\n</style>
+<style>
+.rail-btn{appearance:none;font-family:inherit}.rail-btn:focus-visible{outline:2px solid #07a653;outline-offset:2px}
+.view-heading{display:flex;align-items:center;justify-content:space-between;margin:0 0 18px}.view-heading h2{font-size:19px;margin:0}.directory-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}.directory-card{display:flex;align-items:center;gap:12px;padding:14px;background:#fff;border:1px solid #e5e5e5;border-radius:9px;min-width:0}.directory-card .chat-avatar{width:44px;height:44px}.directory-card .chat-copy{min-width:0}.directory-card .chat-copy b{font-size:14px}.directory-card .chat-copy small{font-size:11px;color:#888}.directory-card button{margin-left:auto;white-space:nowrap}.file-card{display:flex;align-items:center;gap:12px;padding:13px 15px;background:#fff;border:1px solid #e7e7e7;border-radius:8px;margin-bottom:9px}.file-icon{width:38px;height:42px;display:grid;place-items:center;background:#edf4ef;color:#218653;border-radius:6px;font-size:18px;flex:none}.file-meta{flex:1;min-width:0}.file-meta b{display:block;overflow-wrap:anywhere;font-weight:500}.file-meta small{display:block;color:#888;margin-top:4px}.favorite-star{color:#d89b17}.empty-state{padding:50px 20px;text-align:center;color:#999}.empty-state b{display:block;color:#555;font-size:16px;margin-bottom:8px}
+.logs-panel{width:100%;height:100%;display:flex;flex-direction:column;gap:12px;padding:18px;overflow:hidden}.logs-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:#888;font-size:12px}.logs-toolbar span{margin-right:auto}.logs-list{overflow:auto;display:flex;flex-direction:column;gap:10px}.log-entry{background:#fff;border:1px solid #e7e7e7;border-radius:6px;padding:12px}.log-entry-head{display:flex;justify-content:space-between;gap:12px;color:#555;font-size:12px}.log-entry-head small{color:#999}.log-entry-message,.log-traceback{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 Consolas,monospace;color:#444;margin:8px 0 0}.log-traceback{background:#f7f7f7;padding:10px;border-radius:4px;max-height:260px;overflow:auto}.rail-foot{margin-top:auto;border:0;background:transparent;cursor:pointer}\n</style>
+
 <div class="wechat-app">
+  <aside class="rail" aria-label="主导航">
+    <div class="rail-profile" title="当前用户">我</div>
+    <div class="rail-nav">
+      <button class="rail-btn active" data-rail-tab="chats" title="聊天"><b>▤</b><span>聊天</span></button>
+      <button class="rail-btn" data-rail-tab="contacts" title="联系人"><b>♙</b><span>联系人</span></button>
+      <button class="rail-btn" data-rail-tab="favorites" title="收藏"><b>☆</b><span>收藏</span></button>
+      <button class="rail-btn" data-rail-tab="files" title="文件"><b>▧</b><span>文件</span></button>
+    </div>
+    <button class="rail-btn rail-foot" data-rail-tab="logs" title="查看运行日志"><b>≡</b><span>日志</span></button>
+  </aside>
   <aside class="sidebar">
     <div class="sidebar-head">
       <div><h1>协作空间<span>Agent Team</span></h1><div class="muted">多智能体 · 项目组</div></div>
@@ -67,12 +147,12 @@ html,body{height:100%}.wechat-app{display:grid;grid-template-columns:64px 300px 
   <main class="main">
     <header class="chat-header">
       <div class="head-left"><div class="head-avatar" id="head-avatar">群</div><div><h2 id="title">你的协作空间</h2><div id="subtitle" class="muted">身份长期保留，每个群独立协作。</div></div></div>
-      <div class="actions"><button id="start" hidden>开始任务</button><button id="retry" hidden>立即重连</button><button id="cancel" hidden>停止任务</button></div>
+      <div class="actions"><button id="favorite-toggle" title="收藏当前会话" hidden>☆ 收藏</button><button id="start" hidden>开始任务</button><button id="retry" hidden>立即重连</button><button id="cancel" hidden>停止任务</button></div>
     </header>
     <div id="error" class="error" role="alert"></div><div id="wait"></div>
     <nav class="tabs" id="tabs" hidden><button data-tab="chat" class="active">聊天</button><button data-tab="files">群文件</button><button data-tab="approvals">待确认</button><button data-tab="activity">任务动态</button><button data-tab="assets">共享资产</button><button data-tab="context">上下文</button><button data-tab="memory">个人工作记忆</button></nav>
     <div class="body" id="body"><div class="empty"><h2>让协作在群里发生。</h2><p>选择智能体创建任务群，或让 Lead 为你选择成员。<br>多个群可以同时工作，你也可以随时进入私信。</p></div></div>
-    <div class="compose" id="compose" hidden><textarea id="message" placeholder="输入消息…"></textarea><footer><div><select id="mention"></select> <label>文本附件 <input type="file" id="chat-file"></label><span id="visibility" class="muted" style="margin-left:9px"></span></div><button class="primary" id="send">发送</button></footer><div class="notice">直接发送或 @Lead 可交代文字任务。群附件未指定成员时由 Lead 处理。私聊附件仅双方可见。</div></div>
+    <div class="compose" id="compose" hidden><textarea id="message" placeholder="输入消息…"></textarea><footer><div><select id="mention"></select> <label>文本附件 <input type="file" id="chat-file" accept=".py,.ipynb,.js,.ts,.jsx,.tsx,.html,.css,.json,.md,.txt,.csv,.yml,.yaml,.toml,.sh,.sql,.java,.c,.cpp,.h,.hpp,.go,.rs,.rb,.php,.xml,.log,.r,.m,.swift,.kt,.scala,.pl,.lua,.ps1,.bat,.ini,.cfg,.tex"></label><span id="visibility" class="muted" style="margin-left:9px"></span></div><button class="primary" id="send">发送</button></footer><div class="notice">直接发送或 @Lead 可交代文字任务。群附件未指定成员时由 Lead 处理。私聊附件仅双方可见。</div></div>
   </main>
   <aside class="members-panel">
     <div class="members-head"><div><h2>成员</h2><span id="members-count">当前会话</span></div><button class="icon-btn" id="members-refresh" title="刷新成员">↻</button></div>
@@ -83,39 +163,244 @@ html,body{height:100%}.wechat-app{display:grid;grid-template-columns:64px 300px 
 </div>
 <dialog id="create"><h2>创建任务群</h2><label>群名称（可选）</label><input id="groupTitle" type="text" placeholder="留空时按群成员命名"><label>初始成员（可选）</label><div id="members"></div><div class="notice">Lead 自动加入。留空时加入 engineer、writer 和 researcher。任务需要时 Lead 可邀请好友，创建新身份需你确认。</div><div class="actions" style="justify-content:flex-end;margin-top:22px"><button id="dismiss">取消</button><button id="confirm" class="primary">创建并进入</button></div></dialog>
 <script>
-const token='__TOKEN__';let selected=null,tab='chat',agents=[],groups=[],busy=false,lastRender='',navSignature='',mentionSignature='';
-const $=id=>document.getElementById(id);
-const states={created:'尚未开始',queued:'排队中',running:'执行中',waiting_connection:'等待连接恢复',waiting_human:'等待人类确认',success:'已完成',failure:'未通过验收',needs_attention:'需要处理',interrupted:'已中断',idle:'私信'};
-async function api(action,args={}){const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Agentevo-Token':token},body:JSON.stringify({action,args})});const j=await r.json();if(!r.ok)throw Error(j.error);return j.result}
-function error(e){$('error').textContent=e.message||e;$('error').style.display='block'}
+let token='__TOKEN__';let selected=null,tab='chat',viewMode='chats',agents=[],groups=[],busy=false,lastRender='',navSignature='',mentionSignature='',utilitySelected='';
+let FAVORITES_KEY='agentevo.wechat.favorites.v1';
+function favorites(){try{return JSON.parse(localStorage.getItem(FAVORITES_KEY)||'[]')}catch{return []}}
+function saveFavorites(items){localStorage.setItem(FAVORITES_KEY,JSON.stringify([...new Set(items)]))}
+function favoriteKey(item){return item.kind+':'+item.id}
+function isFavorite(item){return !!item&&favorites().includes(favoriteKey(item))}
+function toggleFavorite(){if(!selected)return;let key=favoriteKey(selected),items=favorites();saveFavorites(items.includes(key)?items.filter(x=>x!==key):[...items,key]);updateFavoriteButton();lastRender=''}
+function updateFavoriteButton(){let b=$('favorite-toggle');if(!b)return;b.hidden=!selected||viewMode!=='chats';b.textContent=isFavorite(selected)?'★ 已收藏':'☆ 收藏';b.classList.toggle('favorite-star',isFavorite(selected))}
+let $=id=>document.getElementById(id);
+function syncModuleLayout(){
+ let app=document.querySelector('.wechat-app');
+ if(app) app.classList.toggle('utility-mode',viewMode!=='chats');
+}
+let states={created:'尚未开始',queued:'排队中',running:'执行中',waiting_connection:'等待连接恢复',waiting_human:'等待人类确认',success:'已完成',failure:'未通过验收',needs_attention:'需要处理',interrupted:'已中断',idle:'私信'};
+async function api(action,args={}){let r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Agentevo-Token':token},body:JSON.stringify({action,args})});let j=await r.json();if(!r.ok)throw Error(j.error);return j.result}
+function error(e){
+ const message=e&&e.message?e.message:String(e||'未知错误');
+ const stack=e&&e.stack?e.stack:'';
+ $('error').textContent=stack?message+'\\n'+stack:message;
+ $('error').style.display='block';
+ console.error('[agentevo workbench]',e);
+}
+window.addEventListener('error',event=>{
+ const err=event.error||new Error(event.message||'浏览器脚本错误');
+ error(err);
+});
+window.addEventListener('unhandledrejection',event=>{
+ error(event.reason instanceof Error?event.reason:new Error(String(event.reason||'异步操作失败')));
+});
 function wrap(fn){return async()=>{try{$('error').style.display='none';await fn()}catch(e){error(e)}}}
 function node(tag,text,cls){let n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function name(id){return agents.find(a=>a.id===id)?.name||id}
  function renderMembers(isGroup,g){
- const host=$('members-list');if(!host)return;const mq=($('members-search')?.value||'').trim().toLowerCase();const raw=isGroup?[g.lead,...g.members]:agents.filter(a=>a.id===selected.agent);const list=raw.filter(p=>!mq||String(p.name||p.id).toLowerCase().includes(mq));
+ let host=$('members-list');if(!host)return;let mq=($('members-search')?.value||'').trim().toLowerCase();let raw=isGroup?[g.lead,...g.members]:agents.filter(a=>a.id===selected.agent);let list=raw.filter(p=>!mq||String(p.name||p.id).toLowerCase().includes(mq));
  $('members-count').textContent=isGroup?list.length+' 位成员':'私信身份';host.replaceChildren();
- for(const p of list){let b=document.createElement('button');b.type='button';b.className='member-row '+(p.id.startsWith('worker')?'worker':'');let av=node('span',String(p.name||p.id).slice(0,1),'mini-avatar');let copy=node('div',undefined,'member-copy');copy.append(node('b',p.name||p.id),node('small',p.relationship==='friend'?'固定身份':p.id.startsWith('worker')?'任务级 Worker':'协作成员'));b.append(av,copy,node('span',undefined,'role-dot'));b.onclick=wrap(async()=>{let d=await api('open_direct',{agent_id:p.id});await choose({id:d.id,kind:'direct',agent:p.id})});host.append(b)}
+ for(let p of list){let b=document.createElement('button');b.type='button';b.className='member-row '+(p.id.startsWith('worker')?'worker':'');let av=node('span',String(p.name||p.id).slice(0,1),'mini-avatar');let copy=node('div',undefined,'member-copy');copy.append(node('b',p.name||p.id),node('small',p.relationship==='friend'?'固定身份':p.id.startsWith('worker')?'任务级 Worker':'协作成员'));b.append(av,copy,node('span',undefined,'role-dot'));b.onclick=wrap(async()=>{let d=await api('open_direct',{agent_id:p.id});await choose({id:d.id,kind:'direct',agent:p.id})});host.append(b)}
 }
-function button(text,fn){const b=node('button',text);b.onclick=wrap(fn);return b}
-async function choose(value){selected=value;tab='chat';lastRender='';$('message').value='';$('chat-file').value='';await refresh()}
-async function refresh(){if(busy)return;busy=true;try{
+function button(text,fn){let b=node('button',text);b.onclick=wrap(fn);return b}
+async function choose(value){viewMode='chats';syncModuleLayout();selected=value;tab='chat';lastRender='';$('message').value='';$('chat-file').value='';await refresh()}
+async function renderUtilityView(){
+ syncModuleLayout();
+ let body=$('body');
+ body.replaceChildren();
+ $('tabs').hidden=true;$('compose').hidden=true;$('start').hidden=true;
+ $('retry').hidden=true;$('cancel').hidden=true;$('wait').style.display='none';
+ $('favorite-toggle').hidden=true;
+ $('title').textContent=({contacts:'联系人',favorites:'收藏',files:'文件',logs:'运行日志'}[viewMode]||'聊天');
+ $('subtitle').textContent=({
+  contacts:'通讯录 · 所有可私信的智能体',
+  favorites:'收藏的会话和内容',
+  files:'工作空间中的文件与交付成果'
+ }[viewMode]||'');
+ document.querySelectorAll('[data-rail-tab]').forEach(b=>b.classList.toggle('active',b.dataset.railTab===viewMode));
+
+ let shell=node('div',undefined,'wechat-module');
+ let listPane=node('section',undefined,'module-list-pane');
+ let detail=node('section',undefined,'module-detail-pane');
+ let listHead=node('div',undefined,'module-list-head');
+ let listTitle=node('b',({contacts:'联系人',favorites:'收藏',files:'文件'}[viewMode]));
+ let search=node('input');search.className='module-search';
+ search.placeholder=({contacts:'搜索联系人',favorites:'搜索收藏',files:'搜索文件'}[viewMode]);
+ listHead.append(listTitle,search);listPane.append(listHead);
+ let list=node('div',undefined,'module-list');listPane.append(list);
+ shell.append(listPane,detail);body.append(shell);
+
+ let showEmpty=(title,desc)=>{
+  detail.replaceChildren();
+  let empty=node('div',undefined,'module-empty');
+  empty.append(node('div','☘','module-empty-icon'),node('b',title),node('p',desc));
+  detail.append(empty);
+ };
+ let makeAvatar=(letter,cls='')=>node('span',letter,'module-avatar '+cls);
+ let setActive=(id)=>{utilitySelected=id;list.querySelectorAll('.module-row').forEach(r=>r.classList.toggle('active',r.dataset.key===id));};
+ let action=(label,fn,primary=false)=>{
+  let b=button(label,fn);b.className=primary?'module-action primary':'module-action';return b;
+ };
+
+ if(viewMode==='logs'){
+  listPane.hidden=true;shell.style.gridTemplateColumns='minmax(0,1fr)';
+  let result=await api('logs',{limit:300});
+  let logPanel=node('div',undefined,'logs-panel');
+  let toolbar=node('div',undefined,'logs-toolbar');
+  let refreshBtn=action('刷新日志',()=>renderUtilityView(),true);
+  let copyBtn=action('复制日志',()=>navigator.clipboard?.writeText((result.items||[]).map(x=>JSON.stringify(x)).join('\\n')));
+  toolbar.append(node('span',`最近 ${result.count||0} 条 · ${result.path||''}`),refreshBtn,copyBtn);
+  let logList=node('div',undefined,'logs-list');
+  let filter=node('input');filter.className='module-search';filter.placeholder='搜索日志（错误类型、文件名、阶段）';
+  let drawLogs=(q='')=>{
+   logList.replaceChildren();
+   let rows=(result.items||[]).filter(x=>JSON.stringify(x).toLowerCase().includes(q.toLowerCase()));
+   for(let item of rows){
+    let card=node('article',undefined,'log-entry');
+    let head=node('div',undefined,'log-entry-head');
+    head.append(node('b',`${item.kind||'event'} · ${item.stage||item.phase||''}`),node('small',item.at||''));
+    let message=node('pre',item.message||item.exception_type||item.raw||JSON.stringify(item,null,2),'log-entry-message');
+    card.append(head,message);
+    if(item.traceback){let pre=node('pre',item.traceback,'log-traceback');card.append(pre)}
+    logList.append(card);
+   }
+   if(!rows.length)logList.append(node('div','没有匹配的日志','module-list-empty'));
+  };
+  filter.addEventListener('input',()=>drawLogs(filter.value));
+  logPanel.append(toolbar,filter,logList);detail.replaceChildren(logPanel);
+ }else if(viewMode==='contacts'){
+  let active=agents.find(a=>a.id===utilitySelected)||agents[0];
+  utilitySelected=active?.id||'';
+  let drawList=(query='')=>{
+   list.replaceChildren();
+   let filtered=agents.filter(a=>(a.name+' '+a.id).toLowerCase().includes(query.toLowerCase()));
+   for(let a of filtered){
+    let row=node('button',undefined,'module-row');row.type='button';row.dataset.key=a.id;
+    row.append(makeAvatar(String(a.name||a.id).slice(0,1),'agent'));
+    let copy=node('div',undefined,'module-row-copy');
+    copy.append(node('b',a.name||a.id),node('small',a.relationship==='friend'?'联系人':'智能体'));
+    row.append(copy);row.classList.toggle('active',a.id===utilitySelected);
+    row.onclick=()=>{setActive(a.id);active=a;drawDetail(a)};
+    list.append(row);
+   }
+   if(!filtered.length)list.append(node('div','没有找到联系人','module-list-empty'));
+  };
+  let drawDetail=(a)=>{
+   detail.replaceChildren();
+   if(!a){showEmpty('选择一个联系人','从左侧选择智能体，查看资料或发起私聊。');return;}
+   let profile=node('div',undefined,'contact-profile');
+   profile.append(makeAvatar(String(a.name||a.id).slice(0,1),'large agent'));
+   let nameBlock=node('div',undefined,'contact-name');
+   nameBlock.append(node('h2',a.name||a.id),node('p',a.relationship==='friend'?'已添加到通讯录':'智能体 · 可以发起私聊'));
+   profile.append(nameBlock);detail.append(profile);
+   let info=node('div',undefined,'contact-info');
+   for(let [k,v] of [['备注',a.name||a.id],['智能体 ID',a.id],['关系',a.relationship==='friend'?'联系人':'其他智能体']]){
+    let line=node('div',undefined,'contact-info-row');line.append(node('span',k),node('b',String(v)));info.append(line);
+   }
+   detail.append(info);
+   let actions=node('div',undefined,'contact-actions');
+   actions.append(action('发消息',async()=>{let d=await api('open_direct',{agent_id:a.id});viewMode='chats';await choose({id:d.id,kind:'direct',agent:a.id})},true));
+   actions.append(action(a.relationship==='friend'?'删除联系人':'添加到通讯录',async()=>{await api('friend',{agent_id:a.id,is_friend:a.relationship!=='friend'});await refresh()}));
+   detail.append(actions);
+  };
+  drawList();drawDetail(active);
+  search.addEventListener('input',()=>drawList(search.value));
+  if(!agents.length)showEmpty('暂无联系人','当前工作空间还没有可用智能体。');
+ }else if(viewMode==='favorites'){
+  let direct=await api('direct');
+  let items=favorites();
+  let entries=[];
+  for(let key of items){
+   let [kind,...rest]=key.split(':');let id=rest.join(':');
+   if(kind==='group'){let g=groups.find(x=>x.id===id);if(g)entries.push({key,kind,id,title:g.title,sub:'群聊 · '+(states[g.state]||g.state),avatar:'群',data:g})}
+   else if(kind==='direct'){let d=direct.find(x=>x.id===id);if(d){let a=agents.find(x=>x.id===d.agent_id);entries.push({key,kind,id,title:a?.name||d.agent_id,sub:'私信',avatar:String(a?.name||d.agent_id).slice(0,1),data:d,agent:a})}}
+  }
+  let drawDetail=(e)=>{
+   detail.replaceChildren();
+   if(!e){showEmpty('选择一项收藏','收藏的群聊和私信会显示在这里。');return;}
+   let profile=node('div',undefined,'contact-profile');
+   profile.append(makeAvatar(e.avatar,'large '+(e.kind==='direct'?'agent':'')));
+   let nameBlock=node('div',undefined,'contact-name');nameBlock.append(node('h2',e.title),node('p',e.sub));profile.append(nameBlock);detail.append(profile);
+   let info=node('div',undefined,'contact-info');
+   for(let [k,v] of [['类型',e.kind==='group'?'群聊':'智能体私信'],['名称',e.title],['标识',e.id]]){
+    let line=node('div',undefined,'contact-info-row');line.append(node('span',k),node('b',v));info.append(line);
+   }
+   detail.append(info);
+   let actions=node('div',undefined,'contact-actions');
+   actions.append(action('打开会话',async()=>{viewMode='chats';if(e.kind==='group')await choose({id:e.id,kind:'group'});else await choose({id:e.id,kind:'direct',agent:e.data.agent_id})},true));
+   actions.append(action('取消收藏',()=>{saveFavorites(favorites().filter(x=>x!==e.key));utilitySelected='';renderUtilityView()}));
+   detail.append(actions);
+  };
+  let drawList=(query='')=>{
+   list.replaceChildren();
+   let filtered=entries.filter(e=>(e.title+' '+e.sub).toLowerCase().includes(query.toLowerCase()));
+   for(let e of filtered){
+    let row=node('button',undefined,'module-row');row.type='button';row.dataset.key=e.key;
+    row.append(makeAvatar(e.avatar,e.kind==='direct'?'agent':''));let copy=node('div',undefined,'module-row-copy');
+    copy.append(node('b',e.title),node('small',e.sub));row.append(copy);
+    row.classList.toggle('active',e.key===utilitySelected);
+    row.onclick=()=>{setActive(e.key);drawDetail(e)};list.append(row);
+   }
+   if(!filtered.length)list.append(node('div','暂无收藏内容','module-list-empty'));
+  };
+  let active=entries.find(e=>e.key===utilitySelected)||entries[0];utilitySelected=active?.key||'';
+  drawList();drawDetail(active);search.addEventListener('input',()=>drawList(search.value));
+ }else if(viewMode==='files'){
+  let all=[];
+  for(let g of groups){try{let fs=await allFiles(g.id);all.push(...fs.map(f=>({...f,group_title:g.title,group_id:g.id}))) }catch(e){}}
+  all.sort((a,b)=>(b.path||'').localeCompare(a.path||''));
+  let drawDetail=(f)=>{
+   detail.replaceChildren();
+   if(!f){showEmpty('选择一个文件','工作空间中的输入文件、代码文件和交付成果会显示在这里。');return;}
+   let preview=node('div',undefined,'file-preview');
+   preview.append(node('div',({'.py':'PY','.ipynb':'NB','.js':'JS','.ts':'TS','.pdf':'PDF','.docx':'W','.xlsx':'XLS'}[('.'+(f.name||f.path).split('.').pop().toLowerCase())]||'FILE'),'file-preview-icon'));
+   preview.append(node('h2',f.name||f.path.split('/').pop()),node('p',f.group_title||f.group_id));
+   detail.append(preview);
+   let info=node('div',undefined,'contact-info');
+   for(let [k,v] of [['文件名',f.name||f.path.split('/').pop()],['所属群聊',f.group_title||f.group_id],['类型',f.kind||'文件'],['大小',formatBytes(f.size)],['路径',f.path]]){
+    let line=node('div',undefined,'contact-info-row');line.append(node('span',k),node('b',String(v)));info.append(line);
+   }
+   detail.append(info);
+   let actions=node('div',undefined,'contact-actions');actions.append(action('下载文件',()=>download(f.group_id,f),true));
+   if(selected?.kind==='group'&&selected.id===f.group_id)actions.append(action('在聊天中查看',async()=>{viewMode='chats';await choose(selected)}));
+   detail.append(actions);
+  };
+  let drawList=(query='')=>{
+   list.replaceChildren();
+   let filtered=all.filter(f=>((f.name||f.path)+' '+(f.group_title||'')).toLowerCase().includes(query.toLowerCase()));
+   for(let f of filtered){
+    let key=f.group_id+':'+f.id;let row=node('button',undefined,'module-row file-module-row');row.type='button';row.dataset.key=key;
+    let ext=(f.name||f.path).split('.').pop().toUpperCase().slice(0,4);
+    row.append(makeAvatar(ext,'file-type'));let copy=node('div',undefined,'module-row-copy');
+    copy.append(node('b',f.name||f.path.split('/').pop()),node('small',(f.group_title||f.group_id)+' · '+formatBytes(f.size)));
+    row.append(copy);row.classList.toggle('active',key===utilitySelected);
+    row.onclick=()=>{setActive(key);drawDetail(f)};list.append(row);
+   }
+   if(!filtered.length)list.append(node('div','没有找到文件','module-list-empty'));
+  };
+  let active=all.find(f=>f.group_id+':'+f.id===utilitySelected)||all[0];
+  utilitySelected=active?active.group_id+':'+active.id:'';
+  drawList();drawDetail(active);search.addEventListener('input',()=>drawList(search.value));
+ }
+}
+function formatBytes(n){if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';return (n/1048576).toFixed(2)+' MB'}
+async function refresh(){if(busy)return;busy=true;syncModuleLayout();try{
  [agents,groups]=await Promise.all([api('agents'),api('groups')]);
  if($('group-count'))$('group-count').textContent=groups.length;
- const q=($('search')?.value||'').trim().toLowerCase();const ns=JSON.stringify([groups,agents,selected,q]);if(ns!==navSignature){navSignature=ns;
+ let q=($('search')?.value||'').trim().toLowerCase();let ns=JSON.stringify([groups,agents,selected,q]);if(ns!==navSignature){navSignature=ns;
  $('groups').replaceChildren(...groups.filter(g=>!q||String(g.title).toLowerCase().includes(q)).map(g=>{let b=button('',()=>choose({id:g.id,kind:'group'}));b.className='navitem'+(selected?.id===g.id?' active':'');let copy=node('div',undefined,'chat-copy');copy.append(node('b','# '+g.title),node('small',states[g.state]||g.state));b.append(node('span',String(g.title||'群').slice(0,1),'chat-avatar'),copy);return b}));
  $('agents').replaceChildren(...agents.filter(a=>!q||String(a.name).toLowerCase().includes(q)).map(a=>{let b=button('',async()=>{let d=await api('open_direct',{agent_id:a.id});await choose({id:d.id,kind:'direct',agent:a.id})});b.className='navitem'+(selected?.agent===a.id?' active':'');let copy=node('div',undefined,'chat-copy');copy.append(node('b',a.name),node('small',a.relationship==='friend'?'好友':'其他智能体 · 可私信'));b.append(node('span',String(a.name||'A').slice(0,1),'chat-avatar agent'),copy);return b}));
  }
- if(!selected)return;const snapshot=selected.id;const isGroup=selected.kind==='group',g=groups.find(g=>g.id===snapshot);
- $('title').textContent=isGroup?g.title:'与 '+name(selected.agent)+' 的私信';$('subtitle').textContent=isGroup?(states[g.state]+' · '+g.members.map(p=>p.name).join('、')):'同一位智能体 · 可以回忆自己在各群的工作，私信不向群内广播';
+ if(viewMode!=='chats'){await renderUtilityView();return;}
+ if(!selected)return;let snapshot=selected.id;let isGroup=selected.kind==='group',g=groups.find(g=>g.id===snapshot);
+ updateFavoriteButton();$('title').textContent=isGroup?g.title:'与 '+name(selected.agent)+' 的私信';$('subtitle').textContent=isGroup?(states[g.state]+' · '+g.members.map(p=>p.name).join('、')):'同一位智能体 · 可以回忆自己在各群的工作，私信不向群内广播';
  $('tabs').hidden=false;document.querySelectorAll('[data-tab]').forEach(b=>b.hidden=isGroup? !['chat','files','approvals','activity','assets','context'].includes(b.dataset.tab):!['chat','memory'].includes(b.dataset.tab));$('compose').hidden=tab!=='chat';$('start').hidden=!isGroup||g.state!=='created';$('cancel').hidden=!isGroup||!['running','queued','waiting_connection','waiting_human'].includes(g.state);
- const waiting=await api('waiting',{gid:snapshot});$('retry').hidden=!waiting.some(w=>w.kind==='waiting_connection');$('wait').style.display=waiting.length?'block':'none';$('wait').textContent=waiting.map(w=>w.kind==='waiting_connection'?'连接中断，正在重试；已完成工具不会重跑':'有待处理的人类确认请求').join(' · ');
+ let waiting=await api('waiting',{gid:snapshot});$('retry').hidden=!waiting.some(w=>w.kind==='waiting_connection');$('wait').style.display=waiting.length?'block':'none';$('wait').textContent=waiting.map(w=>w.kind==='waiting_connection'?'连接中断，正在重试；已完成工具不会重跑':'有待处理的人类确认请求').join(' · ');
  $('start').disabled=isGroup&&!g.goal;
  if(isGroup && g.state==='created') $('subtitle').textContent += ' · '+(g.goal?.slice(0,160)||'等待发布任务');
  $('mention').hidden=!isGroup;$('visibility').textContent=isGroup?'全群可见，包括 @ 消息':'仅当前私信可见';
  renderMembers(isGroup,g);
  if(isGroup&&mentionSignature!==JSON.stringify([snapshot,g.members])){mentionSignature=JSON.stringify([snapshot,g.members]);let old=$('mention').value;let choices=[{id:'team',name:'直接发言 · Lead 回应'},g.lead,...g.members];$('mention').replaceChildren(...choices.map(p=>{let o=node('option',p.id==='team'?p.name:'@ '+p.name);o.value=p.id;return o}));if(choices.some(p=>p.id===old))$('mention').value=old}
  document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
- document.querySelectorAll('[data-rail-tab]').forEach(b=>b.classList.toggle('active',b.dataset.railTab===tab));
+ document.querySelectorAll('[data-rail-tab]').forEach(b=>b.classList.toggle('active',b.dataset.railTab===viewMode));
  let data;
  if(tab==='chat')data=await allMessages(isGroup,snapshot);
  else if(tab==='files')data=await allFiles(snapshot);
@@ -125,11 +410,11 @@ async function refresh(){if(busy)return;busy=true;try{
  else if(tab==='memory')data=await api('memory',{agent_id:selected.agent});
  else data=await allEvents(snapshot);
  if(selected?.id!==snapshot)return;
- const signature=JSON.stringify([snapshot,tab,data]);if(signature===lastRender)return;lastRender=signature;
- const body=$('body');let atEnd=body.scrollHeight-body.scrollTop-body.clientHeight<100;body.replaceChildren();
- if(tab==='chat'){for(const m of data){let b=node('div',undefined,'bubble'+(m.sender==='human'?' human':''));b.id='msg-'+m.sequence;let who=m.sender==='human'?'你':name(m.sender);if(m.kind==='task'||m.is_task)who+=' · 发布任务';if(m.kind==='mention')who+=' → @'+name(m.target)+'（全群可见）';b.append(node('div',who,'sender'),node('div',m.text,'text'));if(m.file){
+ let signature=JSON.stringify([snapshot,tab,data]);if(signature===lastRender)return;lastRender=signature;
+ let body=$('body');let atEnd=body.scrollHeight-body.scrollTop-body.clientHeight<100;body.replaceChildren();
+ if(tab==='chat'){for(let m of data){let b=node('div',undefined,'bubble'+(m.sender==='human'?' human':''));b.id='msg-'+m.sequence;let who=m.sender==='human'?'你':name(m.sender);if(m.kind==='task'||m.is_task)who+=' · 发布任务';if(m.kind==='mention')who+=' → @'+name(m.target)+'（全群可见）';b.append(node('div',who,'sender'),node('div',m.text,'text'));if(m.file){
   if(m.source_message)b.append(button('查看原消息 · '+m.file.name,()=>{
-    const origin=$('msg-'+m.source_message);
+    let origin=$('msg-'+m.source_message);
     if(origin)origin.scrollIntoView({block:'center'});else return download(snapshot,m.file)
   }));
   else b.append(button('下载 · '+m.file.name,()=>download(snapshot,m.file)));
@@ -149,11 +434,11 @@ $('new').onclick=()=>{$('members').replaceChildren(...agents.filter(a=>a.id!=='l
 $('dismiss').onclick=()=>$('create').close();
 $('confirm').onclick=wrap(async()=>{let members=[...document.querySelectorAll('#members input:checked')].map(i=>i.value);let g=await api('create',{title:$('groupTitle').value||null,members});$('create').close();await choose({id:g.id,kind:'group'})});
 $('send').onclick=wrap(async()=>{
- const conversation=selected, text=$('message').value, picked=$('chat-file').files[0], mention=$('mention').value;
+ let conversation=selected, text=$('message').value, picked=$('chat-file').files[0], mention=$('mention').value;
  if(!text.trim()&&!picked)return;
  $('send').disabled=true;
  try {
-   const args={text};
+   let args={text};
    if(picked){
      if(picked.size>8*1024*1024)throw Error('文本附件上限为 8 MiB');
      let content;
@@ -167,11 +452,131 @@ $('send').onclick=wrap(async()=>{
    await refresh();
  } finally {$('send').disabled=false}
 });
+
+// Enter sends; Shift+Enter inserts a newline. Ignore IME confirmation keystrokes.
+$('message').addEventListener('keydown',event=>{
+ if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){
+   event.preventDefault();
+   $('send').click();
+ }
+});
+$('message').addEventListener('input',()=>{
+ let el=$('message');
+ el.style.height='auto';
+ el.style.height=Math.min(el.scrollHeight,190)+'px';
+});
 $('start').onclick=wrap(async()=>{await api('start',{group_id:selected.id});await refresh()});$('retry').onclick=wrap(()=>api('retry',{gid:selected.id}));$('cancel').onclick=wrap(()=>api('cancel',{gid:selected.id}));
 for(let b of document.querySelectorAll('[data-tab]'))b.onclick=wrap(async()=>{tab=b.dataset.tab;lastRender='';await refresh()});
 $('search').oninput=()=>{navSignature='';refresh()};
-$('members-search').oninput=()=>{const g=groups.find(x=>x.id===selected?.id);if(selected?.kind==='group'&&g)renderMembers(true,g);};
+$('members-search').oninput=()=>{let g=groups.find(x=>x.id===selected?.id);if(selected?.kind==='group'&&g)renderMembers(true,g);};
 $('members-refresh').onclick=wrap(()=>refresh());
 refresh();setInterval(refresh,2000);
-for(let b of document.querySelectorAll('[data-rail-tab]'))b.onclick=wrap(async()=>{tab=b.dataset.railTab;lastRender='';await refresh()});
-</script></html>
+$('favorite-toggle').onclick=wrap(async()=>{toggleFavorite();await refresh()});
+
+let railNav=document.querySelector('.rail');
+if(railNav){
+ railNav.addEventListener('click',async event=>{
+   let button=event.target.closest('[data-rail-tab]');
+   if(!button||!railNav.contains(button))return;
+   event.preventDefault();
+   event.stopPropagation();
+   let next=button.dataset.railTab;
+   if(!['chats','contacts','favorites','files','logs'].includes(next))return;
+   viewMode=next;lastRender='';syncModuleLayout();
+   document.querySelectorAll('[data-rail-tab]').forEach(b=>b.classList.toggle('active',b===button));
+   try{
+     if(next==='chats'){
+       $('tabs').hidden=false;
+       $('compose').hidden=!selected||tab!=='chat';
+       $('start').hidden=true;$('retry').hidden=true;$('cancel').hidden=true;
+       await refresh();
+     }else{
+       await renderUtilityView();
+     }
+   }catch(e){error(e)}
+ },true);
+}
+
+</script>
+<style id="utility-mode-hard-hide">
+/* Utility modules (contacts/favorites/files/logs) must never show chat workspace sidebar. */
+.wechat-app.utility-mode > .sidebar { display: none !important; }
+.wechat-app.utility-mode { grid-template-columns: 66px minmax(0, 1fr) !important; }
+.wechat-app.utility-mode > .main { grid-column: 2 !important; min-width: 0; }
+</style>
+</html>
+
+<style id="functional-navigation-fix">
+.wechat-app{grid-template-columns:66px 300px minmax(0,1fr)!important}.wechat-app.utility-mode{grid-template-columns:66px minmax(0,1fr)!important}.wechat-app.utility-mode>.sidebar{display:none!important}
+.rail{display:flex!important;position:relative;z-index:20;pointer-events:auto}
+.rail-nav{display:flex;flex-direction:column;gap:10px;pointer-events:auto}
+.rail-btn{position:relative;z-index:21;pointer-events:auto;cursor:pointer}
+.main,.sidebar{min-width:0}
+.utility-view{display:block}
+.logs-panel{width:100%;height:100%;display:flex;flex-direction:column;gap:12px;padding:18px;overflow:hidden}.logs-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:#888;font-size:12px}.logs-toolbar span{margin-right:auto}.logs-list{overflow:auto;display:flex;flex-direction:column;gap:10px}.log-entry{background:#fff;border:1px solid #e7e7e7;border-radius:6px;padding:12px}.log-entry-head{display:flex;justify-content:space-between;gap:12px;color:#555;font-size:12px}.log-entry-head small{color:#999}.log-entry-message,.log-traceback{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 Consolas,monospace;color:#444;margin:8px 0 0}.log-traceback{background:#f7f7f7;padding:10px;border-radius:4px;max-height:260px;overflow:auto}.rail-foot{margin-top:auto;border:0;background:transparent;cursor:pointer}\n</style>
+
+<style id="wechat-desktop-polish">
+:root{font-family:"Microsoft YaHei","PingFang SC",Arial,sans-serif;color:#222;background:#ededed}
+body{background:#ededed}
+.wechat-app{grid-template-columns:66px 300px minmax(0,1fr)!important;background:#ededed}
+.rail{background:#e7e7e7!important;border-right:1px solid #d6d6d6!important}
+.rail-profile{background:#c9d8cf!important;color:#fff!important;border-radius:7px!important}
+.rail-btn{color:#777!important;border-radius:5px!important}
+.rail-btn.active{background:#d7d7d7!important;color:#07a653!important}
+.sidebar{background:#f7f7f7!important;border-right:1px solid #d9d9d9!important}
+.sidebar-head{background:#f7f7f7!important}
+.search-box{background:#ededed!important;border-radius:5px!important}
+.navitem{border-radius:4px!important}
+.navitem.active{background:#dedede!important;box-shadow:none!important}
+.main{background:#ededed!important}
+.chat-header{background:#f7f7f7!important;border-bottom:1px solid #dedede!important}
+.tabs{background:#f7f7f7!important}
+.tabs button.active{color:#07a653!important;border-bottom-color:#07a653!important}
+.body{background:#ededed!important;padding:0!important;min-height:0}
+.bubble{max-width:min(68%,760px)!important;border:0!important;border-radius:7px!important;box-shadow:none!important}
+.bubble.human{background:#95ec69!important}
+.bubble:not(.human){background:#fff!important}
+.compose{background:#f7f7f7!important;border-top:1px solid #dcdcdc!important}
+.compose textarea{border:1px solid #ddd!important;border-radius:5px!important}
+.compose .primary{background:#07c160!important;border-radius:4px!important}
+.wechat-module{height:100%;min-height:0;display:grid;grid-template-columns:300px minmax(0,1fr);background:#ededed}
+.module-list-pane{background:#f7f7f7;border-right:1px solid #ddd;min-width:0;display:flex;flex-direction:column}
+.module-list-head{height:62px;flex:none;padding:0 18px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #e5e5e5}
+.module-list-head>b{font-size:16px;font-weight:500;white-space:nowrap}
+.module-search{width:100%;min-width:0;height:30px;padding:4px 9px;border:0;border-radius:4px;background:#ededed;outline:none;font-size:12px}
+.module-list{overflow:auto;flex:1}
+.module-row{width:100%;min-height:66px;display:flex;align-items:center;gap:11px;padding:10px 14px;border:0;border-radius:0;background:transparent;text-align:left;color:#222}
+.module-row:hover{background:#eee}
+.module-row.active{background:#dedede}
+.module-avatar{width:42px;height:42px;flex:none;display:grid;place-items:center;border-radius:5px;background:#d8e5f3;color:#4a7198;font-weight:600;font-size:16px}
+.module-avatar.agent{background:#dce8f7;color:#52779c}
+.module-avatar.large{width:76px;height:76px;font-size:26px;border-radius:6px}
+.module-avatar.file-type{font-size:11px;background:#e6eee9;color:#16864d}
+.module-row-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.module-row-copy b{font-weight:400;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.module-row-copy small{font-size:12px;color:#999;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.module-list-empty{padding:30px 15px;text-align:center;color:#aaa;font-size:13px}
+.module-detail-pane{min-width:0;overflow:auto;background:#ededed;position:relative}
+.contact-profile{display:flex;align-items:center;gap:20px;max-width:620px;margin:70px auto 34px;padding:0 30px 28px;border-bottom:1px solid #ddd}
+.contact-name h2{font-size:22px;font-weight:500;margin:0 0 8px}
+.contact-name p{margin:0;color:#999;font-size:13px}
+.contact-info{max-width:620px;margin:0 auto;padding:0 30px}
+.contact-info-row{min-height:48px;display:grid;grid-template-columns:100px minmax(0,1fr);align-items:center;border-bottom:1px solid #e1e1e1;font-size:13px}
+.contact-info-row>span{color:#999}
+.contact-info-row>b{font-weight:400;overflow-wrap:anywhere}
+.contact-actions{display:flex;justify-content:center;gap:14px;margin:38px auto 30px}
+.module-action{min-width:110px;border:1px solid #d8d8d8;border-radius:4px;background:#f7f7f7;color:#333;padding:9px 18px}
+.module-action:hover{background:#e5e5e5}
+.module-action.primary{background:#07c160;border-color:#07c160;color:white}
+.module-action.primary:hover{background:#06ad56}
+.module-empty{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);text-align:center;color:#aaa;width:min(360px,80%)}
+.module-empty-icon{font-size:36px;color:#c5c5c5;margin-bottom:12px}
+.module-empty b{display:block;color:#888;font-weight:400;margin-bottom:8px}
+.module-empty p{font-size:12px;line-height:1.8;margin:0}
+.file-preview{max-width:620px;margin:65px auto 32px;text-align:center;padding:0 24px 28px;border-bottom:1px solid #ddd}
+.file-preview-icon{width:76px;height:90px;display:grid;place-items:center;margin:0 auto 18px;background:#fff;border:1px solid #ddd;border-radius:5px;color:#16864d;font-size:19px;font-weight:600}
+.file-preview h2{font-size:18px;font-weight:500;overflow-wrap:anywhere}
+.file-preview p{color:#999;font-size:13px}
+@media(max-width:900px){.wechat-module{grid-template-columns:240px minmax(0,1fr)}.contact-profile,.contact-info{margin-left:18px;margin-right:18px}.module-list-head{padding:0 12px}}
+@media(max-width:620px){.wechat-module{grid-template-columns:190px minmax(0,1fr)}.module-row{padding:8px}.module-avatar{width:34px;height:34px}.contact-profile{margin-top:35px;padding:0 8px 20px;gap:12px}.contact-info{padding:0 8px}.contact-actions{flex-wrap:wrap}}
+.logs-panel{width:100%;height:100%;display:flex;flex-direction:column;gap:12px;padding:18px;overflow:hidden}.logs-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:#888;font-size:12px}.logs-toolbar span{margin-right:auto}.logs-list{overflow:auto;display:flex;flex-direction:column;gap:10px}.log-entry{background:#fff;border:1px solid #e7e7e7;border-radius:6px;padding:12px}.log-entry-head{display:flex;justify-content:space-between;gap:12px;color:#555;font-size:12px}.log-entry-head small{color:#999}.log-entry-message,.log-traceback{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 Consolas,monospace;color:#444;margin:8px 0 0}.log-traceback{background:#f7f7f7;padding:10px;border-radius:4px;max-height:260px;overflow:auto}.rail-foot{margin-top:auto;border:0;background:transparent;cursor:pointer}\n</style>

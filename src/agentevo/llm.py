@@ -234,6 +234,16 @@ class HKGAILLM(DeepSeekLLM):
             raise MissingAPIKey(
                 "HKGAILLM needs an API key: pass api_key= or set HKGAI_API_KEY"
             )
+        # The course gateway can take longer to return source-code analysis.
+        # Keep this configurable while using a safer default than the generic
+        # 60-second timeout inherited from DeepSeekLLM.
+        timeout_value = os.environ.get("HKGAI_TIMEOUT_SECONDS", "300").strip()
+        try:
+            configured_timeout = float(timeout_value)
+        except (TypeError, ValueError):
+            configured_timeout = 300.0
+        if configured_timeout > 0:
+            self.timeout = configured_timeout
 
     native_tools: bool = True
 

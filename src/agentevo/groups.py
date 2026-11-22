@@ -24,7 +24,7 @@ from .chat_files import discuss_file
 from .recovery import Runtime, RecoveringModel, GroupInterrupted
 from .llm import HKGAILLM, Message
 from .protocol import obj, S, loads
-from .diagnostics import complete
+from .diagnostics import complete, Diagnostics
 
 
 class GroupService:
@@ -32,6 +32,7 @@ class GroupService:
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.db = self.root / 'catalog.sqlite3'
+        self.chat_diagnostics = Diagnostics(self.root / 'diagnostics' / 'chat')
         self.model_factory = model_factory or (lambda group_id, agent_id: HKGAILLM())
         self.human_factory = human_factory or (lambda gid: GroupHumanChannel(self,gid))
         if retry_initial < 0 or retry_max < retry_initial:
@@ -588,7 +589,7 @@ class GroupService:
             if latest.get('file'):
                 file = latest['file']
                 context = {"identity": profile['name'], "private_history": history, "filename": file['name']}
-                raw = discuss_file(model, self._read_input(cid,file['id']), context)['text']
+                raw = discuss_file(model, self._read_input(cid,file['id']), context, diagnostics=self.chat_diagnostics)['text']
             else:
                 raw = model.complete(messages)
             if self._needs_chat_fallback(raw):
@@ -601,6 +602,8 @@ class GroupService:
         except GroupInterrupted:
             self._state(cid,'interrupted');raise
         except Exception as exc:
+            self.chat_diagnostics.write('exception', stage='direct_reply', chat_id=cid, agent_id=aid,
+                exception_type=type(exc).__name__, message=str(exc), traceback=__import__('traceback').format_exc())
             self._state(cid,'needs_attention');self._event(cid,dict(kind='private_error',error_type=type(exc).__name__))
             raise
 
@@ -702,6 +705,8 @@ class GroupService:
             return payload
         except GroupInterrupted:raise
         except Exception as exc:
+            self.chat_diagnostics.write('exception', stage='group_reply', group_id=gid, agent_id=aid,
+                exception_type=type(exc).__name__, message=str(exc), traceback=__import__('traceback').format_exc())
             self._event(gid,dict(kind='group_reply_error',agent_id=aid,error_type=type(exc).__name__))
             if history and (history[-1].get('file') or history[-1].get('can_set_goal')):
                 with self._connect() as db:
@@ -721,7 +726,7 @@ class GroupService:
             "caption": source['text'], "filename": file['name'], "events": self._recent_events(gid),
         }
         decision = discuss_file(model, self._read_input(gid, file['id']), context,
-                                recipients=members if routing else None)
+                                recipients=members if routing else None, diagnostics=self.chat_diagnostics)
         origin = source.get('source_message', source['sequence'])
         action = decision['action']
         targets = decision['recipients'] if action == 'reference' else []
@@ -1037,7 +1042,22 @@ class GroupService:
     def _read_input(self,gid,fid):
         path=self._file_path(gid,fid)
         if path.stat().st_size>8*1024*1024:raise ValueError('input too large')
-        return path.read_text(encoding='utf-8-sig')
+        data = path.read_bytes()
+        # Python source may declare its own encoding (PEP 263); other common
+        # Windows source files may be GBK/CP936. Never silently replace bytes.
+        if path.suffix.lower() == '.py':
+            import io, tokenize
+            try:
+                encoding, _ = tokenize.detect_encoding(io.BytesIO(data).readline)
+                return data.decode(encoding)
+            except (SyntaxError, UnicodeDecodeError, LookupError):
+                pass
+        for encoding in ('utf-8-sig', 'gbk', 'cp1252'):
+            try:
+                return data.decode(encoding)
+            except (UnicodeDecodeError, LookupError):
+                continue
+        raise ValueError(f'无法识别文件编码：{path.name}。请将源码另存为 UTF-8 后重试。')
 
     def read_file(self,gid,fid,offset=0,limit=65536):
         self._cursor(offset)
@@ -1047,6 +1067,31 @@ class GroupService:
             stream.seek(offset);data=stream.read(limit)
         return dict(id=fid,group_id=gid,offset=offset,next_offset=offset+len(data),size=path.stat().st_size,
                     encoding='base64',data=base64.b64encode(data).decode('ascii'))
+
+    def logs(self, limit=200):
+        """Return recent, credential-redacted diagnostic events for the local workbench."""
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise ValueError('invalid log limit')
+        paths = sorted((self.root / 'diagnostics').glob('**/diagnostics.jsonl'),
+                       key=lambda p: p.stat().st_mtime if p.exists() else 0, reverse=True)
+        rows = []
+        for path in paths:
+            try:
+                lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
+                for line in reversed(lines):
+                    try:
+                        rows.append(json.loads(line))
+                    except json.JSONDecodeError:
+                        rows.append({'kind':'log_parse_error','message':line[:1000],'file':str(path.relative_to(self.root))})
+                    if len(rows) >= limit:
+                        break
+            except OSError as exc:
+                rows.append({'kind':'log_read_error','message':str(exc),'file':str(path)})
+            if len(rows) >= limit:
+                break
+        rows.sort(key=lambda row: row.get('at',''), reverse=True)
+        return {'items': rows[:limit], 'count': min(len(rows), limit),
+                'path': str(self.root / 'diagnostics')}
 
     def close(self):
         with self._lock:

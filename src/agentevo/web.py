@@ -1,6 +1,8 @@
 """Local UI transport. Domain logic lives in GroupService, not HTTP handlers."""
 import json
 import secrets
+import sys
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -16,7 +18,7 @@ def dispatch(service, command):
                'cancel':'cancel','waiting':'waiting','friend':'set_friend',
                'memory':'agent_memory','direct':'list_direct','open_direct':'open_direct',
                'direct_messages':'direct_messages','assets':'assets',
-               'asset_feedback':'record_asset_feedback','context':'agent_context'}
+               'asset_feedback':'record_asset_feedback','context':'agent_context','logs':'logs'}
     if action in methods: return getattr(service,methods[action])(**args)
     if action == 'start':
         service.start(**args)
@@ -34,7 +36,9 @@ def make_server(service, port=8765):
     token = secrets.token_urlsafe(32)
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args): pass
+        def log_message(self, fmt, *args):
+            # Local-only request log; do not print request bodies or session tokens.
+            print("[HTTP] " + (fmt % args), file=sys.stderr, flush=True)
 
         def _reply(self,status,body,kind='application/json; charset=utf-8'):
             if not isinstance(body,bytes): body=json.dumps(body,ensure_ascii=False).encode('utf-8')
@@ -70,8 +74,12 @@ def make_server(service, port=8765):
                 result=dispatch(service,data)
                 self._reply(200,{'result':result})
             except (ValueError,TypeError,KeyError) as exc:
+                print(f"[API ERROR] {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                traceback.print_exc(file=sys.stderr)
                 self._reply(400,{'error':str(exc)})
             except Exception as exc:
+                print(f"[API ERROR] {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                traceback.print_exc(file=sys.stderr)
                 self._reply(409,{'error':str(exc)})
 
     return ThreadingHTTPServer(('127.0.0.1',port),Handler)
