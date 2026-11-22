@@ -44,7 +44,7 @@
   - `load_registry(files: Mapping[str, str], *, commit: str, source: str = "working-tree") -> SkillSnapshot`
   - `read_registry_files(root: Path) -> dict[str, str]`
 
-- [ ] **Step 1: Write failing validation tests**
+- [x] **Step 1: Write failing validation tests**
 
 ```python
 # tests/test_skill_registry.py
@@ -131,7 +131,7 @@ def test_active_skill_requires_eval_file():
         load_registry(value, commit="abc")
 ```
 
-- [ ] **Step 2: Run tests and verify failure**
+- [x] **Step 2: Run tests and verify failure**
 
 Run:
 
@@ -141,7 +141,7 @@ Run:
 
 Expected: collection fails because `agentevo.skill_registry` does not exist.
 
-- [ ] **Step 3: Implement the registry data model and validator**
+- [x] **Step 3: Implement the registry data model and validator**
 
 Use a strict `MANIFEST_SCHEMA` covering every manifest field in the spec. Required properties are:
 
@@ -170,7 +170,7 @@ SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$")
 
 `read_registry_files(root)` reads only `skills/**`, rejects symlinks, and returns UTF-8 text.
 
-- [ ] **Step 4: Run focused tests**
+- [x] **Step 4: Run focused tests**
 
 Run:
 
@@ -180,7 +180,7 @@ Run:
 
 Expected: all registry validation tests pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/agentevo/skill_registry.py tests/test_skill_registry.py
