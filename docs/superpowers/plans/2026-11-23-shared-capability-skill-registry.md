@@ -808,7 +808,7 @@ git commit -m "feat(skills): record pinned capability feedback"
   - `render_merge_draft(snapshot, skill_ids: list[str]) -> dict[str,str]`
   - CLI `validate`, `find-duplicates`, `merge-draft`.
 
-- [ ] **Step 1: Write failing duplicate and merge-gate tests**
+- [x] **Step 1: Write failing duplicate and merge-gate tests**
 
 ```python
 def add_capability(rows, capability_id, summary):
@@ -890,7 +890,7 @@ def test_merge_draft_does_not_modify_registry(tmp_path):
     assert snapshot.digest == before
 ```
 
-- [ ] **Step 2: Verify failure**
+- [x] **Step 2: Verify failure**
 
 ```bash
 /opt/homebrew/anaconda3/envs/agentevo/bin/python -m pytest \
@@ -899,7 +899,7 @@ def test_merge_draft_does_not_modify_registry(tmp_path):
 
 Expected: missing admin functions.
 
-- [ ] **Step 3: Implement admin operations**
+- [x] **Step 3: Implement admin operations**
 
 Duplicate scoring uses the same TF-IDF cosine helper over:
 
@@ -930,7 +930,7 @@ path supplied by the caller. It:
 - never writes under canonical `skills/` unless the operator explicitly
   chooses it as a PR working tree.
 
-- [ ] **Step 4: Run admin tests and CLI smoke test**
+- [x] **Step 4: Run admin tests and CLI smoke test**
 
 ```bash
 /opt/homebrew/anaconda3/envs/agentevo/bin/python -m pytest \
@@ -940,7 +940,7 @@ path supplied by the caller. It:
 
 Expected: tests pass and help exits `0`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add harness/skills_admin.py tests/test_skills_admin.py
