@@ -20,6 +20,44 @@ NLP 期末项目（MAIE5221 / ARIN5202）。当前主流程是：**自然语言�
 
 完整职责与数据流见 [顶层设计](docs/top-level-design.md)，执行协议细节见 [自然语言任务](docs/natural-language-goals.md)。
 
+## 共享 Capability Skill 库
+
+`skills/` 是团队共享的 canonical registry。一个 Capability 只有一个目录：
+
+```text
+skills/<domain>/<capability>/
+  SKILL.md
+  manifest.json
+  evals/cases.json
+  variants/
+```
+
+具体任务生成的 Project Playbook 继续留在本地群组记忆中，不会自动进入
+`skills/`。模型或工具差异放进 `variants/`，不能拆成多个重复的全局 Skill。
+
+工作台在服务启动、新任务同步窗口和用户点击“同步 Skill”时读取
+`origin/main` 的不可变 Git tree，并原子更新本地 last-known-good 缓存。新任务
+开始时会固定 registry commit；运行中的任务不会热切换 Skill。Git 或校验失败时
+继续使用上次成功快照；没有快照时明确以“无 canonical Skill”状态运行。
+
+```bash
+# 校验仓库中的 Skill
+PYTHONPATH=src /opt/homebrew/anaconda3/envs/agentevo/bin/python \
+  harness/skills_admin.py validate --root .
+
+# 手动同步工作台缓存
+PYTHONPATH=src /opt/homebrew/anaconda3/envs/agentevo/bin/python \
+  harness/skills_sync.py sync --repo . --cache .agentevo/skill-library
+
+# 查看相似 Capability
+PYTHONPATH=src /opt/homebrew/anaconda3/envs/agentevo/bin/python \
+  harness/skills_admin.py find-duplicates --root .
+```
+
+合并通过 PR 完成。候选合并版必须覆盖原 Skill 的评估案例，并声明至少一项有证据
+的改进，由组员审阅后才能进入 `main`。运行反馈写入本地
+`skill-library/feedback.jsonl`，不会修改 canonical 文件。
+
 ## 微信式工作台
 
 官方工作台仍由 `harness/run_groups.py` 启动，但 `src/agentevo/workbench.html` 已改成微信式协作界面：

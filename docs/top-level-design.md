@@ -82,6 +82,21 @@ flowchart TD
 
 当前登记支持文本成果，不支持任意二进制文件。不同标题使用相同文件名时会报冲突，不自动合并代码。旧 `outputs`、`submission.json` 路径仍为历史评测和测试兼容保留，但不是新规划默认协议。
 
+### 共享 Capability Skill
+
+`skills/` 保存经过 PR 和人工审阅的跨项目 Capability Skill；任务编号相关的
+Project Playbook 仍保存在群组自己的共享记忆中。工作台从远端 Git ref 读取
+`skills/` tree，验证后生成不可变快照并写入 `.agentevo/skill-library/current.json`。
+
+同步发生在服务启动、新任务同步窗口和用户手动操作时，不持续轮询。新任务开始时
+固定一个 commit；Agent 只接收与任务族、工具和模型兼容的相关 Skill 顶层条目，不会
+把整个库注入 prompt。运行中即使上游 Skill 更新，也不会改变当前计划。
+
+同步失败时不覆盖 last-known-good；没有有效快照时运行不携带 canonical Skill。
+运行反馈记录 skill ID、variant、registry commit 和任务结果，只追加到本地，不修改
+canonical 文件。相似 Skill 的合并由管理员工具生成候选，必须覆盖来源评估案例、
+声明一个可验证改进并通过 PR 审阅。
+
 ## 5. 通信历史与模型上下文是两层
 
 **历史层**保留消息身份、目标、顺序和内容。`target="team"` 进入群聊，成员名进入私聊邮箱；私聊不自动广播。持久化消息不超过 2048 字符时内联，否则正文存入内容寻址的不可变文本附件，消息保存预览和引用。`read_message` 支持按偏移读取，群聊检查成员资格，私聊检查发送方或接收方。附件上限 8 MiB，每次读取最多 8192 字符；未配置持久日志的内存群聊保持原有行为。

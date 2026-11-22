@@ -966,7 +966,7 @@ git commit -m "feat(skills): generate evidence-gated merge proposals"
 - Consumes all previous tasks.
 - Produces a valid canonical seed registry and documented operator workflow.
 
-- [ ] **Step 1: Add an end-to-end failing test**
+- [x] **Step 1: Add an end-to-end failing test**
 
 ```python
 def test_pinned_capability_reaches_agent_and_exported_feedback(tmp_path):
@@ -986,7 +986,7 @@ def test_pinned_capability_reaches_agent_and_exported_feedback(tmp_path):
     assert all(skill.status == "active" for skill in snapshot.skills)
 ```
 
-- [ ] **Step 2: Verify failure**
+- [x] **Step 2: Verify failure**
 
 ```bash
 /opt/homebrew/anaconda3/envs/agentevo/bin/python -m pytest \
@@ -996,7 +996,7 @@ def test_pinned_capability_reaches_agent_and_exported_feedback(tmp_path):
 
 Expected: seed directory missing.
 
-- [ ] **Step 3: Add minimal real skills**
+- [x] **Step 3: Add minimal real skills**
 
 `python-stdlib-web-app/SKILL.md`:
 
@@ -1042,7 +1042,7 @@ Produce a news, fact-check, or research document that depends on public evidence
 
 Use valid manifests from the registry schema and deterministic case IDs.
 
-- [ ] **Step 4: Document daily operation**
+- [x] **Step 4: Document daily operation**
 
 README must document:
 
@@ -1070,7 +1070,7 @@ Explain:
 - last-known-good behavior;
 - no crash replay.
 
-- [ ] **Step 5: Run focused and full verification**
+- [x] **Step 5: Run focused and full verification**
 
 ```bash
 /opt/homebrew/anaconda3/envs/agentevo/bin/python -m pytest \
@@ -1089,7 +1089,7 @@ Expected: focused tests pass.
 
 Expected: full suite exits `0`; environment-dependent skips remain.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add skills README.md docs/top-level-design.md tests/test_e2e.py

@@ -12,7 +12,13 @@ from pathlib import Path
 
 import pytest
 
-from agentevo import TASKS, build_scenario, load_dev_set
+from agentevo import (
+    ScriptedLLM,
+    SubprocessSandbox,
+    TASKS,
+    build_scenario,
+    load_dev_set,
+)
 from agentevo.metrics import Metrics, RunRecord
 from agentevo.report import render_report
 from agentevo.tasks import (
@@ -22,6 +28,11 @@ from agentevo.tasks import (
     load_task_specs,
 )
 from agentevo.workspace import Workspace
+from agentevo.skill_registry import (
+    SkillFeedbackStore,
+    load_registry,
+    read_registry_files,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -1154,3 +1165,23 @@ def test_a_stale_id_is_reported_not_swallowed(tmp_path: Path) -> None:
     )
     assert result["credited"] == 0
     assert result["uncredited"][0]["id"] == "ls-9999"
+
+
+def test_seed_capability_registry_reaches_scenario(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[1]
+    snapshot = load_registry(
+        read_registry_files(root),
+        commit="seed-sha",
+    )
+    feedback = SkillFeedbackStore(tmp_path / "feedback.jsonl")
+    with build_scenario(
+        tmp_path / "scenario",
+        lead_llm=ScriptedLLM([]),
+        sandbox=SubprocessSandbox(),
+        skill_snapshot=snapshot,
+        skill_feedback=feedback,
+    ) as scenario:
+        assert scenario.skill_snapshot is snapshot
+        assert scenario.skill_feedback is feedback
+        assert snapshot.skills
+        assert all(skill.status == "active" for skill in snapshot.skills)

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "local-start",
+      "description": "The server starts from the assembled project root and serves the UI."
+    },
+    {
+      "id": "booking-conflict",
+      "description": "An overlapping booking is rejected and does not create a duplicate record."
+    }
+  ]
+}

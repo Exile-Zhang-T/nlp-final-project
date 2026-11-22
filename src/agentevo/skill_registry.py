@@ -366,6 +366,34 @@ class SkillSnapshot:
             )
         return "\n".join(lines)
 
+    def to_dict(self) -> dict:
+        return {
+            "schema_version": 1,
+            "commit": self.commit,
+            "source": self.source,
+            "digest": self.digest,
+            "files": dict(self.files),
+        }
+
+    @classmethod
+    def from_dict(cls, value: dict) -> "SkillSnapshot":
+        if not isinstance(value, dict) or value.get("schema_version") != 1:
+            _reject("unsupported snapshot cache")
+        files = value.get("files")
+        if not isinstance(files, dict) or not all(
+            isinstance(path, str) and isinstance(text, str)
+            for path, text in files.items()
+        ):
+            _reject("invalid snapshot cache files")
+        snapshot = load_registry(
+            files,
+            commit=value.get("commit", ""),
+            source=value.get("source", "cache"),
+        )
+        if snapshot.digest != value.get("digest"):
+            _reject("snapshot cache digest mismatch")
+        return snapshot
+
 
 class SkillFeedbackStore:
     """Append local outcomes without mutating canonical skill files."""
@@ -416,35 +444,6 @@ class SkillFeedbackStore:
         }
         append_line(self.path, row)
         return row
-
-    def to_dict(self) -> dict:
-        return {
-            "schema_version": 1,
-            "commit": self.commit,
-            "source": self.source,
-            "digest": self.digest,
-            "files": dict(self.files),
-        }
-
-    @classmethod
-    def from_dict(cls, value: dict) -> "SkillSnapshot":
-        if not isinstance(value, dict) or value.get("schema_version") != 1:
-            _reject("unsupported snapshot cache")
-        files = value.get("files")
-        if not isinstance(files, dict) or not all(
-            isinstance(path, str) and isinstance(text, str)
-            for path, text in files.items()
-        ):
-            _reject("invalid snapshot cache files")
-        snapshot = load_registry(
-            files,
-            commit=value.get("commit", ""),
-            source=value.get("source", "cache"),
-        )
-        if snapshot.digest != value.get("digest"):
-            _reject("snapshot cache digest mismatch")
-        return snapshot
-
 
 def load_registry(
     files: Mapping[str, str],
