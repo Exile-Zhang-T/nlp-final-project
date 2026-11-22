@@ -309,7 +309,7 @@ git commit -m "feat(skills): retrieve compatible capability variants"
   - `status() -> dict`
   - CLI actions `sync` and `status`.
 
-- [ ] **Step 1: Write failing sync/cache tests**
+- [x] **Step 1: Write failing sync/cache tests**
 
 ```python
 def write_skill(root: Path, value: str):
@@ -367,7 +367,7 @@ def test_failed_refresh_uses_last_known_good(tmp_path, monkeypatch):
     assert state["error_type"] == "RuntimeError"
 ```
 
-- [ ] **Step 2: Verify tests fail**
+- [x] **Step 2: Verify tests fail**
 
 ```bash
 /opt/homebrew/anaconda3/envs/agentevo/bin/python -m pytest tests/test_skill_sync.py -q -p no:cacheprovider
@@ -375,7 +375,7 @@ def test_failed_refresh_uses_last_known_good(tmp_path, monkeypatch):
 
 Expected: import failure for `agentevo.skill_sync`.
 
-- [ ] **Step 3: Implement Git-object synchronization**
+- [x] **Step 3: Implement Git-object synchronization**
 
 Git command helper:
 
@@ -420,7 +420,7 @@ Install the snapshot atomically at `<cache_dir>/current.json` using a temporary 
 
 `harness/skills_sync.py` exposes the same operations through `argparse`.
 
-- [ ] **Step 4: Run sync tests and CLI smoke tests**
+- [x] **Step 4: Run sync tests and CLI smoke tests**
 
 ```bash
 /opt/homebrew/anaconda3/envs/agentevo/bin/python -m pytest tests/test_skill_sync.py -q -p no:cacheprovider
@@ -429,7 +429,7 @@ Install the snapshot atomically at `<cache_dir>/current.json` using a temporary 
 
 Expected: tests pass and help exits `0`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/agentevo/skill_sync.py harness/skills_sync.py tests/test_skill_sync.py

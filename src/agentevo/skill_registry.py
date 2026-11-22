@@ -405,6 +405,8 @@ def load_registry(
         match = _MANIFEST_PATH.fullmatch(path)
         if match:
             manifests.append((path, match.group(1), match.group(2)))
+    if not manifests:
+        _reject("registry contains no capability manifests")
 
     skills: list[CapabilitySkill] = []
     seen_ids: set[str] = set()
