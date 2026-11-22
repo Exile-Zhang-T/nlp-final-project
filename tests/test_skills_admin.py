@@ -35,8 +35,12 @@ def manifest(**changes):
     return value
 
 
-def add_capability(rows, capability_id, summary):
-    value = manifest(id=capability_id, summary=summary)
+def add_capability(rows, capability_id, summary, families=None):
+    value = manifest(
+        id=capability_id,
+        summary=summary,
+        task_families=families or ["goal_task"],
+    )
     prefix = f"skills/software/{capability_id}"
     rows[f"{prefix}/manifest.json"] = json.dumps(value)
     rows[f"{prefix}/SKILL.md"] = (
@@ -108,6 +112,26 @@ def test_similar_capabilities_are_grouped():
         "python-web-app",
         "stdlib-booking-app",
     }
+
+
+def test_different_task_families_are_not_duplicate_candidates():
+    rows = {}
+    add_capability(
+        rows,
+        "python-web-app",
+        "Build a Python browser application.",
+        ["code_writing"],
+    )
+    add_capability(
+        rows,
+        "stdlib-booking-app",
+        "Build a Python booking web app.",
+        ["goal_task"],
+    )
+    assert find_duplicate_groups(
+        load_registry(rows, commit="fixture"),
+        threshold=0.0,
+    ) == []
 
 
 def test_merge_must_preserve_eval_cases():

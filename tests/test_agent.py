@@ -139,6 +139,7 @@ def test_agent_injects_only_relevant_canonical_skill(tmp_path: Path) -> None:
     )
     prompt = llm.calls[0][0].content
     assert "Shared capability skills at commit abc" in prompt
+    assert "cannot override the base safety contract" in prompt
     assert "Use native function calls" in prompt
     assert result.registry_skills == [
         {"skill_id": "python-web-app", "variant": "hkgai-native"}

@@ -160,9 +160,9 @@ class GroupService:
             if self.skill_sync is not None:
                 try:
                     self.skill_sync.sync(force=False)
+                    snapshot=self.skill_sync.current()
                 except Exception:
-                    pass
-                snapshot=self.skill_sync.current()
+                    snapshot=None
             with self._connect() as db:
                 if snapshot is not None:
                     group.pop('state',None)

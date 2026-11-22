@@ -62,6 +62,8 @@ def find_duplicate_groups(snapshot: SkillSnapshot, threshold=0.65):
 
     for index, left in enumerate(skills):
         for right in skills[index + 1:]:
+            if not set(left.task_families) & set(right.task_families):
+                continue
             score = _cosine_scores(
                 _document(left), [_document(right)]
             )[0]
