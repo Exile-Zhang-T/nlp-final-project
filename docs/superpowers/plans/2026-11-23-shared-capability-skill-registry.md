@@ -1100,16 +1100,16 @@ git commit -m "docs(skills): seed and document shared capability registry"
 
 ## Final Verification Checklist
 
-- [ ] No canonical file is modified by sync or runtime feedback.
-- [ ] Workbench status exposes enabled state, active commit, skill count and error.
-- [ ] Two groups started from the same snapshot record the same commit.
-- [ ] A newer commit created during an active run is not used by that run.
-- [ ] Fetch or validation failure preserves the previous snapshot.
-- [ ] Invalid metadata prevents a snapshot from replacing last-known-good.
-- [ ] Local playbooks are not present in the canonical catalog.
-- [ ] Canonical skills appear only as a shortlist in agent prompts.
-- [ ] Every canonical skill use records commit and variant.
-- [ ] Merge candidates require source provenance, eval coverage and an improvement.
-- [ ] PR/human review remains mandatory.
-- [ ] README has exact commands for validate, sync and duplicate detection.
-- [ ] Full test suite is green.
+- [x] No canonical file is modified by sync or runtime feedback.
+- [x] Workbench status exposes enabled state, active commit, skill count and error.
+- [x] Two groups started from the same snapshot record the same commit.
+- [x] A newer commit created during an active run is not used by that run.
+- [x] Fetch or validation failure preserves the previous snapshot.
+- [x] Invalid metadata prevents a snapshot from replacing last-known-good.
+- [x] Local playbooks are not present in the canonical catalog.
+- [x] Canonical skills appear only as a shortlist in agent prompts.
+- [x] Every canonical skill use records commit and variant.
+- [x] Merge candidates require source provenance, eval coverage and an improvement.
+- [x] PR/human review remains mandatory.
+- [x] README has exact commands for validate, sync and duplicate detection.
+- [x] Full test suite is green.
