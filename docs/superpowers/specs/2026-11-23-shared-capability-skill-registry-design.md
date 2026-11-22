@@ -146,12 +146,16 @@ Every canonical skill has a manifest with at least:
     "source_skills": [],
     "experiments": [],
     "evidence": []
-  }
+  },
+  "improvements": []
 }
 ```
 
 Unknown manifest fields are rejected until the schema version is advanced.
 Status is one of `draft`, `active` or `deprecated`.
+
+`improvements` is optional for an original skill and required for a merge. Each
+entry names one accepted improvement category and points to its evidence.
 
 ## 7. Runtime synchronization
 
