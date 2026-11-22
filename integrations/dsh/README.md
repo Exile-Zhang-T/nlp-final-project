@@ -1,5 +1,7 @@
 # 把 agentevo 的记忆接进 dsh
 
+此目录提供外部宿主的记忆工具。要运行课程项目的多群协作、任务规划和验收，请使用[本地工作台](../../README.md)。同仓库还提供 [dsh 插件](../dsh-plugin/README.md)。
+
 这份目录让 **DeepSeek Harness（dsh）** 能使用 agentevo 的记忆与进化能力。
 
 ## 为什么是 MCP 而不是 Cordis 插件

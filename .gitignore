@@ -9,7 +9,7 @@ dist/
 .venv/
 
 # Harness scratch space: every run writes workspaces, memory logs and raw
-# metrics here. The committed evidence is docs/report.md, not this.
+# metrics here. The committed evidence is under research/, not this.
 .eval-work/
 
 # Canvas course test material is kept locally; do not redistribute it from the repo.

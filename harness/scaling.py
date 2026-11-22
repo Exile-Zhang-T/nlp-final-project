@@ -18,7 +18,7 @@ task set and reports:
 Usage::
 
     python harness/scaling.py
-    python harness/scaling.py --sizes 3,5,8 --tasks 12 --out docs/scaling.md
+    python harness/scaling.py --sizes 3,5,8 --tasks 12 --out .eval-work/reports/scaling.md
 
 Runs against the deterministic mock by default so the numbers are about the
 topology rather than about model variance.

@@ -19,7 +19,9 @@ def test_local_web_api_and_private_routes(tmp_path):
         try:
             html=urllib.request.urlopen(base+'/').read().decode()
             assert '个人工作记忆' in html
-            token=re.search("const token='([^']+)'",html)[1]
+            match = re.search(r"""\btoken\s*=\s*['"]([A-Za-z0-9_-]+)['"]""", html)
+            assert match and match[1] != "__TOKEN__", "Page must include the issued session token"
+            token = match[1]
             def call(action,args={},auth=True,origin=None):
                 headers={'Content-Type':'application/json'}
                 if auth:headers['X-Agentevo-Token']=token

@@ -38,9 +38,10 @@ def test_environment_and_explicit_overrides(monkeypatch):
     )
 
 
-def test_gateway_timeout_is_configurable_and_defaults_to_180(monkeypatch):
+def test_gateway_timeout_is_configurable_and_defaults_to_300(monkeypatch):
     monkeypatch.setenv("HKGAI_API_KEY", "test-key")
-    assert HKGAILLM().timeout == 180.0
+    monkeypatch.delenv("HKGAI_TIMEOUT_SECONDS", raising=False)
+    assert HKGAILLM().timeout == 300.0
     monkeypatch.setenv("HKGAI_TIMEOUT_SECONDS", "240")
     assert HKGAILLM().timeout == 240.0
 

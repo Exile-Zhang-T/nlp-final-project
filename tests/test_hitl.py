@@ -289,7 +289,7 @@ def test_ask_user_does_not_invent_a_human_when_nobody_is_listening(
     assert result.human_questions == 0, "an unanswered question is not a consultation"
 
 
-def test_a_human_can_approve_the_same_command(tmp_path: Path) -> None:
+def test_a_human_can_approve_a_destructive_command(tmp_path: Path) -> None:
     """The gate must be a gate, not a wall."""
     from agentevo.agent import Agent
     from agentevo.hitl import ScriptedChannel
@@ -298,14 +298,14 @@ def test_a_human_can_approve_the_same_command(tmp_path: Path) -> None:
     from agentevo.workspace import Workspace
 
     workspace = Workspace("tester", tmp_path / "ws")
-    workspace.write("keep.txt", "remove me")
+    (workspace.root / "empty").mkdir()
 
     replies = [
         json.dumps(
             {
                 "thought": "clean up",
                 "tool": "run_command",
-                "args": {"argv": ["sh", "-c", "rm keep.txt"]},
+                "args": {"argv": ["python", "-c", "import os; os.rmdir('empty')"]},
             }
         ),
         json.dumps({"thought": "done", "final": "done"}),
@@ -327,7 +327,7 @@ def test_a_human_can_approve_the_same_command(tmp_path: Path) -> None:
 
     assert human.asked, "the human should have been asked"
     assert result.invocations[0].ok is True
-    assert not workspace.exists("keep.txt"), "an approved command should run"
+    assert not (workspace.root / "empty").exists(), "an approved command should run"
 
 
 def test_the_gate_fails_closed_once_the_question_budget_is_spent(

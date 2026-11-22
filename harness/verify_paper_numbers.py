@@ -5,7 +5,7 @@ The draft asserts a lot of specific figures. A reader should not have to trust
 them, and should not have to guess how they were aggregated -- means or medians,
 which runs belong to which arm, whether failures count. So the claims live here
 as constants, the aggregation lives here as code, and the evidence lives in
-`docs/evidence-*.runs.jsonl`.
+`research/evidence/evidence-*.runs.jsonl`.
 
     python harness/verify_paper_numbers.py
 
@@ -24,11 +24,11 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCS = ROOT / "docs"
+EVIDENCE = ROOT / "research" / "evidence"
 
 
 def load(name: str) -> list[dict]:
-    path = DOCS / f"{name}.runs.jsonl"
+    path = EVIDENCE / f"{name}.runs.jsonl"
     if not path.exists():
         raise SystemExit(f"missing evidence file: {path}")
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
@@ -36,68 +36,68 @@ def load(name: str) -> list[dict]:
 
 def load_answer_text() -> list[dict]:
     """Per-answer artefacts saved by the rescoring pass."""
-    path = DOCS / "evidence-hotpot-answer-text.jsonl"
+    path = EVIDENCE / "evidence-hotpot-answer-text.jsonl"
     if not path.exists():
         raise SystemExit(f"missing evidence file: {path}")
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 
 def load_memory_arms() -> list[dict]:
-    path = DOCS / "evidence-memory-arms.runs.jsonl"
+    path = EVIDENCE / "evidence-memory-arms.runs.jsonl"
     if not path.exists():
         raise SystemExit(f"missing evidence file: {path}")
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 
 def load_memory_model() -> list[dict]:
-    path = DOCS / "evidence-memory-model.runs.jsonl"
+    path = EVIDENCE / "evidence-memory-model.runs.jsonl"
     if not path.exists():
         raise SystemExit(f"missing evidence file: {path}")
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 
 def load_preflight() -> list[dict]:
-    path = DOCS / "evidence-memory-preflight.runs.jsonl"
+    path = EVIDENCE / "evidence-memory-preflight.runs.jsonl"
     if not path.exists():
         raise SystemExit(f"missing evidence file: {path}")
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 
 def load_preflight_hotpot() -> list[dict]:
-    path = DOCS / "evidence-memory-preflight-hotpot.runs.jsonl"
+    path = EVIDENCE / "evidence-memory-preflight-hotpot.runs.jsonl"
     if not path.exists():
         raise SystemExit(f"missing evidence file: {path}")
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 def load_hotpot_baseline12() -> list[dict]:
-    path = DOCS / "evidence-hotpot-baseline12.runs.jsonl"
+    path = EVIDENCE / "evidence-hotpot-baseline12.runs.jsonl"
     if not path.exists():
         raise SystemExit(f"missing evidence file: {path}")
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 def load_preflight_chat() -> list[dict]:
-    path = DOCS / "evidence-memory-preflight-chat.runs.jsonl"
+    path = EVIDENCE / "evidence-memory-preflight-chat.runs.jsonl"
     if not path.exists():
         raise SystemExit(f"missing evidence file: {path}")
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 
 def load_sms_pilot() -> list[dict]:
-    path = DOCS / "evidence-sms-pilot.runs.jsonl"
+    path = EVIDENCE / "evidence-sms-pilot.runs.jsonl"
     if not path.exists():
         raise SystemExit(f"missing evidence file: {path}")
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 
 def load_placebo_stalled() -> list[dict]:
-    path = DOCS / "evidence-placebo-stalled.runs.jsonl"
+    path = EVIDENCE / "evidence-placebo-stalled.runs.jsonl"
     if not path.exists():
         raise SystemExit(f"missing evidence file: {path}")
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
 
 
 def load_preflight_router() -> list[dict]:
-    path = DOCS / "evidence-memory-preflight-router.runs.jsonl"
+    path = EVIDENCE / "evidence-memory-preflight-router.runs.jsonl"
     if not path.exists():
         raise SystemExit(f"missing evidence file: {path}")
     return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]

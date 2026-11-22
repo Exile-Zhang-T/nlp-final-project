@@ -87,7 +87,7 @@ def test_tilde_is_literal_not_a_home_shortcut(tmp_path: Path) -> None:
     ws.write("~/x.txt", "inside")
     assert (ws.root / "~" / "x.txt").exists()
     assert ws.read("~/x.txt") == "inside"
-    assert Path.home() not in ws.path_of("~/x.txt").parents
+    assert ws.path_of("~/x.txt") == ws.root / "~" / "x.txt"
 
 
 @pytest.mark.parametrize("path", ["", ".", ".."])

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Group workbench and task execution
+
+- Group creation records the initial roster. Lead always joins; with no selection the service adds engineer, writer and researcher. A generated title follows membership. One Send action supports group text, mentions and attachments; Lead recognizes task requests before execution.
+- Initial planning and bounded replanning can invite an existing friend by identity. Creating an identity or adding a skill requires human approval. Groups keep separate runtime state and share a persistent identity directory.
+- The host snapshots registered outputs, hands accepted artifacts to dependent tasks and publishes an assembled, integration-checked project with a group notification.
+- Live requests recover from transient disconnections. Read-only exploration reminders, retry drafts, task-level deadlines and bounded evidence review address distinct sources of delay.
+
+See the [design history](docs/top-level-design.md) and [historical six-task run](research/reports/mid-test-structural-2026-11-19.md).
+
 ### Added
 
 - Lead may set bounded per-task `max_steps`, `context.room_chars` and

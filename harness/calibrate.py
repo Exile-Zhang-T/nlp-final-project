@@ -26,9 +26,9 @@ every task into one of four buckets:
 Usage::
 
     python harness/calibrate.py                     # real-model logs only
-    python harness/calibrate.py docs/report-real.runs.jsonl
+    python harness/calibrate.py research/evidence/report-real.runs.jsonl
     python harness/calibrate.py --all               # include the mock runs
-    python harness/calibrate.py --out docs/calibration.md
+    python harness/calibrate.py --out .eval-work/reports/calibration.md
 
 The logs are the only input. Nothing here re-runs a model, so it is free to
 run any time there is new evidence.
@@ -293,7 +293,7 @@ def discover() -> list[Path]:
     """
     return sorted(
         path
-        for path in (ROOT / "docs").glob("*.runs.jsonl")
+        for path in (ROOT / "research" / "evidence").glob("*.runs.jsonl")
         if "-prefix" not in path.name
     )
 
@@ -323,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
         paths = (
             sorted(
                 p
-                for p in (ROOT / "docs").glob("report-real*.runs.jsonl")
+                for p in (ROOT / "research" / "evidence").glob("report-real*.runs.jsonl")
                 if "-prefix" not in p.name
             )
             if not args.all

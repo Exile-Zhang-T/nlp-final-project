@@ -1,15 +1,6 @@
 # Running this outside a terminal
 
-Everything in this repository runs as a library, a command, or a browser-plugin
-backend. This directory is the part that turns "it works when I type it" into
-"it is running": a health check a supervisor can call, and unit files for the
-two init systems that matter for a macOS development machine and a Linux host.
-
-Nothing here is required to use the project. It is required to *operate* it --
-to notice that a store stopped being healthy, or that a run is taking minutes
-instead of seconds, without someone remembering to look.
-
----
+These optional units operate the memory and health tooling. Start the interactive group workbench separately with `python harness/run_groups.py`. Its default data directory is the checkout's `.agentevo/`; use `--root` when a different location is needed. The service prints its loopback URL. [Workbench setup](../README.md)
 
 ## The three commands worth wiring up
 
@@ -48,7 +39,7 @@ python -c "from agentevo import Settings; print(Settings.from_env().describe())"
 | Variable | Default | Meaning |
 |---|---|---|
 | `AGENTEVO_ROOT` | `~/.agentevo` | where the memory and team stores live |
-| `AGENTEVO_SANDBOX` | `guarded` | `guarded` \| `seatbelt` \| `docker` \| `subprocess` \| `auto` |
+| `AGENTEVO_SANDBOX` | `docker` | Docker Linux execution; `guarded` and `auto` are compatibility aliases |
 | `AGENTEVO_LOG_LEVEL` | `warning` | `debug` \| `info` \| `warning` \| `error` |
 | `AGENTEVO_LOG_FILE` | standard error | where structured logs go |
 | `AGENTEVO_MAX_PARALLEL` | `4` | widest scheduler the orchestrator may use |
@@ -56,7 +47,7 @@ python -c "from agentevo import Settings; print(Settings.from_env().describe())"
 | `AGENTEVO_DEBUG` | `0` | verbose recall diagnostics in the browser plugin |
 | `AGENTEVO_PYTHON` | discovered | interpreter the plugin should launch |
 | `AGENTEVO_ROOT_CHECKOUT` | this checkout | repository the plugin should run from |
-| `DEEPSEEK_API_KEY` | unset | only needed for the real-model backend |
+| `DEEPSEEK_API_KEY` | unset | used by the DeepSeek backend; the group workbench uses HKGAI |
 
 A yes/no variable must actually be yes or no. `AGENTEVO_LIVE_SEARCH=tes` is an
 error rather than a silent "off", because a silent "off" is how a real network

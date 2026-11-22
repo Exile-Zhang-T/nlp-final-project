@@ -10,7 +10,7 @@ Usage::
 
     python harness/mutate.py                 # every mutation
     python harness/mutate.py -k weight       # only mutations matching a name
-    python harness/mutate.py --out docs/mutation-report.md
+    python harness/mutate.py --out .eval-work/reports/mutation-report.md
 
 The working tree is never touched. Each mutation is applied inside a throwaway
 copy of ``src/`` and ``tests/``, so the suite under test is the mutated one and
