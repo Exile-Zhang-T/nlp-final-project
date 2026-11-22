@@ -1,7 +1,7 @@
 # Shared Capability Skill Registry Design
 
-**Status:** Proposed for user review  
-**Date:** 2026-11-23  
+**Status:** Proposed for user review
+**Date:** 2026-11-23
 **Scope:** Git-backed shared skills for local experiments and the web workbench
 
 ## 1. Objective
@@ -378,4 +378,3 @@ Required tests:
 - Fetch failure does not destroy the last working snapshot.
 - Only capability skills are eligible for the global registry.
 - A merge proposal cannot become canonical without CI and human review.
-
