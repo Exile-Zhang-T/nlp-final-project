@@ -33,6 +33,8 @@ _STOPWORDS = {
     "in", "is", "it", "of", "on", "or", "that", "the", "this", "to",
     "with",
 }
+RELATIVE_RELEVANCE_FLOOR = 0.70
+"""Drop matches far below the best result to suppress generic-word collisions."""
 
 
 class RegistryError(ValueError):
@@ -353,6 +355,9 @@ class SkillSnapshot:
             if score > 0.0
         ]
         result.sort(key=lambda item: (-item.score, item.skill_id))
+        if result:
+            floor = result[0].score * RELATIVE_RELEVANCE_FLOOR
+            result = [item for item in result if item.score >= floor]
         return result[:k]
 
     def render_for_prompt(self, matches: list[SkillMatch]) -> str:

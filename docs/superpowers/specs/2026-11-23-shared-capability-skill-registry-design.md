@@ -208,7 +208,9 @@ The registry is not copied wholesale into every prompt.
 
 1. The Lead sees a compact catalog of applicable skill IDs and summaries.
 2. Workers retrieve at most `memory_top_k` applicable skills using the existing
-   task-family and TF-IDF relevance mechanism.
+   task-family and TF-IDF relevance mechanism. Matches scoring below 70% of
+   the best match are omitted so generic task verbs do not pull unrelated
+   skills into the prompt.
 3. The selected canonical skill, variant and commit are recorded in run
    diagnostics.
 4. Project playbooks and canonical skills remain visibly distinguished.

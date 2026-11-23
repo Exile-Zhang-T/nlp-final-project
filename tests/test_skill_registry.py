@@ -9,6 +9,8 @@ from agentevo.skill_registry import (
     read_registry_files,
 )
 
+ROOT = Path(__file__).resolve().parents[1]
+
 
 def manifest(**changes):
     value = {
@@ -190,3 +192,32 @@ def test_retrieve_drops_zero_similarity_skills():
         tools={"write_file"},
         model="t2_hkgai-v3_fp8_1m_e7",
     ) == []
+
+
+def test_retrieve_drops_web_skill_from_source_report_task():
+    """Common verbs such as "write" must not pull in an unrelated workflow."""
+    snapshot = load_registry(read_registry_files(ROOT), commit="seed-sha")
+    matches = snapshot.retrieve(
+        "Research the latest developments and write a source-backed report "
+        "with three URLs and uncertainty.",
+        task_family="goal_task",
+        tools={"write_file", "run_command", "submit_artifact", "web_search"},
+        model="t2_hkgai-v3_fp8_1m_e7",
+    )
+    assert [match.skill_id for match in matches] == ["source-backed-report"]
+
+
+def test_retrieve_keeps_near_tied_relevant_skills():
+    """A relevance margin must not collapse a genuinely multi-skill task."""
+    snapshot = load_registry(read_registry_files(ROOT), commit="seed-sha")
+    matches = snapshot.retrieve(
+        "Build a local Python web app, then research and write a "
+        "source-backed report with uncertainty.",
+        task_family="goal_task",
+        tools={"write_file", "run_command", "submit_artifact", "web_search"},
+        model="t2_hkgai-v3_fp8_1m_e7",
+    )
+    assert [match.skill_id for match in matches] == [
+        "python-stdlib-web-app",
+        "source-backed-report",
+    ]
