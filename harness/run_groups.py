@@ -10,6 +10,7 @@ from agentevo.web import make_server
 from agentevo.llm import RuleLLM
 from agentevo.mock import make_responder
 from agentevo.supervisor import DemoLeadLLM
+from agentevo.skill_sync import SkillSyncManager
 
 
 def main():
@@ -20,6 +21,9 @@ def main():
     parser.add_argument('--no-browser',action='store_true')
     parser.add_argument('--demo',action='store_true',help='use deterministic models; no API key needed')
     parser.add_argument('--requests',type=Path,help='optional JSON array of initial groups')
+    parser.add_argument('--skills-remote',default='origin')
+    parser.add_argument('--skills-branch',default='main')
+    parser.add_argument('--no-skill-sync',action='store_true')
     args=parser.parse_args()
     model_factory=None
     if args.demo:
@@ -27,7 +31,16 @@ def main():
             if aid == 'lead':
                 return DemoLeadLLM()
             return RuleLLM(make_responder(), name=aid)
-    with GroupService(args.root,max_groups=args.concurrent_groups,model_factory=model_factory) as service:
+    skill_sync=None
+    if not args.no_skill_sync:
+        skill_sync=SkillSyncManager(
+            Path(__file__).resolve().parents[1],
+            args.root/'skill-library',
+            remote=args.skills_remote,
+            branch=args.skills_branch,
+        )
+        skill_sync.sync(force=True)
+    with GroupService(args.root,max_groups=args.concurrent_groups,model_factory=model_factory,skill_sync=skill_sync) as service:
         server=make_server(service,args.port)
         if args.requests:
             requests=json.loads(args.requests.read_text(encoding='utf-8-sig'))

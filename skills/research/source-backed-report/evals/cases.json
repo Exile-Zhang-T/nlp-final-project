@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "source-coverage",
+      "description": "High-risk factual claims cite traceable sources."
+    },
+    {
+      "id": "uncertainty-disclosure",
+      "description": "Unresolved or conflicting evidence is disclosed explicitly."
+    }
+  ]
+}

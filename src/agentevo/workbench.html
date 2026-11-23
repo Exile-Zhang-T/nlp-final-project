@@ -67,7 +67,7 @@ html,body{height:100%}.wechat-app{display:grid;grid-template-columns:64px 300px 
   <main class="main">
     <header class="chat-header">
       <div class="head-left"><div class="head-avatar" id="head-avatar">群</div><div><h2 id="title">你的协作空间</h2><div id="subtitle" class="muted">身份长期保留，每个群独立协作。</div></div></div>
-      <div class="actions"><button id="start" hidden>开始任务</button><button id="retry" hidden>立即重连</button><button id="cancel" hidden>停止任务</button></div>
+      <div class="actions"><span id="skill-status" class="muted" hidden></span><button id="sync-skills" hidden title="从共享仓库刷新下一次任务使用的 Skill 快照">同步 Skill</button><button id="start" hidden>开始任务</button><button id="retry" hidden>立即重连</button><button id="cancel" hidden>停止任务</button></div>
     </header>
     <div id="error" class="error" role="alert"></div><div id="wait"></div>
     <nav class="tabs" id="tabs" hidden><button data-tab="chat" class="active">聊天</button><button data-tab="files">群文件</button><button data-tab="approvals">待确认</button><button data-tab="activity">任务动态</button><button data-tab="assets">共享资产</button><button data-tab="context">上下文</button><button data-tab="memory">个人工作记忆</button></nav>
@@ -83,7 +83,7 @@ html,body{height:100%}.wechat-app{display:grid;grid-template-columns:64px 300px 
 </div>
 <dialog id="create"><h2>创建任务群</h2><label>群名称</label><input id="groupTitle" type="text" placeholder="例如：文本分析工具"><label>任务目标</label><textarea id="goal" placeholder="描述你想完成什么，无需指定分工或工作流。"></textarea><label><input type="checkbox" id="automatic" checked> 让 Lead 根据任务选择成员</label><div id="members"></div><div class="notice">Lead 自动加入。新成员与能力变更仍需你确认。创建后可先上传输入文件，再开始任务。</div><div class="actions" style="justify-content:flex-end;margin-top:22px"><button id="dismiss">取消</button><button id="confirm" class="primary">创建并进入</button></div></dialog>
 <script>
-const token='__TOKEN__';let selected=null,tab='chat',agents=[],groups=[],busy=false,lastRender='',navSignature='',mentionSignature='';
+const token='__TOKEN__';let selected=null,tab='chat',agents=[],groups=[],skillState={enabled:false,commit:null,count:0},busy=false,lastRender='',navSignature='',mentionSignature='';
 const $=id=>document.getElementById(id);
 const states={created:'尚未开始',queued:'排队中',running:'执行中',waiting_connection:'等待连接恢复',waiting_human:'等待人类确认',success:'已完成',failure:'未通过验收',needs_attention:'需要处理',interrupted:'已中断',idle:'私信'};
 async function api(action,args={}){const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Agentevo-Token':token},body:JSON.stringify({action,args})});const j=await r.json();if(!r.ok)throw Error(j.error);return j.result}
@@ -99,7 +99,9 @@ function name(id){return agents.find(a=>a.id===id)?.name||id}
 function button(text,fn){const b=node('button',text);b.onclick=wrap(fn);return b}
 async function choose(value){selected=value;tab='chat';lastRender='';$('message').value='';await refresh()}
 async function refresh(){if(busy)return;busy=true;try{
- [agents,groups]=await Promise.all([api('agents'),api('groups')]);
+ [agents,groups,skillState]=await Promise.all([api('agents'),api('groups'),api('skills_status')]);
+ if($('skill-status')){$('skill-status').hidden=!skillState.enabled;$('skill-status').textContent=skillState.enabled?(skillState.error_type?'Skill 同步异常':'Skill '+skillState.count+' · '+String(skillState.commit||'无快照').slice(0,8)):''}
+ if($('sync-skills'))$('sync-skills').hidden=!skillState.enabled;
  if($('group-count'))$('group-count').textContent=groups.length;
  const q=($('search')?.value||'').trim().toLowerCase();const ns=JSON.stringify([groups,agents,selected,q]);if(ns!==navSignature){navSignature=ns;
  $('groups').replaceChildren(...groups.filter(g=>!q||String(g.title).toLowerCase().includes(q)).map(g=>{let b=button('',()=>choose({id:g.id,kind:'group'}));b.className='navitem'+(selected?.id===g.id?' active':'');let copy=node('div',undefined,'chat-copy');copy.append(node('b','# '+g.title),node('small',states[g.state]||g.state));b.append(node('span',String(g.title||'群').slice(0,1),'chat-avatar'),copy);return b}));
@@ -142,6 +144,7 @@ $('automatic').onchange=()=>document.querySelectorAll('#members input').forEach(
 $('confirm').onclick=wrap(async()=>{let members=$('automatic').checked?null:[...document.querySelectorAll('#members input:checked')].map(i=>i.value);let g=await api('create',{goal:$('goal').value,title:$('groupTitle').value||null,members});$('create').close();await choose({id:g.id,kind:'group'})});
 $('send').onclick=wrap(async()=>{let text=$('message').value;if(!text.trim())return;$('send').disabled=true;try{if(selected.kind==='group')await api('send_group',{gid:selected.id,text,mention:$('mention').value==='team'?null:$('mention').value});else await api('send_direct',{chat_id:selected.id,text});$('message').value='';await refresh()}finally{$('send').disabled=false}});
 $('start').onclick=wrap(async()=>{await api('start',{group_id:selected.id});await refresh()});$('retry').onclick=wrap(()=>api('retry',{gid:selected.id}));$('cancel').onclick=wrap(()=>api('cancel',{gid:selected.id}));
+$('sync-skills').onclick=wrap(async()=>{$('sync-skills').disabled=true;try{skillState=await api('sync_skills',{force:true});lastRender='';await refresh()}finally{$('sync-skills').disabled=false}});
 for(let b of document.querySelectorAll('[data-tab]'))b.onclick=wrap(async()=>{tab=b.dataset.tab;lastRender='';await refresh()});
 $('search').oninput=()=>{navSignature='';refresh()};
 $('members-search').oninput=()=>{const g=groups.find(x=>x.id===selected?.id);if(selected?.kind==='group'&&g)renderMembers(true,g);};

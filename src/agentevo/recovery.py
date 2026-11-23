@@ -20,6 +20,7 @@ class Runtime:
         self.waiting = {}
         self.scenario = None
         self.future = None
+        self.skill_snapshot = None
 
     def check(self):
         if self.stop.is_set():

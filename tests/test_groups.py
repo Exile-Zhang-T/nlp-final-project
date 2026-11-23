@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from threading import Barrier
+from threading import Barrier, Event
 from types import SimpleNamespace
 import pytest
 from agentevo.groups import GroupService
@@ -108,6 +108,106 @@ def test_group_persists_shared_assets_and_context(tmp_path,monkeypatch):
         context=service.agent_context(group["id"],"worker_1")
         assert "top2" in context["context_policy"]
         assert context["assets"]
+
+
+def test_group_pins_registry_commit_before_execution(tmp_path, monkeypatch):
+    from tests.test_skill_registry import variant_files
+    from agentevo.skill_registry import load_registry
+
+    snapshot = load_registry(variant_files(), commit="pinned-sha")
+    seen = {}
+
+    class FakeSkillSync:
+        def sync(self, *, force=False):
+            return {"commit": snapshot.commit, "count": 1, "skipped": False}
+
+        def current(self):
+            return snapshot
+
+        def status(self):
+            return {"commit": snapshot.commit, "count": 1}
+
+    def run(scenario, *args, **kwargs):
+        seen["snapshot"] = scenario.skill_snapshot
+        return SimpleNamespace(
+            outcome="success",
+            directory=str(scenario.base_dir),
+        )
+
+    monkeypatch.setattr(Scenario, "run_goal", run)
+    with GroupService(
+        tmp_path,
+        model_factory=lambda *a: ScriptedLLM([]),
+        skill_sync=FakeSkillSync(),
+    ) as service:
+        group = service.create_group("task", members=["engineer"])
+        service.start(group["id"]).result(timeout=10)
+        saved = service.get_group(group["id"])
+        assert saved["skill_registry_commit"] == "pinned-sha"
+        assert saved["skill_registry_digest"] == snapshot.digest
+        assert seen["snapshot"].commit == "pinned-sha"
+
+
+def test_running_group_does_not_hot_reload_registry(tmp_path, monkeypatch):
+    from tests.test_skill_registry import variant_files
+    from agentevo.skill_registry import load_registry
+
+    first = load_registry(variant_files(), commit="snapshot-a")
+    second = load_registry(variant_files(), commit="snapshot-b")
+    started = Event()
+    release = Event()
+    seen = []
+
+    class FakeSkillSync:
+        current_snapshot = first
+
+        def sync(self, *, force=False):
+            return {
+                "commit": self.current_snapshot.commit,
+                "count": 1,
+                "skipped": False,
+            }
+
+        def current(self):
+            return self.current_snapshot
+
+        def status(self):
+            return {
+                "commit": self.current_snapshot.commit,
+                "count": 1,
+            }
+
+    sync = FakeSkillSync()
+
+    def run(scenario, *args, **kwargs):
+        commit = scenario.skill_snapshot.commit
+        seen.append(commit)
+        if commit == "snapshot-a":
+            started.set()
+            assert release.wait(5)
+        return SimpleNamespace(
+            outcome="success",
+            directory=str(scenario.base_dir),
+        )
+
+    monkeypatch.setattr(Scenario, "run_goal", run)
+    with GroupService(
+        tmp_path,
+        model_factory=lambda *a: ScriptedLLM([]),
+        skill_sync=sync,
+    ) as service:
+        group_a = service.create_group("first", members=["engineer"])
+        future_a = service.start(group_a["id"])
+        assert started.wait(5)
+        sync.current_snapshot = second
+        group_b = service.create_group("second", members=["engineer"])
+        future_b = service.start(group_b["id"])
+        release.set()
+        assert future_a.result(timeout=10).outcome == "success"
+        assert future_b.result(timeout=10).outcome == "success"
+        assert seen == ["snapshot-a", "snapshot-b"]
+        assert service.get_group(group_a["id"])["skill_registry_commit"] == "snapshot-a"
+        assert service.get_group(group_b["id"])["skill_registry_commit"] == "snapshot-b"
 
 
 def test_group_chat_replaces_empty_model_json_with_text(tmp_path):

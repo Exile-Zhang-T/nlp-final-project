@@ -23,10 +23,11 @@ from .attachments import TextStore
 from .recovery import Runtime, RecoveringModel, GroupInterrupted
 from .llm import HKGAILLM, Message
 from .protocol import obj, S, loads
+from .skill_registry import SkillFeedbackStore
 
 
 class GroupService:
-    def __init__(self, root, *, model_factory=None, human_factory=None, max_groups=4, retry_initial=2.0, retry_max=30.0):
+    def __init__(self, root, *, model_factory=None, human_factory=None, max_groups=4, retry_initial=2.0, retry_max=30.0, skill_sync=None):
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.db = self.root / 'catalog.sqlite3'
@@ -35,6 +36,10 @@ class GroupService:
         if retry_initial < 0 or retry_max < retry_initial:
             raise ValueError('invalid retry delay')
         self.retry_initial, self.retry_max = retry_initial, retry_max
+        self.skill_sync = skill_sync
+        self.skill_feedback = SkillFeedbackStore(
+            self.root/'skill-library'/'feedback.jsonl'
+        )
         self._lock = threading.RLock()
         self._runtimes = {}
         self._closed = False
@@ -151,10 +156,23 @@ class GroupService:
         with self._lock:
             if self._closed: raise RuntimeError('service closed')
             group=self.get_group(group_id)
+            snapshot=None
+            if self.skill_sync is not None:
+                try:
+                    self.skill_sync.sync(force=False)
+                    snapshot=self.skill_sync.current()
+                except Exception:
+                    snapshot=None
             with self._connect() as db:
+                if snapshot is not None:
+                    group.pop('state',None)
+                    group['skill_registry_commit']=snapshot.commit
+                    group['skill_registry_digest']=snapshot.digest
+                    db.execute('UPDATE groups SET data=? WHERE id=?',(json.dumps(group,ensure_ascii=False),group_id))
                 updated=db.execute("UPDATE groups SET state='queued' WHERE id=? AND state='created'",(group_id,))
                 if updated.rowcount != 1: raise ValueError('group already started; automatic replay is not safe')
             runtime=self._runtimes.setdefault(group_id,Runtime())
+            runtime.skill_snapshot=snapshot
             try:
                 runtime.future=self.pool.submit(self._run,group,options)
                 return runtime.future
@@ -162,6 +180,16 @@ class GroupService:
                 self._runtimes.pop(group_id,None)
                 self._state(group_id,'created')
                 raise
+
+    def skills_status(self):
+        if self.skill_sync is None:
+            return {'enabled':False,'commit':None,'count':0}
+        return {'enabled':True,**self.skill_sync.status()}
+
+    def sync_skills(self,force=True):
+        if type(force) is not bool: raise ValueError('force must be boolean')
+        if self.skill_sync is None:return self.skills_status()
+        return {'enabled':True,**self.skill_sync.sync(force=force)}
 
     def _state(self, group_id, state):
         with self._connect() as db:
@@ -286,7 +314,9 @@ class GroupService:
                 llm_factory=lambda name:model(profiles[name]['id']),
                 lead_llm=lead,human=self.human_factory(gid),max_steps=max_steps,
                 with_web_tools=False,allow_network=False,
-                system_note=f'You are working exclusively in group {gid}. Never infer access to other groups.') as scenario:
+                system_note=f'You are working exclusively in group {gid}. Never infer access to other groups.',
+                skill_snapshot=runtime.skill_snapshot,
+                skill_feedback=self.skill_feedback) as scenario:
                 team = SuperTeam(scenario)
                 with runtime.lock:
                     runtime.scenario=scenario

@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "id": "source-backed-report",
+  "name": "Source-backed report",
+  "version": "1.0.0",
+  "status": "active",
+  "summary": "Research and verify a report using traceable public evidence.",
+  "owners": ["researcher"],
+  "task_families": ["goal_task", "multi_step"],
+  "tools": ["write_file", "web_search"],
+  "applies_when": [
+    "The deliverable makes factual claims about public events or research."
+  ],
+  "does_not_apply_when": [
+    "The task is purely fictional writing.",
+    "No external factual evidence is required."
+  ],
+  "variants": [],
+  "provenance": {
+    "source_skills": [],
+    "experiments": [
+      "docs/mid-test-structural-2026-11-19.md"
+    ],
+    "evidence": [
+      "tests/test_skill_registry.py"
+    ]
+  },
+  "improvements": []
+}
