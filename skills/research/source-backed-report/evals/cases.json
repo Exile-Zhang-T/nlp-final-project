@@ -8,6 +8,10 @@
     {
       "id": "uncertainty-disclosure",
       "description": "Unresolved or conflicting evidence is disclosed explicitly."
+    },
+    {
+      "id": "threshold-and-audit",
+      "description": "Given a detector score from one population and two possible error thresholds, explain how the verdict changes. The reviewer flags any claim that generalizes beyond that population."
     }
   ]
 }

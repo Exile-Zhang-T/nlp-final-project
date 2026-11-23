@@ -14,6 +14,10 @@ on public evidence.
    budget is exhausted, then draft from the collected sources.
 5. Fact-check every high-risk claim before publication.
 
+6. For an ambiguous claim such as "reliably detects", identify the decision, population and error threshold. Ask the commissioning user when competing interpretations would change the verdict.
+7. Hand off evidence notes that pair each decisive figure with its source, study population and limitations. Write the verdict in the audience's language and explain what a false positive would mean in practice.
+8. For independent review, check each major assertion against the underlying source and notes. List discrepancies or unsupported inferences for the author to correct.
+
 ## Failure modes
 
 - Treating a search snippet as verification of the complete source.

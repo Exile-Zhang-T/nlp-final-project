@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "independent-oracle",
+      "description": "A whole-word classifier incorrectly matches a substring. The suite exposes the mismatch without editing the upstream implementation."
+    },
+    {
+      "id": "discovery-evidence",
+      "description": "A discovery run executes zero cases. The reviewer corrects discovery and reports the observed count and failures before claiming coverage."
+    }
+  ]
+}

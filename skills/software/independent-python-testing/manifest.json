@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "id": "independent-python-testing",
+  "name": "Independent Python testing",
+  "version": "1.0.0",
+  "status": "active",
+  "summary": "Independently test a delivered Python component against its public contract using unittest.",
+  "owners": [
+    "qa_reviewer"
+  ],
+  "task_families": [
+    "goal_task",
+    "code_writing"
+  ],
+  "tools": [
+    "run_command",
+    "write_file"
+  ],
+  "applies_when": [
+    "A reviewer needs reproducible black-box tests of an upstream Python deliverable."
+  ],
+  "does_not_apply_when": [
+    "The assignment only requests implementation or prose review."
+  ],
+  "variants": [],
+  "provenance": {
+    "source_skills": [],
+    "experiments": [
+      "Local dynamic-team classifier runs: independent-python-testing procedure; successful run 20261107-010512-42738786"
+    ],
+    "evidence": [
+      "evals/cases.json"
+    ]
+  },
+  "improvements": []
+}

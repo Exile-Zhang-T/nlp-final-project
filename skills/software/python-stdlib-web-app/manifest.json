@@ -2,12 +2,20 @@
   "schema_version": 1,
   "id": "python-stdlib-web-app",
   "name": "Python standard-library web app",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "status": "active",
   "summary": "Build and verify a local browser application without third-party packages.",
-  "owners": ["engineer"],
-  "task_families": ["goal_task", "code_writing"],
-  "tools": ["write_file", "run_command"],
+  "owners": [
+    "engineer"
+  ],
+  "task_families": [
+    "goal_task",
+    "code_writing"
+  ],
+  "tools": [
+    "write_file",
+    "run_command"
+  ],
   "applies_when": [
     "A local Python web application is requested.",
     "The implementation must run without installing packages."
@@ -24,17 +32,26 @@
         "t2_hkgai-v3_fp8_1m_e7",
         "t2_hkgai-v3_fp8_1m_e10"
       ],
-      "tools": ["write_file", "run_command", "submit_artifact"]
+      "tools": [
+        "write_file",
+        "run_command",
+        "submit_artifact"
+      ]
     }
   ],
   "provenance": {
     "source_skills": [],
     "experiments": [
-      "docs/mid-test-structural-2026-11-19.md"
+      "research/reports/mid-test-structural-2026-11-19.md"
     ],
     "evidence": [
       "tests/test_skill_registry.py"
     ]
   },
-  "improvements": []
+  "improvements": [
+    {
+      "category": "failure_coverage",
+      "evidence": "evals/cases.json: independent-handoff"
+    }
+  ]
 }

@@ -8,6 +8,10 @@
     {
       "id": "booking-conflict",
       "description": "An overlapping booking is rejected and does not create a duplicate record."
+    },
+    {
+      "id": "independent-handoff",
+      "description": "An independent check starts the delivered application from a clean project root, exercises both accepted and rejected requests and records actual responses."
     }
   ]
 }

@@ -15,6 +15,8 @@ library.
 5. Verify startup from the assembled project root rather than from a task-input
    path.
 
+6. When another member verifies the delivery, give them the registered application and its public contract. Have them exercise a valid request and a rejected request against that copy, and record the commands and observed responses.
+
 ## Failure modes
 
 - Assuming third-party packages are available in the execution sandbox.
