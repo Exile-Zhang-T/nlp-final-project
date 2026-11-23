@@ -7,7 +7,7 @@ experiment that toggles memory or team size cannot see anything. The tasks are
 also ours, which makes "our mechanism wins on our tasks" an easy accident.
 
 This script builds tasks from a public dataset instead, with two properties that
-matter for the experiments in `docs/研究计划.md`:
+matter for the experiments in `research/history/研究计划.md`:
 
 * **The answer is computed here**, from the rows actually placed in the
   workspace. There is no answer key to leak and nothing to memorise: the subset

@@ -99,6 +99,21 @@ def test_managed_replan_adds_host_assigned_task():
     assert result['tasks'][1]['depends_on']==['task_001']
 
 
+def test_retry_reuses_snapshot_only_after_explicit_resubmission(tmp_path):
+    workspace = Workspace("worker", tmp_path / "ws")
+    root = tmp_path / "registry"
+    original = ArtifactSession(root, workspace, "task_001", "engineer", 1, {})
+    workspace.write("suite.py", "original suite")
+    original.submit("Suite", path="suite.py", target="tests/suite.py")
+    workspace.write("suite.py", "unregistered change")
+
+    retry = ArtifactSession(root, workspace, "task_001", "engineer", 2, {})
+    draft, = retry.stage_retry_drafts(original.selected(), "run/v2/task_001")
+    assert retry.evidence() == {}
+    retry.submit(**draft)
+    assert retry.evidence() == {"tests/suite.py": "original suite"}
+
+
 def test_failed_review_does_not_publish_and_observer_cannot_change_result(tmp_path):
     plan={'tasks':[task('research','researcher')]}
     model=ScriptedLLM([json.dumps(plan),json.dumps({'passed':False,'detail':'missing evidence'})])

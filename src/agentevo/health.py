@@ -10,7 +10,7 @@ system; the default prints a short table for a person.
     python -m agentevo.health                     # report, exit 0 or 2
     python -m agentevo.health --json              # machine-readable
     python -m agentevo.health --prometheus        # scrape format
-    python -m agentevo.health --runs docs/report-real.runs.jsonl
+    python -m agentevo.health --runs research/evidence/report-real.runs.jsonl
 
 An unusable configuration exits 3 rather than 2: "the store is damaged" and
 "these settings cannot be read" are different problems with different owners,

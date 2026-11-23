@@ -4,7 +4,7 @@ Both hosts use Docker Desktop's Linux engine and the same runtime image:
 
 ```text
 docker build -t agentevo-sandbox:latest sandbox
-python demo/run_demo.py
+python harness/run_groups.py
 ```
 
 The runtime image contains Python, Git and pytest; no repository source,

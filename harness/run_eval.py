@@ -6,17 +6,17 @@ Usage
 ::
 
     # single run, memory on; HKGAI using hkgai.local.json by default
-    python harness/run_eval.py --out docs/report.md
+    python harness/run_eval.py --out .eval-work/reports/report.md
 
     # ablation: same task set with memory off and on, compared side by side
-    python harness/run_eval.py --ablation --out docs/report.md
+    python harness/run_eval.py --ablation --out .eval-work/reports/report.md
 
     # use DeepSeek instead of the default HKGAI backend
     DEEPSEEK_API_KEY=... python harness/run_eval.py --backend deepseek
 
     # give the model room, and repeat the whole set to see the variance
     python harness/run_eval.py --ablation --max-steps 20 --repeats 3 \
-        --out docs/report-real.md
+        --out .eval-work/reports/report-real.md
 
     # a cheap, targeted experiment on just the repeated families
     python harness/run_eval.py --ablation --families house_style,team_convention
@@ -259,7 +259,7 @@ def _run_once(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=Path("docs/report.md"))
+    parser.add_argument("--out", type=Path, default=Path(".eval-work/reports/report.md"))
     parser.add_argument("--work-dir", type=Path, default=Path(".eval-work"))
     parser.add_argument(
         "--ablation",

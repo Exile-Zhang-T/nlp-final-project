@@ -71,10 +71,15 @@ def prepare_evidence(
     *,
     chunk_chars=REVIEW_CHUNK_CHARS,
     on_progress=None,
+    on_packed_size=None,
 ):
     """Deduplicate first; if needed inspect every full attachment chunk, never truncate."""
     packed=store.pack(evidence)
-    if size(packed)<=budget: return packed
+    packed_size = size(packed)
+    if on_packed_size is not None:
+        on_packed_size(packed_size)
+    if packed_size <= budget:
+        return packed
     if type(chunk_chars) is not int or not 1<=chunk_chars<=REVIEW_CHUNK_CHARS:
         raise ValueError(f'chunk_chars must be between 1 and {REVIEW_CHUNK_CHARS}')
     chunks=[

@@ -49,12 +49,13 @@ class RecoveringModel:
     Successful tools and evidence fragments are not replayed. Persistence records
     requests and outcomes for UI/audit; it is NOT a crash-replay engine.
     """
-    def __init__(self, model, service, group_id, agent_id, runtime):
+    def __init__(self, model, service, group_id, agent_id, runtime, *, include_live_messages=True):
         self.inner = model
         self.service = service
         self.group_id = group_id
         self.agent_id = agent_id
         self.runtime = runtime
+        self.include_live_messages = include_live_messages
         self.cursor = 0
         self.human_history = []
         self.lock = threading.RLock()
@@ -68,12 +69,13 @@ class RecoveringModel:
     def _call(self, method, invoke, messages, args, kwargs):
         with self.lock:
             self.runtime.check()
-            human = self.service._model_messages(self.group_id, self.agent_id, self.cursor)
+            human = (self.service._model_messages(self.group_id, self.agent_id, self.cursor)
+                     if self.include_live_messages else [])
             pending_cursor = human[-1]['sequence'] if human else self.cursor
             self.human_history = list({m['sequence']:m for m in [*self.human_history,*human]}.values())[-20:]
             messages = list(messages)
             if self.human_history:
-                messages.append(Message('user', 'Recent messages from the human in this group:\n' +
+                messages.append(Message('user', 'Recent human messages and addressed file notices in this group:\n' +
                     '\n'.join(f"[{m['sequence']}] {m['text']}" for m in self.human_history)))
             call_id = uuid.uuid4().hex
             directory = self.service._group_path(self.group_id) / 'files' / 'requests' / call_id

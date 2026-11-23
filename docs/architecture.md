@@ -1,8 +1,25 @@
 # System Architecture — agentevo
 
+## Current group architecture
+
+The application starts at `harness/run_groups.py`. The web layer calls GroupService, which owns a persistent identity directory, public groups, private conversations and human approvals. A group starts with Lead and the selected roles, or with engineer, writer and researcher by default. The goal comes from a group message or a Lead-reviewed attachment. A stable identity may work in multiple groups concurrently; its workspaces and execution contexts are group-local while its personal record retains participation across groups.
+
+Lead proposes dependencies, owners and verifiable outcomes. The scheduler validates the DAG, runs ready owners concurrently and feeds execution evidence back for bounded replanning. Lead can invite a directory friend directly. Creating a new identity or extending a skill requires an explicit approval. The host owns communication, snapshots and dependency handoff. Member commands use reusable Linux containers on Windows and macOS. Final delivery requires successful project assembly and review; the human receives a linkable location in the group.
+
+| Inspection point | Source or evidence |
+| --- | --- |
+| Human routing and data boundaries | [Group service](../src/agentevo/groups.py), [recovery](../src/agentevo/recovery.py) |
+| Planning, membership and execution evidence | [Goal runner](../src/agentevo/goals.py), [capability changes](../src/agentevo/capabilities.py) |
+| Composition of independently produced files | [Artifact registry](../src/agentevo/artifacts.py), [project assembly](../src/agentevo/project.py) |
+| Research-to-product decisions | [Design history](top-level-design.md), [Docker runtime](docker-runtime.md) |
+
+## Archived course architecture · v0.2.1
+
+The numbered sections below document the earlier evaluator and its original isolation experiments. References there to Seatbelt, subprocess fallbacks, fixed task families and test totals apply to that version.
+
 **Project:** Evolutionary Multi-Agent Collaboration System
 **Course:** MAIE5221 / ARIN5202 (L1) Natural Language Processing
-**Version:** 0.2.1 (current) · 2026-10-20
+**Version:** 0.2.1 (archived research architecture) · 2026-10-20
 
 ---
 
@@ -40,8 +57,8 @@ constraint 2.4.
 | 2.5 Minimal UI | CLI (`demo/run_demo.py`, `harness/run_eval.py`, `harness/diagnostics.py`), and the project's capabilities exposed as a **DeepSeek Harness plugin** so the frontend is dsh's own | ✅ *both* the CLI and dsh's UI render the system. The project no longer ships a hand-rolled web frontend: an early standard-library workbench was retired in favour of dsh's (`integrations/dsh-plugin/`), because maintaining two frontends where one is worse is not a feature |
 | 2.6 DeepSeek or HKGAI only | `llm.py` — DeepSeek over plain HTTP, no OpenAI SDK | ✅ |
 | Evaluation harness (completion rate, execution time) | `metrics.py` + `harness/run_eval.py` + `report.py`, plus tool-call/retry/human-question counters | ✅ |
-| Deliverable 2 (architecture document) | this file, plus `docs/技术报告.md` | ✅ |
-| Deliverable 3 (performance report) | `docs/report-real-guarded-noroom.md` (real model); `docs/report.md` is the mock/plumbing report | ✅ |
+| Deliverable 2 (architecture document) | this file, plus `research/history/技术报告.md` | ✅ |
+| Deliverable 3 (performance report) | `research/reports/report-real-guarded-noroom.md` (real model); `research/reports/report.md` is the mock/plumbing report | ✅ |
 | Deliverable 1 (commit history) | repository history | ⚠️ see the note below |
 | Deliverable 4 (week-13 presentation) | pending | ⬜ |
 
@@ -353,5 +370,5 @@ are exactly the class the suite is meant to catch:
 | Dev-set criteria are structural, not semantic | A well-formatted but wrong answer passes | Add an optional semantic check layer |
 | Mutation testing is hand-written (52 mutations, all killed) | It covers behaviours I thought to attack, not the ones I did not | Attach an automatic generator (mutmut / cosmic-ray) and triage the equivalent mutants |
 | ~~Mutation results were trustworthy~~ | The harness copied only `src/` and `tests/`, while the suite also loads `harness/calibrate.py` by path (and, at the time, imported `ui/`). The copy failed at collection, so **every** mutation was reported as killed for an unrelated reason, and nothing checked the starting point | **Fixed** — every tree the suite loads is copied and `check_baseline()` refuses to run against a suite that is already red. The first honest run found one survivor, which exposed both a weak test and an unfaithful mutation (see 技术报告 §16) |
-| Independent review did not happen | Self-review has systematic blind spots. Sub-agents execute but receive no task text — reproduced twice, most recently with a one-line probe that asked for a fixed reply, which came back "I don't have a task yet" | Re-run the reviewer agents when task delivery works; see `docs/审查说明书.md` §9 and 技术报告 §20b. **No claim in this repository rests on an independent review** |
+| Independent review did not happen | Self-review has systematic blind spots. Sub-agents execute but receive no task text — reproduced twice, most recently with a one-line probe that asked for a fixed reply, which came back "I don't have a task yet" | Re-run the reviewer agents when task delivery works; see `research/history/审查说明书.md` §9 and 技术报告 §20b. **No claim in this repository rests on an independent review** |
 | ~~No dsh plugin integration yet~~ | The system was standalone | **Done** — two paths: an MCP server (tools only) and a Cordis plugin (tools plus automatic prompt injection). A release-candidate host is a real risk, so the plugin declares the host surfaces it uses, probes them at activation, degrades with a message naming what is missing, and records the version it was verified against — a drift test compares that against `dsh --version`. Remaining limit: the probe guarantees it will not break *silently*, not that it will heal itself |

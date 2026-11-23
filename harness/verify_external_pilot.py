@@ -15,7 +15,7 @@ import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCS = ROOT / "docs"
+EVIDENCE = ROOT / "research" / "evidence"
 
 EXPECTED = {
     "gsm8k": (8, 8),
@@ -49,7 +49,7 @@ def contains_answer(text: str, answer: str) -> bool:
 def main() -> int:
     failures = 0
     for name, (expected_runs, expected_successes) in EXPECTED.items():
-        path = DOCS / f"evidence-external-{name}.runs.jsonl"
+        path = EVIDENCE / f"evidence-external-{name}.runs.jsonl"
         if not path.exists():
             print(f"FAIL {name}: missing {path}")
             failures += 1
@@ -72,14 +72,14 @@ def main() -> int:
         if not ok:
             failures += 1
 
-    gold_path = DOCS / "external-musique-gold.json"
+    gold_path = EVIDENCE / "external-musique-gold.json"
     gold = (
         json.loads(gold_path.read_text(encoding="utf-8"))
         if gold_path.exists()
         else {}
     )
     for name, (expected_runs, expected_value) in VALUE_EXPECTED.items():
-        path = DOCS / f"evidence-external-{name}.runs.jsonl"
+        path = EVIDENCE / f"evidence-external-{name}.runs.jsonl"
         if not path.exists():
             print(f"FAIL {name}: missing {path}")
             failures += 1

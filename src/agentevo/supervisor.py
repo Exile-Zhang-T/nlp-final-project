@@ -508,19 +508,12 @@ class DemoLeadLLM:
                 f"收到。这是私信讨论，我会依据自己的跨群工作履历回答；"
                 f"关于「{text[:120]}」的讨论不会自动修改群任务。"
             )
-        if "Choose existing collaborators based on goal and skills" in system:
-            payload = _payload(messages)
-            candidates = [
-                item.get("id")
-                for item in payload.get("agents", [])
-                if isinstance(item, dict) and item.get("id") not in {"lead"}
-                and not str(item.get("id", "")).startswith("worker")
-            ]
-            selected = candidates[:2] or ["engineer"]
-            return json.dumps(
-                {"members": selected, "reason": "demo group selects two available specialists"},
-                ensure_ascii=False,
-            )
+        if "Handle a pre-start group message" in system:
+            text = _payload(messages)["latest_text"].strip()
+            question = text.endswith(("?", "？")) or text.lower() in {"hi", "hello", "你好"}
+            return json.dumps({"action": "reply" if question else "task",
+                               "text": "当前任务尚未开始。" if question else "演示模式已收到任务。"},
+                              ensure_ascii=False)
         if "You now supervise execution feedback" in system:
             return json.dumps(
                 {"action": "keep", "reason": "demo lead keeps the validated plan"},

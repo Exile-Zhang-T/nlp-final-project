@@ -7,7 +7,7 @@ reports strict completion next to a value-level check on the *same* run.
 
     python harness/rescore_external_answers.py \
       --tasks /tmp/agentevo-bench/musique.json \
-      --runs docs/evidence-external-musique-rescore.runs.jsonl
+      --runs research/evidence/evidence-external-musique-rescore.runs.jsonl
 """
 
 from __future__ import annotations

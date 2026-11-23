@@ -151,6 +151,8 @@ class Scenario:
     skill_feedback: object | None = None
     teammates: tuple[tuple[str, tuple[str, ...]], ...] = DEFAULT_TEAMMATES
     create_member: Callable | None = field(default=None, repr=False)
+    available_friends: Callable = field(default=list, repr=False)
+    invite_friend: Callable | None = field(default=None, repr=False)
     _created_at: float = field(default=0.0, repr=False)
 
     def close(self) -> None:

@@ -1,30 +1,7 @@
 # dsh-plugin-agentevo
 
 把本项目的**进化记忆**接进 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）。
-装完之后，dsh 里的多智能体讨论会**跨会话积累经验**——这是 dsh 自带的 agent team 没有的能力。
-
----
-
-## 为什么是插件，而不是继续用自建的网页 UI
-
-dsh **自带一套多智能体团队**：Lead + 具名 teammate、持久邮箱、共享任务板，以及一套前端 UI
-（`dsh-experimental-agent-team` + `dsh-experimental-client-ui-agent-team`，已随桌面应用一起装在
-本机）。自建一个网页前端去复刻它是重复劳动，而且做得更差。
-
-但 dsh 自带的团队有两处**明确写着不支持**的东西，恰好是本项目花时间做的事：
-
-| dsh agent-team 的原文 | 本项目对应的能力 |
-|---|---|
-| "The Team Lead and all teammates **share the same working directory and filesystem**" | 每 agent 独立工作区 + 路径守卫 + 沙箱 |
-| "当 teammate 需要**独立工作目录**…时请不要选择——这些都不受支持" | 同上 |
-| （没有跨会话记忆） | 三层记忆：episode → 蒸馏 → lesson/skill，带检索、反馈、淘汰 |
-
-所以这个插件补的是**记忆与进化**：让 dsh 的团队讨论结果不只留在当次会话里，而是变成下一次的起点。
-
-于是本项目的自建网页 UI（`ui/`）**已删除**——同一件事只该有一个前端，而那个前端是 dsh 的。
-（需要的话可以从 git 历史恢复。）
-
----
+插件通过本项目的记忆后端保存和检索经验，可用于 dsh 宿主中的讨论。课程项目自己的多群界面由 `harness/run_groups.py` 启动；任务图、好友邀请、审批和集成交付由本地群服务完成。插件安装是独立选项。[工作台](../../README.md) · [MCP 接入](../dsh/README.md)
 
 ## 安装
 

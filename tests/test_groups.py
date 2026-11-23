@@ -23,8 +23,10 @@ def test_parallel_same_identity_isolates_sessions(tmp_path,monkeypatch):
         return SimpleNamespace(outcome='success',directory=str(scenario.base_dir))
     monkeypatch.setattr(Scenario,'run_goal',run)
     with GroupService(tmp_path,model_factory=factory) as service:
-        a=service.create_group('alpha-secret',members=['engineer'])
-        b=service.create_group('beta-secret',members=['engineer'])
+        a=service.create_group(members=['engineer'])
+        service.publish_task(a['id'], 'alpha-secret')
+        b=service.create_group(members=['engineer'])
+        service.publish_task(b['id'], 'beta-secret')
         fa=service.start(a['id']);fb=service.start(b['id'])
         assert fa.result(timeout=20).outcome==fb.result(timeout=20).outcome=='success'
         assert sessions[0] is not sessions[1]
@@ -39,28 +41,38 @@ def test_parallel_same_identity_isolates_sessions(tmp_path,monkeypatch):
         assert reopened.get_group(a['id'])['state']=='success'
 
 
-def test_manual_selection_validation_and_lead_selection(tmp_path,monkeypatch):
-    monkeypatch.setattr(Scenario,'run_goal',lambda self,*a,**kw:SimpleNamespace(outcome='success',directory=str(self.base_dir)))
-    factory=lambda *args:ScriptedLLM([json.dumps({'members':['writer'],'reason':'writing'})])
-    with GroupService(tmp_path,model_factory=factory) as s:
-        g=s.create_group('write report')
-        assert g['selection']['pending']
-        s.start(g['id']).result(timeout=10)
-        g=s.get_group(g['id'])
-        assert [p['id'] for p in g['members']]==['writer','worker_1']
-        assert g['selection']['mode']=='lead'
-        for bad in [[],['unknown'],['lead'],['engineer','engineer']]:
-            with pytest.raises(ValueError):s.create_group('goal',members=bad)
-        with pytest.raises(KeyError):s.events('../escape')
+def test_initial_members_and_invitation(tmp_path, monkeypatch):
+    from agentevo.capabilities import apply_change
+    def run(scenario, goal, **kwargs):
+        assert set(scenario.agents) == {"writer", "researcher"}
+        change = dict(action="invite", agent="engineer", friend_id="engineer", reason="Implement the tool")
+        apply_change(scenario, change)
+        assert scenario.room.has("engineer")
+        assert "code_writing" in scenario.team.get_member("engineer").skills
+        assert "Stable identity" in scenario.agents["engineer"].system_note
+        assert not scenario.available_friends()
+        return SimpleNamespace(outcome="success", directory=str(scenario.base_dir))
+    monkeypatch.setattr(Scenario, "run_goal", run)
+    with GroupService(tmp_path,model_factory=lambda *_:ScriptedLLM([])) as s:
+        for choices in [None, []]:
+            assert [p["id"] for p in s.create_group(members=choices)["members"]] == ["engineer","writer","researcher"]
+        group = s.create_group(members=["writer","researcher"])
+        s.publish_task(group["id"], "Build a tool")
+        s.start(group["id"]).result(timeout=10)
+        assert [p["id"] for p in s.get_group(group["id"])["members"]] == ["writer","researcher","engineer"]
+        assert s.questions(group["id"]) == []
+        for bad in [["unknown"],["lead"],["engineer","engineer"]]:
+            with pytest.raises(ValueError):
+                s.create_group(members=bad)
 
 
 def test_guest_persistence_and_profile_snapshots(tmp_path):
     with GroupService(tmp_path) as s:
-        g=s.create_group('review',members=['engineer'])
+        g=s.create_group(members=['engineer'])
         s._remember_change(g['id'],dict(action='create',agent='qa',skill='testing',procedure='Review independently'),'guest-id')
         guest=next(p for p in s.list_agents() if p['id']=='guest-id')
         assert guest['relationship']=='guest'
-        other=s.create_group('another review',members=['guest-id'])
+        other=s.create_group(members=['guest-id'])
         assert other['members'][0]['procedure']=='Review independently'
         s._remember_change(g['id'],dict(action='add_skill',agent='qa',skill='integration',procedure='Test integration'))
         assert 'integration' not in other['members'][0]['skills']
@@ -79,12 +91,13 @@ def test_approved_dynamic_member_survives_group(tmp_path,monkeypatch):
         return SimpleNamespace(outcome='success',directory=str(scenario.base_dir))
     monkeypatch.setattr(Scenario,'run_goal',run)
     with GroupService(tmp_path,model_factory=factory,human_factory=lambda gid:ScriptedChannel(['yes'])) as service:
-        g=service.create_group('review',members=['engineer'])
+        g=service.create_group(members=['engineer'])
+        service.publish_task(g['id'], 'review')
         service.start(g['id']).result(timeout=15)
         profile=next(p for p in service.list_agents() if p['name']=='qa')
         assert (g['id'],profile['id']) in calls
         assert profile['relationship']=='guest'
-        assert service.create_group('next',members=[profile['id']])['members'][0]['id']==profile['id']
+        assert service.create_group(members=[profile['id']])['members'][0]['id']==profile['id']
 
 
 def test_group_persists_shared_assets_and_context(tmp_path,monkeypatch):
@@ -101,7 +114,8 @@ def test_group_persists_shared_assets_and_context(tmp_path,monkeypatch):
         )
     monkeypatch.setattr(Scenario,"run_goal",run)
     with GroupService(tmp_path,model_factory=lambda *a:ScriptedLLM([])) as service:
-        group=service.create_group("ship one thing",members=["engineer"])
+        group=service.create_group(members=["engineer"])
+        service.publish_task(group['id'], 'ship one thing')
         service.start(group["id"]).result(timeout=10)
         assets=service.assets(group["id"])
         assert any(item["asset_type"]=="skill" for item in assets)
@@ -140,7 +154,8 @@ def test_group_pins_registry_commit_before_execution(tmp_path, monkeypatch):
         model_factory=lambda *a: ScriptedLLM([]),
         skill_sync=FakeSkillSync(),
     ) as service:
-        group = service.create_group("task", members=["engineer"])
+        group = service.create_group(members=["engineer"])
+        service.publish_task(group["id"], "task")
         service.start(group["id"]).result(timeout=10)
         saved = service.get_group(group["id"])
         assert saved["skill_registry_commit"] == "pinned-sha"
@@ -196,11 +211,13 @@ def test_running_group_does_not_hot_reload_registry(tmp_path, monkeypatch):
         model_factory=lambda *a: ScriptedLLM([]),
         skill_sync=sync,
     ) as service:
-        group_a = service.create_group("first", members=["engineer"])
+        group_a = service.create_group(members=["engineer"])
+        service.publish_task(group_a["id"], "first")
         future_a = service.start(group_a["id"])
         assert started.wait(5)
         sync.current_snapshot = second
-        group_b = service.create_group("second", members=["engineer"])
+        group_b = service.create_group(members=["engineer"])
+        service.publish_task(group_b["id"], "second")
         future_b = service.start(group_b["id"])
         release.set()
         assert future_a.result(timeout=10).outcome == "success"
@@ -213,9 +230,9 @@ def test_running_group_does_not_hot_reload_registry(tmp_path, monkeypatch):
 def test_group_chat_replaces_empty_model_json_with_text(tmp_path):
     with GroupService(
         tmp_path,
-        model_factory=lambda *args: ScriptedLLM(["{}"]),
+        model_factory=lambda *args: ScriptedLLM([json.dumps({"action":"reply","text":"{}"})]),
     ) as service:
-        group = service.create_group("chat demo", members=["engineer"])
+        group = service.create_group(members=["engineer"])
         message, future = service.send_group(group["id"], "what is happening?")
         reply = future.result(timeout=10)
         assert reply["text"].strip() not in {"{}", "null", ""}
@@ -234,8 +251,62 @@ def test_group_chat_does_not_leak_action_json(tmp_path):
         tmp_path,
         model_factory=lambda *args: ScriptedLLM([action]),
     ) as service:
-        group = service.create_group("action chat", members=["engineer"])
+        group = service.create_group(members=["engineer"])
         _, future = service.send_group(group["id"], "engineer，你在做什么？", mention="engineer")
         reply = future.result(timeout=10)
         assert "write_file" not in reply["text"]
         assert "engineer，你在做什么" in reply["text"]
+
+
+@pytest.mark.parametrize("during_replan", [False, True])
+def test_invited_friend_executes_planned_task(tmp_path, during_replan):
+    from agentevo import RuleLLM
+
+    goal = "Implement a small tool"
+    plan = {"team_change":{"action":"invite","friend_id":"engineer","agent":"engineer","reason":"Needs code"},
+            "tasks":[{"id":"build","assignee":"engineer","assignment_reason":"Build the tool",
+                      "description":"Implement tool","outputs":["tool.py"],"acceptance":["Code exists"]}]}
+    review = json.dumps({"passed":True,"detail":"checked"})
+
+    responses = [json.dumps(plan), review, review]
+    if during_replan:
+        first = {**plan["tasks"][0], "assignee":"writer"}
+        revision = {"action":"replan","reason":"Implementation needs an engineer",
+                    "team_change":plan["team_change"],
+                    "updates":[{"id":"build","assignee":"engineer","description":"Implement corrected code"}]}
+        responses = [json.dumps({"tasks":[first]}), json.dumps({"passed":False,"detail":"Incorrect code"}),
+                     json.dumps(revision), review, review]
+
+    def member(messages):
+        if messages[-1].content.startswith("Tool "):
+            return '{"final":"done"}'
+        task = json.loads(messages[1].content.split("\n", 1)[1])
+        path = next(iter(task["output_files"].values()))
+        return json.dumps({"tool":"write_file","args":{"path":path,"content":"print(42)"}})
+
+    def factory(gid, aid):
+        if aid == "lead":
+            return ScriptedLLM(responses)
+        return RuleLLM(member)
+
+    with GroupService(tmp_path,model_factory=factory) as service:
+        gid = service.create_group(members=["writer","researcher"])["id"]
+        service.publish_task(gid, goal)
+        result = service.start(gid).result(timeout=30)
+        assert result.outcome == "success"
+        assert service.questions(gid) == []
+        assert any(e["kind"] == "friend_invited" for e in service.events(gid))
+        assert any(w["status"] == "success" for w in service.agent_memory("engineer",gid)["work"])
+
+def test_single_send_distinguishes_lead_tasks_from_conversation(tmp_path):
+    from agentevo.supervisor import DemoLeadLLM
+    with GroupService(tmp_path, model_factory=lambda *_: DemoLeadLLM()) as service:
+        gid = service.create_group(members=["writer"])["id"]
+        for target, text in [(None,"Write a report"), ("lead","Improve the report")]:
+            message, future = service.send_group(gid, text, mention=target)
+            assert future.result(timeout=5)["reply_to"] == message["sequence"]
+            assert service.get_group(gid)["goal"] == text
+        for target in ["lead","writer"]:
+            _, future = service.send_group(gid, "Any updates?", mention=target)
+            assert future.result(timeout=5)["sender"] == target
+            assert service.get_group(gid)["goal"] == "Improve the report"

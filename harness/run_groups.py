@@ -16,7 +16,7 @@ from agentevo.skill_sync import SkillSyncManager
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root',type=Path,default=Path('.agentevo'))
-    parser.add_argument('--port',type=int,default=8765)
+    parser.add_argument('--port',type=int,default=0,help='listen port (default: automatically assigned)')
     parser.add_argument('--concurrent-groups',type=int,default=4)
     parser.add_argument('--no-browser',action='store_true')
     parser.add_argument('--demo',action='store_true',help='use deterministic models; no API key needed')
@@ -46,7 +46,11 @@ def main():
             requests=json.loads(args.requests.read_text(encoding='utf-8-sig'))
             if not isinstance(requests,list):parser.error('requests must be an array')
             for request in requests:
+                goal = request.pop("goal", None)
                 group=service.create_group(**request)
+                if not goal:
+                    continue
+                service.publish_task(group["id"], goal)
                 service.start(group['id'])
         url=f'http://127.0.0.1:{server.server_port}/'
         print(f'Open workbench: {url}\nData: {service.root}\nCtrl+C stops the service.',flush=True)
