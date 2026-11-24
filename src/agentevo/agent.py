@@ -59,6 +59,7 @@ STUCK_NUDGE = (
 
 MAX_EMPTY_SEARCHES = 3
 MAX_TASK_SEARCHES = 12
+MAX_TASK_FETCHES = 8
 EXPLORATION_CHECK_INTERVAL = 5
 EXPLORATION_TOOLS = frozenset({"read_file", "list_files", "search_files", "web_search"})
 ARTIFACT_TOOLS = frozenset({"append_file", "delete_file", "submit_artifact", "write_file"})
@@ -73,6 +74,12 @@ SEARCH_BUDGET_NUDGE = (
     "The per-task web-search budget ({count}) is exhausted. Further web_search "
     "calls will be refused. Stop researching and write/register the deliverable "
     "using the evidence already collected."
+)
+
+FETCH_BUDGET_NUDGE = (
+    "The per-task URL-fetch budget ({count}) is exhausted. Further fetch_url "
+    "calls will be refused. Use the evidence already saved in the workspace "
+    "and submit the verification result now."
 )
 
 SYSTEM_PROMPT_TEMPLATE = """You are one agent inside a multi-agent team.
@@ -387,6 +394,7 @@ class Agent:
         failure_counts: dict[str, int] = {}
         empty_searches = 0
         search_calls = 0
+        fetch_calls = 0
         exploration_streak = 0
         progress_guard = NoProgressController()
         native_fallback_used = False
@@ -498,6 +506,20 @@ class Agent:
                             ),
                         )
                         asked = False
+                    elif (
+                        action.tool == "fetch_url"
+                        and fetch_calls >= MAX_TASK_FETCHES
+                    ):
+                        invocation = ToolInvocation(
+                            tool="fetch_url",
+                            args=action.args,
+                            ok=False,
+                            error=(
+                                f"per-task fetch budget exhausted "
+                                f"({MAX_TASK_FETCHES}); use saved evidence and submit now"
+                            ),
+                        )
+                        asked = False
                     else:
                         invocation, asked = self._execute(
                             action,
@@ -507,6 +529,8 @@ class Agent:
                         )
                         if action.tool == "web_search":
                             search_calls += 1
+                        elif action.tool == "fetch_url":
+                            fetch_calls += 1
                 if asked:
                     questions_asked += 1
                 diag.record("tool_result", agent=self.name, task_id=task_id, invocation=invocation)
@@ -614,6 +638,15 @@ class Agent:
                             role="user",
                             content=SEARCH_BUDGET_NUDGE.format(
                                 count=MAX_TASK_SEARCHES
+                            ),
+                        )
+                    )
+                if action.tool == "fetch_url" and fetch_calls == MAX_TASK_FETCHES:
+                    messages.append(
+                        Message(
+                            role="user",
+                            content=FETCH_BUDGET_NUDGE.format(
+                                count=MAX_TASK_FETCHES
                             ),
                         )
                     )

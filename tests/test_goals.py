@@ -9,6 +9,7 @@ from agentevo.goals import ClarificationRequired, PlanError, validate_plan
 from agentevo.goals import (
     ProgressLedger,
     _finished_at_step_budget,
+    acceptance_matrix,
     bounded_fragment_review,
     pin_assembly_checks,
     revision_capacity,
@@ -17,6 +18,13 @@ from agentevo.goals import (
     _plan_signature,
     _decision_records,
 )
+
+
+def test_acceptance_matrix_gives_each_criterion_a_stable_id():
+    assert acceptance_matrix("task_004", ["C1 is applied", "C2 is rechecked"]) == [
+        {"id": "task_004:AC-01", "criterion": "C1 is applied"},
+        {"id": "task_004:AC-02", "criterion": "C2 is rechecked"},
+    ]
 
 
 def task(ident, owner="engineer", deps=()):

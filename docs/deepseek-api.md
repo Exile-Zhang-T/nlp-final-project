@@ -52,6 +52,12 @@ tool calls remain invalid, the same worker model falls back to text JSON in
 provider JSON-object mode. Optional fields spelled as `null` are normalized
 before schema validation; required fields and all type checks remain strict.
 
+Every worker request includes a stable acceptance matrix (`task_XXX:AC-NN`).
+Failed reviews may include up to twelve machine-readable findings with an ID,
+artifact, location and required change. Research and verification are also
+bounded at eight `fetch_url` calls per task; after that the worker must use
+saved evidence and submit its report rather than continue re-fetching.
+
 The Agent loop also has a no-progress guard. Four consecutive low-information
 calls produce one corrective instruction; eight stop the task with an explicit
 `no measurable progress` error. Artifact writes, real test output, and useful

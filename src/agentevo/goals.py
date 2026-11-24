@@ -302,6 +302,29 @@ def revision_capacity(max_tasks):
     return min(32, max_tasks + MAX_REPAIR_ADDITIONS)
 
 
+def acceptance_matrix(task_id, criteria):
+    """Give every acceptance obligation a stable ID for fixes and review."""
+    return [
+        {"id": f"{task_id}:AC-{index:02d}", "criterion": criterion}
+        for index, criterion in enumerate(criteria, 1)
+    ]
+
+
+def _bounded_findings(value):
+    """Keep structured review corrections compact and deterministic."""
+    findings = []
+    for item in (value or [])[:12]:
+        if not isinstance(item, dict):
+            continue
+        cleaned = {
+            key: str(item.get(key, "")).strip()[:600]
+            for key in ("id", "artifact", "location", "required_change")
+        }
+        if cleaned["id"] and cleaned["required_change"]:
+            findings.append(cleaned)
+    return findings
+
+
 def bounded_fragment_review(value):
     """Keep one verbose fragment from invalidating all reviewed evidence."""
     def bounded(text, limit):
@@ -871,8 +894,11 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
             "still present in the delivered answer, even if an accompanying review identified them. "
             "Keep the verdict concise. Cite decisive evidence and identify every unmet criterion, "
             "including the concrete correction needed. Avoid reproducing the deliverable in the verdict. "
+            "If the result fails, return a findings array; each finding has a stable id, artifact, "
+            "location and required_change. Do not use free-form corrections when an exact fix can be named. "
             'Return ONLY {"passed":true or false,"detail":"specific evidence or shortcomings",'
-            '"needs_replan":false}. passed must be a JSON boolean, never a string.'),
+            '"needs_replan":false,"findings":[{"id":"C1","artifact":"file","location":"line",'
+            '"required_change":"replace the stale value"}]}. passed must be a JSON boolean, never a string.'),
             Message("user", json.dumps({"requirement": requirement, "evidence": evidence}, ensure_ascii=False))]
         for attempt in range(3):
             raw = None
@@ -882,8 +908,11 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                 verdict = validate_json(raw, REVIEW)
                 if type(verdict.get("passed")) is not bool:
                     raise ValueError("review must contain a boolean passed")
+                findings = _bounded_findings(verdict.get("findings"))
                 return {"passed": verdict["passed"], "status": "passed" if verdict["passed"] else "failed",
-                        "detail": _text(verdict.get("detail")), "needs_replan": verdict.get("needs_replan") is True}
+                        "detail": _text(verdict.get("detail")),
+                        "needs_replan": verdict.get("needs_replan") is True,
+                        **({"findings": findings} if findings else {})}
             except Exception as exc:
                 diag.failure("review", exc, requirement=requirement, raw=raw, attempt=attempt+1)
                 detail = f"review failed: {type(exc).__name__}: {exc}"
@@ -985,13 +1014,16 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                 verdict = review({"goal": goal, "task": row["description"],
                     "deliverables": row.get("deliverables", row["outputs"]),
                     "registered_artifacts": registry.catalog() if row.get("managed") else [],
-                    "acceptance": {f"{ident}:AC-{i+1:02d}": c for i,c in enumerate(row["acceptance"])}}, {
+                    "acceptance": {f"{ident}:AC-{i+1:02d}": c for i,c in enumerate(row["acceptance"])},
+                    "acceptance_matrix": acceptance_matrix(ident, row["acceptance"])}, {
                         **review_evidence,
                     }, label=ident)
                 return verdict["passed"], float(verdict["passed"]), verdict["detail"]
             verify.capture_execution = True
             request = {"goal": goal, "task": row["description"],
-                    "acceptance": row["acceptance"], "input_files": input_paths,
+                    "acceptance": row["acceptance"],
+                    "acceptance_matrix": acceptance_matrix(ident, row["acceptance"]),
+                    "input_files": input_paths,
                     "deliverables": row.get("deliverables", row["outputs"]),
                     "upstream_catalog": [{k:v for k,v in a.items() if k!="content"} for a in upstream.values()],
                     "output_files": output_paths,
@@ -1002,6 +1034,8 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                         "target also names the logical package path for local or generated content. "
                         "The host allocates storage and creates manifests; NEVER write submission.json or copy upstream files for packaging. "
                         "Only registered snapshots are submitted; re-register after changes. "
+                        "Treat acceptance_matrix IDs as the finish checklist: each AC must be backed by "
+                        "actual output or execution evidence before finish_task. "
                         "Check inexpensive measurable limits before submitting. For a finished text deliverable "
                         "that needs no local tool, submit its content and target directly. "
                         "Read dependencies from input_files, execute requested tests, then finish_task. "

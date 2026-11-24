@@ -504,6 +504,46 @@ def test_per_task_search_budget_stops_open_ended_browsing(tmp_path: Path) -> Non
     assert "search budget" in (result.invocations[12].error or "")
 
 
+def test_per_task_fetch_budget_stops_open_ended_verification(tmp_path: Path) -> None:
+    fetched = []
+
+    class Fetch:
+        name = "fetch_url"
+        summary = "fetch"
+        policy = ToolPolicy(needs_network=True)
+
+        def run(self, args, ctx):
+            fetched.append(args["url"])
+            return ToolResult.success("cached page evidence")
+
+    fetches = [
+        json.dumps({"tool": "fetch_url", "args": {"url": f"https://example.test/{i}"}})
+        for i in range(10)
+    ]
+    agent = Agent(
+        "tester",
+        ScriptedLLM([
+            *fetches,
+            _write("report.md", "verify the core evidence only"),
+            _final(),
+        ]),
+        Workspace("tester", tmp_path / "ws"),
+        tools=ToolRegistry([Fetch(), WriteFileTool()]),
+        allow_network=True,
+    )
+    result = agent.run(
+        task_id="fact-check",
+        task_family="verification",
+        description="verify the bounded claim set",
+        verify=_verify_wrote("report.md"),
+        max_steps=20,
+    )
+    assert result.outcome == "success"
+    assert len(fetched) == 8
+    assert result.invocations[8].ok is False
+    assert "fetch budget" in (result.invocations[8].error or "")
+
+
 def test_a_failing_tool_does_not_abort_the_run(tmp_path: Path) -> None:
     replies = [
         json.dumps({"tool": "read_file", "args": {"path": "does-not-exist.txt"}}),

@@ -202,3 +202,32 @@ Raw roots:
 - `.eval-work/mid-test-ds-protocol-scope-20261125-parallel/`
 - `.eval-work/mid-test-ds-final-protocol-20261125-parallel/`
 
+## Structured acceptance and fetch-budget run
+
+An eighth parallel run used stable `AC-NN` IDs, machine-readable review
+findings and an eight-URL-per-task fetch ceiling. Each process ran the first
+Mid_Test goal for its scenario so these three tests were independent.
+
+| Mid_Test task | Result | Duration |
+| --- | --- | ---: |
+| Software 1 | failure | 1084.36s |
+| Newsroom 1 | success | 497.49s |
+| Securities 1 | success | 229.48s |
+
+This is **2/3 successful first-goal runs**, up from the preceding structured
+protocol run's 1/3. Newsroom used the strict path as intended: the
+fact-checker found C1–C6 in the drafts, the final gate rejected the uncorrected
+package, the editor repaired and re-registered the files, and the final review
+passed. Securities also passed its complete first goal.
+
+Software still failed. Its final review was not vague: it returned two
+structured findings, C1 for a hand-written transcript that did not match the
+captured smoke output, and C2 for a smoke script with no assertions. The app,
+38-test suite and basic run logs existed, but the evidence contract was not
+satisfied before the repair budget expired. This is a remaining evidence
+authenticity problem, not a malformed-tool-call problem.
+
+Raw root:
+
+- `.eval-work/mid-test-ds-fetch-budget-20261125-parallel/`
+

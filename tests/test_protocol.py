@@ -36,6 +36,23 @@ def test_unescaped_control_character_inside_a_string_is_recovered():
     assert value["detail"] == "line one\nline two"
 
 
+def test_review_accepts_structured_correction_findings():
+    value = loads(
+        json.dumps({
+            "passed": False,
+            "detail": "The article still contains a stale date",
+            "findings": [{
+                "id": "C1",
+                "artifact": "report.md",
+                "location": "byline",
+                "required_change": "Replace the stale date with the verified date",
+            }],
+        }),
+        REVIEW,
+    )
+    assert value["findings"][0]["id"] == "C1"
+
+
 def test_fetch_url_has_a_native_tool_schema():
     assert TOOL_ARGS["fetch_url"]["required"] == ["url"]
 

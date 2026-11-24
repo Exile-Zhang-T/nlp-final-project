@@ -6,7 +6,7 @@ The workbench accepts an ordinary request such as “Build a word counter with t
 
 Lead proposes a graph of task keys, descriptions, assignees, reasons, dependencies, semantic deliverables and acceptance criteria. The host allocates task IDs, validates member references and rejects cycles. An invalid initial plan gets at most two repair attempts. Missing essential information can produce a question for the human. The current group roster and eligible friends are provided separately. An invite references a friend's stable ID and name. A create or add_skill proposal includes the reason, skill and procedure and requires human approval. A proposed owner can be assigned in the graph that adds them.
 
-Different owners can run ready tasks concurrently. Each owner runs one task at a time within a group. The workbench defaults to a six-task initial limit, three concurrent tasks, 20 member steps and two Lead replanning decisions. Optional per-task controls include max_steps (1–60), deadline_sec (30–3600) and context limits for room text and memory retrieval. Deadlines are checked between actions. See [implementation](../src/agentevo/goals.py).
+Different owners can run ready tasks concurrently. Each owner runs one task at a time within a group. The workbench defaults to a six-task initial limit, three concurrent tasks, 20 member steps and two Lead replanning decisions. Optional per-task controls include max_steps (1–60), deadline_sec (30–3600) and context limits for room text and memory retrieval. Worker requests carry stable `task_XXX:AC-NN` acceptance IDs, and URL fetching is capped at eight calls per task. Deadlines are checked between actions. See [implementation](../src/agentevo/goals.py).
 
 ## Evidence and handoff
 
@@ -18,7 +18,7 @@ Member tools use typed arguments and one action per step. HKGAI's native calls a
 
 Significant feedback stops new dispatch until active work has drained. Lead can keep the graph, submit a bounded revision or request human attention. Revised graphs preserve successful work and user obligations. Repair capacity allows up to two additional task slots above the initial cap, subject to the global cap of 32. Format repair and business replanning have separate bounds. The group receives progress events while the evidence and graph versions are written under the run directory.
 
-Review defaults to 160,000 JSON characters, configurable from 20,000 to 500,000. Repeated long content can share an immutable reference. Oversized evidence is assessed in fragments of up to 48,000 characters with a cap of 64. The final review uses task review records and integration evidence. These limits refer to evidence preparation; model context and transport failures have their own handling. [Evidence packing](../src/agentevo/attachments.py) · [Connection recovery](../src/agentevo/recovery.py)
+Review defaults to 160,000 JSON characters, configurable from 20,000 to 500,000. Repeated long content can share an immutable reference. Oversized evidence is assessed in fragments of up to 48,000 characters with a cap of 64. A failed review may return up to twelve findings, each with a stable ID, artifact, location and required change; the next repair receives that structured list. The final review uses task review records and integration evidence. These limits refer to evidence preparation; model context and transport failures have their own handling. [Evidence packing](../src/agentevo/attachments.py) · [Connection recovery](../src/agentevo/recovery.py)
 
 ## Completion and inspection
 

@@ -70,6 +70,17 @@ SA={'type':'array','items':S}
 def obj(props, required=(), extra=False):
     return {'type':'object','properties':props,'required':list(required),'additionalProperties':extra}
 REVIEW=obj({'passed':B,'detail':S,'needs_replan':B},['passed','detail'])
+FINDING=obj({
+    'id':S,
+    'artifact':S,
+    'location':S,
+    'required_change':S,
+},['id','required_change'])
+REVIEW['properties']['findings']={
+    'type':'array',
+    'items':FINDING,
+    'maxItems':12,
+}
 ACTION={'oneOf':[obj({'thought':S,'tool':S,'args':{'type':'object'}},['tool','args']),obj({'thought':S,'final':S},['final'])]}
 TOOL_ARGS={
  'write_file':obj({'path':S,'content':S},['path','content']),

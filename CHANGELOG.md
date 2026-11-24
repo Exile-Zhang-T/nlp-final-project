@@ -12,6 +12,10 @@
   characters before schema validation; required fields still fail closed.
 - A successful artifact registration reminds the worker to register remaining
   deliverables and to re-register after later edits.
+- Task prompts now carry stable `task_XXX:AC-NN` acceptance IDs, and failed
+  reviews can return structured `findings` with artifact, location and
+  required_change. URL fetching is bounded to eight calls per task so a verifier
+  cannot spend its entire budget re-fetching evidence.
 - Final integration review can turn an update to a completed task into a
   dependent repair task without copying the already-satisfied acceptance set
   into the repair scope.
