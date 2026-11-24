@@ -102,6 +102,38 @@ def test_agent_writes_a_file_and_finishes(tmp_path: Path) -> None:
     assert result.answer == "done"
 
 
+def test_agent_preserves_reasoning_content_for_native_continuation(
+    tmp_path: Path,
+) -> None:
+    class ReasoningLLM(ScriptedLLM):
+        native_tools = True
+        last_reasoning_content = ""
+
+        def complete_action(self, messages, registry):
+            self.calls.append(list(messages))
+            raw = self._replies.pop(0)
+            self.last_reasoning_content = f"reason-{len(self.calls)}"
+            return raw
+
+    llm = ReasoningLLM([_write("out.txt", "hello"), _final()])
+    agent = Agent(
+        "tester",
+        llm,
+        Workspace("tester", tmp_path / "ws"),
+    )
+    result = agent.run(
+        task_id="t1",
+        task_family="f",
+        description="write it",
+        verify=_verify_wrote("out.txt"),
+    )
+    assert result.outcome == "success"
+    previous_action = next(
+        message for message in llm.calls[1] if message.role == "assistant"
+    )
+    assert previous_action.reasoning_content == "reason-1"
+
+
 def test_per_task_step_budget_can_raise_the_agent_default(tmp_path: Path) -> None:
     agent = _agent(
         tmp_path,

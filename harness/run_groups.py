@@ -8,10 +8,9 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 from agentevo.groups import GroupService
 from agentevo.web import make_server
 from agentevo.llm import (
-    DeepSeekLLM,
     HKGAILLM,
     RuleLLM,
-    deepseek_model_for_role,
+    deepseek_llm_for_role,
 )
 from agentevo.mock import make_responder
 from agentevo.supervisor import DemoLeadLLM
@@ -44,9 +43,9 @@ def main():
             model = (
                 args.lead_model
                 if aid == 'lead' and args.lead_model
-                else args.model or deepseek_model_for_role(aid)
+                else args.model or ''
             )
-            return DeepSeekLLM(model=model)
+            return deepseek_llm_for_role(aid, model=model)
     else:
         def model_factory(gid,aid):
             model = args.lead_model if aid == 'lead' and args.lead_model else args.model

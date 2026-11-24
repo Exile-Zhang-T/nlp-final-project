@@ -202,11 +202,11 @@ def test_deepseek_payload_shape(monkeypatch: pytest.MonkeyPatch) -> None:
         return _FakeResponse({"choices": [{"message": {"content": "ok"}}], "usage": {}})
 
     monkeypatch.setattr(httpx, "post", capture)
-    DeepSeekLLM(api_key="secret", model="deepseek-chat").complete(
+    DeepSeekLLM(api_key="secret", model="deepseek-flash").complete(
         [Message(role="user", content="hi")]
     )
     assert seen["url"].endswith("/chat/completions")
-    assert seen["payload"]["model"] == "deepseek-chat"
+    assert seen["payload"]["model"] == "deepseek-flash"
     assert seen["payload"]["stream"] is False
     assert seen["auth"] == "Bearer secret"
     assert json.dumps(seen["payload"])  # payload must be serialisable
@@ -238,7 +238,7 @@ def test_deepseek_uses_native_tool_calls(monkeypatch: pytest.MonkeyPatch) -> Non
         })
 
     monkeypatch.setattr(httpx, "post", capture)
-    raw = DeepSeekLLM(api_key="k", model="deepseek-chat").complete_action(
+    raw = DeepSeekLLM(api_key="k", model="deepseek-flash").complete_action(
         [Message(role="user", content="write a file")],
         default_tools(),
     )
@@ -251,6 +251,98 @@ def test_deepseek_uses_native_tool_calls(monkeypatch: pytest.MonkeyPatch) -> Non
         item["function"]["name"] == "write_file"
         for item in seen["payload"]["tools"]
     )
+
+
+def test_deepseek_thinking_tool_roundtrip_preserves_reasoning(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    import httpx
+    from agentevo.agent import Agent
+    from agentevo.workspace import Workspace
+
+    payloads: list[dict] = []
+    responses = [
+        {
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "reasoning_content": "checked the target path",
+                    "tool_calls": [{
+                        "id": "call-1",
+                        "type": "function",
+                        "function": {
+                            "name": "write_file",
+                            "arguments": '{"path":"out.txt","content":"ok"}',
+                        },
+                    }],
+                }
+            }],
+            "usage": {},
+        },
+        {
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "reasoning_content": "verified the written file",
+                    "tool_calls": [{
+                        "id": "call-2",
+                        "type": "function",
+                        "function": {
+                            "name": "finish_task",
+                            "arguments": '{"summary":"done"}',
+                        },
+                    }],
+                }
+            }],
+            "usage": {},
+        },
+    ]
+
+    def capture(url, headers=None, json=None, timeout=None):
+        payloads.append(json)
+        return _FakeResponse(responses.pop(0))
+
+    monkeypatch.setattr(httpx, "post", capture)
+    llm = DeepSeekLLM(
+        api_key="k",
+        model="deepseek-flash",
+        thinking_enabled=True,
+        reasoning_effort="max",
+        max_retries=0,
+    )
+    agent = Agent(
+        "lead",
+        llm,
+        Workspace("lead", tmp_path / "ws"),
+    )
+    result = agent.run(
+        task_id="lead-task",
+        task_family="planning",
+        description="write the file and finish",
+        verify=lambda workspace: (
+            workspace.exists("out.txt"),
+            1.0,
+            "checked",
+        ),
+    )
+
+    assert result.outcome == "success"
+    assert len(payloads) == 2
+    assert all(payload["tool_choice"] == "auto" for payload in payloads)
+    assert all(
+        payload["thinking"] == {"type": "enabled"}
+        and payload["reasoning_effort"] == "max"
+        for payload in payloads
+    )
+    previous_action = next(
+        message
+        for message in payloads[1]["messages"]
+        if message["role"] == "assistant"
+    )
+    assert previous_action["reasoning_content"] == "checked the target path"
 
 
 def test_deepseek_structured_output_uses_json_object(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -281,10 +373,50 @@ def test_deepseek_structured_output_uses_json_object(monkeypatch: pytest.MonkeyP
     assert '"enum":["ok"]' in seen["payload"]["messages"][-1]["content"]
 
 
-def test_deepseek_routes_lead_to_reasoner_and_workers_to_chat(
+def test_deepseek_routes_both_roles_to_flash(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("DEEPSEEK_MODEL", "deepseek-chat")
-    monkeypatch.setenv("DEEPSEEK_LEAD_MODEL", "deepseek-reasoner")
-    assert deepseek_model_for_role("lead") == "deepseek-reasoner"
-    assert deepseek_model_for_role("engineer") == "deepseek-chat"
+    monkeypatch.delenv("DEEPSEEK_MODEL", raising=False)
+    monkeypatch.delenv("DEEPSEEK_LEAD_MODEL", raising=False)
+    assert deepseek_model_for_role("lead") == "deepseek-flash"
+    assert deepseek_model_for_role("engineer") == "deepseek-flash"
+
+
+def test_group_models_use_flash_and_role_specific_thinking(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    import httpx
+    from agentevo.groups import GroupService
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "from-env")
+    monkeypatch.delenv("DEEPSEEK_MODEL", raising=False)
+    monkeypatch.delenv("DEEPSEEK_LEAD_MODEL", raising=False)
+    seen: dict[str, dict] = {}
+
+    def capture(url, headers=None, json=None, timeout=None):
+        seen["next"] = json
+        return _FakeResponse(
+            {
+                "choices": [{"message": {"content": "ok"}}],
+                "usage": {},
+            }
+        )
+
+    monkeypatch.setattr(httpx, "post", capture)
+    with GroupService(tmp_path, max_groups=1) as service:
+        lead = service.model_factory("group", "lead")
+        worker = service.model_factory("group", "engineer")
+        assert lead.model == "deepseek-flash"
+        assert worker.model == "deepseek-flash"
+
+        lead.complete([Message(role="user", content="plan")])
+        seen["lead"] = seen.pop("next")
+        worker.complete([Message(role="user", content="work")])
+        seen["worker"] = seen.pop("next")
+
+    assert seen["lead"]["thinking"] == {"type": "enabled"}
+    assert seen["lead"]["reasoning_effort"] == "max"
+    assert "temperature" not in seen["lead"]
+    assert seen["worker"]["thinking"] == {"type": "disabled"}
+    assert "reasoning_effort" not in seen["worker"]

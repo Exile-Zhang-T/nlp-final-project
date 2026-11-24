@@ -23,9 +23,10 @@ from typing import Callable, Mapping, Protocol
 from .errors import LLMError, MalformedResponse, MissingAPIKey
 
 DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com"
-#: ``deepseek-chat`` is the fast, tool-capable worker model.
-DEFAULT_DEEPSEEK_MODEL = "deepseek-chat"
-DEFAULT_DEEPSEEK_LEAD_MODEL = "deepseek-reasoner"
+#: V4.1 Flash is the canonical model for both Lead and workers.
+DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
+DEFAULT_DEEPSEEK_LEAD_MODEL = "deepseek-flash"
+DEFAULT_DEEPSEEK_LEAD_REASONING_EFFORT = "max"
 DEFAULT_HKGAI_BASE_URL = "https://api1.hkgai.net/v1"
 DEFAULT_HKGAI_MODEL = "t2_hkgai-v3_fp8_1m_e7"
 
@@ -35,7 +36,7 @@ _DEEPSEEK_CONFIG_PATH = Path(__file__).resolve().parents[2] / "deepseek.local.js
 
 
 def deepseek_model_for_role(role: str | None) -> str:
-    """Use reasoning for the Lead and fast chat for tool-heavy workers."""
+    """Return the canonical model for a team role."""
     worker = (
         os.environ.get("DEEPSEEK_MODEL", "").strip()
         or DEFAULT_DEEPSEEK_MODEL
@@ -46,6 +47,30 @@ def deepseek_model_for_role(role: str | None) -> str:
         os.environ.get("DEEPSEEK_LEAD_MODEL", "").strip()
         or DEFAULT_DEEPSEEK_LEAD_MODEL
     )
+
+
+def deepseek_role_options(role: str | None) -> dict[str, object]:
+    """Model and thinking policy used by the workbench and experiment harness."""
+    is_lead = role == "lead"
+    return {
+        "model": deepseek_model_for_role(role),
+        "thinking_enabled": is_lead,
+        "reasoning_effort": (
+            DEFAULT_DEEPSEEK_LEAD_REASONING_EFFORT if is_lead else ""
+        ),
+    }
+
+
+def deepseek_llm_for_role(
+    role: str | None,
+    *,
+    model: str = "",
+) -> "DeepSeekLLM":
+    """Build a DeepSeek backend with the default per-role thinking policy."""
+    options = deepseek_role_options(role)
+    if model.strip():
+        options["model"] = model.strip()
+    return DeepSeekLLM(**options)
 
 
 def resolve_hkgai_api_key(env: Mapping[str, str] | None = None) -> str:
@@ -99,6 +124,7 @@ class Message:
 
     role: str
     content: str
+    reasoning_content: str = ""
 
 
 @dataclass
@@ -182,9 +208,12 @@ class DeepSeekLLM:
     model: str = ""
     base_url: str = ""
     temperature: float = 0.0
+    thinking_enabled: bool = False
+    reasoning_effort: str = ""
     timeout: float = 0.0
     max_retries: int = 2
     usage: Usage = field(default_factory=Usage)
+    last_reasoning_content: str = field(default="", repr=False)
 
     def __post_init__(self) -> None:
         self.model = (
@@ -197,6 +226,11 @@ class DeepSeekLLM:
             or os.environ.get("DEEPSEEK_BASE_URL", "").strip()
             or DEFAULT_DEEPSEEK_BASE_URL
         )
+        self.reasoning_effort = self.reasoning_effort.strip().lower()
+        if self.thinking_enabled and not self.reasoning_effort:
+            self.reasoning_effort = DEFAULT_DEEPSEEK_LEAD_REASONING_EFFORT
+        if not self.thinking_enabled:
+            self.reasoning_effort = ""
         if self.timeout <= 0:
             raw_timeout = os.environ.get(
                 "DEEPSEEK_TIMEOUT_SECONDS", "60"
@@ -219,14 +253,28 @@ class DeepSeekLLM:
     def name(self) -> str:
         return f"deepseek:{self.model}"
 
+    def completion_options(self) -> dict[str, object]:
+        """Provider options that differ between thinking and tool modes."""
+        if self.thinking_enabled:
+            options: dict[str, object] = {
+                "thinking": {"type": "enabled"},
+            }
+            if self.reasoning_effort:
+                options["reasoning_effort"] = self.reasoning_effort
+            return options
+        return {
+            "temperature": self.temperature,
+            "thinking": {"type": "disabled"},
+        }
+
     def complete(self, messages: list[Message]) -> str:
         import httpx  # imported lazily so offline use needs no network stack
 
         payload = {
             "model": self.model,
             "messages": [{"role": m.role, "content": m.content} for m in messages],
-            "temperature": self.temperature,
             "stream": False,
+            **self.completion_options(),
         }
         url = f"{self.base_url.rstrip('/')}/chat/completions"
         headers = {
@@ -235,6 +283,7 @@ class DeepSeekLLM:
         }
 
         last_error: Exception | None = None
+        self.last_reasoning_content = ""
         for attempt in range(self.max_retries + 1):
             try:
                 response = httpx.post(
@@ -247,13 +296,18 @@ class DeepSeekLLM:
                 self.usage.prompt_tokens += int(usage.get("prompt_tokens", 0))
                 self.usage.completion_tokens += int(usage.get("completion_tokens", 0))
                 try:
-                    content = body["choices"][0]["message"]["content"]
+                    message = body["choices"][0]["message"]
+                    content = message["content"]
                 except (KeyError, IndexError, TypeError) as exc:
                     raise MalformedResponse(
                         f"unexpected {self.name} payload shape"
                     ) from exc
                 if not isinstance(content, str) or not content.strip():
                     raise MalformedResponse(f"{self.name} returned no text content")
+                reasoning = message.get("reasoning_content")
+                self.last_reasoning_content = (
+                    reasoning if isinstance(reasoning, str) else ""
+                )
                 return content
             except MalformedResponse:
                 raise
@@ -320,6 +374,9 @@ class HKGAILLM(DeepSeekLLM):
     def complete_action(self, messages, registry):
         from .native import action
         return action(self, messages, registry) if self.native_tools else self.complete(messages)
+
+    def completion_options(self) -> dict[str, object]:
+        return {"temperature": self.temperature}
 
     def complete_structured(self, messages, schema):
         from .native import structured

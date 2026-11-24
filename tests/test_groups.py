@@ -41,23 +41,34 @@ def test_parallel_same_identity_isolates_sessions(tmp_path,monkeypatch):
         assert reopened.get_group(a['id'])['state']=='success'
 
 
-def test_group_defaults_route_lead_to_reasoner_and_workers_to_chat(
+def test_group_defaults_use_flash_with_role_specific_thinking(
     tmp_path, monkeypatch
 ):
     seen = []
 
     class FakeDeepSeek:
-        def __init__(self, model):
-            seen.append(model)
+        def __init__(self, **kwargs):
+            seen.append(kwargs)
 
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
-    monkeypatch.setenv("DEEPSEEK_MODEL", "deepseek-chat")
-    monkeypatch.setenv("DEEPSEEK_LEAD_MODEL", "deepseek-reasoner")
-    monkeypatch.setattr("agentevo.groups.DeepSeekLLM", FakeDeepSeek)
+    monkeypatch.delenv("DEEPSEEK_MODEL", raising=False)
+    monkeypatch.delenv("DEEPSEEK_LEAD_MODEL", raising=False)
+    monkeypatch.setattr("agentevo.llm.DeepSeekLLM", FakeDeepSeek)
     with GroupService(tmp_path) as service:
         service.model_factory("group", "lead")
         service.model_factory("group", "engineer")
-    assert seen == ["deepseek-reasoner", "deepseek-chat"]
+    assert seen == [
+        {
+            "model": "deepseek-flash",
+            "thinking_enabled": True,
+            "reasoning_effort": "max",
+        },
+        {
+            "model": "deepseek-flash",
+            "thinking_enabled": False,
+            "reasoning_effort": "",
+        },
+    ]
 
 
 def test_initial_members_and_invitation(tmp_path, monkeypatch):

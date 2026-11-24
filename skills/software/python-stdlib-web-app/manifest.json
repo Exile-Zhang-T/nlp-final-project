@@ -29,7 +29,7 @@
     {
       "id": "deepseek-native-tools",
       "path": "variants/deepseek-native-tools.md",
-      "models": ["deepseek-chat", "deepseek-reasoner"],
+      "models": ["deepseek-flash"],
       "tools": ["write_file", "run_command", "submit_artifact"]
     }
   ],

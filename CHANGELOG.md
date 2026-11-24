@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### DeepSeek routing
+
+- Both Lead and workers now use the canonical `deepseek-flash` model. Lead
+  enables thinking at `reasoning_effort=max`; workers disable thinking.
+- Native tool continuations preserve `reasoning_content`, as required by
+  DeepSeek when thinking mode and tools are used together. The thinking Lead
+  uses `tool_choice=auto`, which the provider requires instead of `required`.
+
 ### Group workbench and task execution
 
 - Group creation records the initial roster. Lead always joins; with no selection the service adds engineer, writer and researcher. A generated title follows membership. One Send action supports group text, mentions and attachments; Lead recognizes task requests before execution.

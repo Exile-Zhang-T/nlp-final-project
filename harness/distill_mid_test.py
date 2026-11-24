@@ -120,7 +120,7 @@ def create_skill(summary_row: dict, run: dict, output_root: Path) -> dict:
             {
                 "id": "deepseek-native-tools",
                 "path": "variants/deepseek-native-tools.md",
-                "models": ["deepseek-chat", "deepseek-reasoner"],
+                "models": ["deepseek-flash"],
                 "tools": [
                     "write_file",
                     "append_file",

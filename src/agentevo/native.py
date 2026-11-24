@@ -9,8 +9,14 @@ from .protocol import TOOL_ARGS, S, obj, loads
 
 def request(model, messages, **options):
     call_id=uuid.uuid4().hex
-    payload={'model':model.model,'messages':messages,'temperature':model.temperature,'stream':False,**options}
+    provider_options=(
+        model.completion_options()
+        if hasattr(model,'completion_options')
+        else {'temperature':model.temperature}
+    )
+    payload={'model':model.model,'messages':messages,'stream':False,**provider_options,**options}
     diag.record('native_request',call_id=call_id,payload=payload)
+    model.last_reasoning_content=''
     for attempt in range(model.max_retries+1):
         try:
             r=httpx.post(model.base_url.rstrip('/')+'/chat/completions',
@@ -30,6 +36,8 @@ def request(model, messages, **options):
                 if not isinstance(message,dict): raise TypeError('expected message object')
             except (KeyError,IndexError,TypeError) as exc:
                 raise MalformedResponse('invalid native response envelope') from exc
+            reasoning=message.get('reasoning_content')
+            model.last_reasoning_content=reasoning if isinstance(reasoning,str) else ''
             return message
         except MalformedResponse:
             raise
@@ -88,7 +96,11 @@ def action(model,messages,registry):
             except MalformedResponse: previous=None
             if previous and previous.tool:
                 ident=f'executed_{i}'
-                wire.append({'role':'assistant','content':None,'tool_calls':[{'id':ident,'type':'function','function':{'name':previous.tool,'arguments':json.dumps(previous.args)}}]})
+                assistant={'role':'assistant','content':None,'tool_calls':[{'id':ident,'type':'function','function':{'name':previous.tool,'arguments':json.dumps(previous.args)}}]}
+                reasoning=getattr(m,'reasoning_content','')
+                if reasoning:
+                    assistant['reasoning_content']=reasoning
+                wire.append(assistant)
                 wire.append({'role':'tool','tool_call_id':ident,'content':messages[i+1].content})
                 skip=True
                 continue
@@ -98,8 +110,13 @@ def action(model,messages,registry):
             b=content.find('Available tools:',a)
             if a>=0 and b>=0: content=content[:a]+content[b:]
             content+='\nUse exactly ONE native function call per turn. No text JSON, DSML, invented results or multiple calls. Wait for actual tool results before the next action. Use finish_task only when complete. For large files, keep each write_file/append_file content chunk below 6000 characters: write the first chunk with write_file, then add later chunks with append_file.'
-        wire.append({'role':m.role,'content':content})
-    message=request(model,wire,tools=definitions,tool_choice='required',parallel_tool_calls=False)
+        turn={'role':m.role,'content':content}
+        reasoning=getattr(m,'reasoning_content','')
+        if reasoning:
+            turn['reasoning_content']=reasoning
+        wire.append(turn)
+    tool_choice='auto' if getattr(model,'thinking_enabled',False) else 'required'
+    message=request(model,wire,tools=definitions,tool_choice=tool_choice,parallel_tool_calls=False)
     calls=message.get('tool_calls')
     if not isinstance(calls,list) or len(calls)!=1:
         raise MalformedResponse('expected exactly one native tool call; nothing executed')

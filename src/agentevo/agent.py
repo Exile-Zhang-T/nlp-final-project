@@ -483,7 +483,13 @@ class Agent:
                 else:
                     exploration_streak = 0
                 messages.append(
-                    Message(role="assistant", content=_render_action(action))
+                    Message(
+                        role="assistant",
+                        content=_render_action(action),
+                        reasoning_content=(
+                            getattr(self.llm, "last_reasoning_content", "") or ""
+                        ),
+                    )
                 )
                 messages.append(
                     Message(role="user", content=_render_tool_result(invocation))

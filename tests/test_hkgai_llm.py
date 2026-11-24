@@ -113,7 +113,9 @@ def test_harness_factory_uses_hkgai_defaults_and_separate_clients(monkeypatch):
 
 def test_factory_keeps_deepseek_default(monkeypatch):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
-    assert _llm_factory("deepseek")("engineer").name == "deepseek:deepseek-chat"
+    model = _llm_factory("deepseek")("engineer")
+    assert model.name == "deepseek:deepseek-flash"
+    assert model.thinking_enabled is False
 
 
 def test_local_key_used_by_client_and_diagnostics(monkeypatch, tmp_path):

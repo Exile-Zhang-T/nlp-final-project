@@ -23,11 +23,22 @@ def test_native_roundtrip_history(monkeypatch):
         return {'content':None,'tool_calls':[{'id':'c1','type':'function','function':{'name':'finish_task','arguments':'{"summary":"done"}'}}]}
     monkeypatch.setattr(native,'request',request)
     model=HKGAILLM(api_key='test')
-    messages=[Message('system','Use tools'),Message('assistant','{"tool":"write_file","args":{"path":"a","content":"x"}}'),Message('user','Tool write_file succeeded:\nwrote 1 byte')]
+    class WireMessage:
+        def __init__(self, role, content, reasoning_content=""):
+            self.role=role
+            self.content=content
+            self.reasoning_content=reasoning_content
+    messages=[
+        WireMessage('system','Use tools'),
+        WireMessage('assistant','{"tool":"write_file","args":{"path":"a","content":"x"}}',
+                    reasoning_content='checked the target path'),
+        WireMessage('user','Tool write_file succeeded:\nwrote 1 byte'),
+    ]
     assert json.loads(model.complete_action(messages,default_tools()))=={'final':'done'}
     wire,options=captured[0]
     assert wire[-1]['role']=='tool'
     assert wire[-1]['tool_call_id']==wire[-2]['tool_calls'][0]['id']
+    assert wire[-2]['reasoning_content']=='checked the target path'
     assert options['parallel_tool_calls'] is False
 
 

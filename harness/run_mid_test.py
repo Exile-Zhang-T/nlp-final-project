@@ -21,12 +21,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from agentevo import (  # noqa: E402
-    DeepSeekLLM,
     HKGAILLM,
     Message,
     ScriptedChannel,
     build_scenario,
-    deepseek_model_for_role,
+    deepseek_llm_for_role,
 )
 from agentevo.goals import ClarificationRequired  # noqa: E402
 from agentevo.skill_registry import load_registry, read_registry_files  # noqa: E402
@@ -200,9 +199,9 @@ def run_scenario(
         selected = (
             lead_model
             if role == lead_id and lead_model
-            else model or deepseek_model_for_role(role)
+            else model or ""
         )
-        return DeepSeekLLM(model=selected)
+        return deepseek_llm_for_role(role, model=selected)
 
     lead = RolePrefixedLLM(make_model(lead_id), spec.roles[lead_id])
     factory = make_model
