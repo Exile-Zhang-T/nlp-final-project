@@ -97,3 +97,26 @@ Raw root:
 
 - `.eval-work/mid-test-ds-checkpoint-20261124-parallel/`
 
+## Rejected output-budget experiment
+
+A fourth parallel run increased Chat Completions `max_tokens` to 32768 and
+added a 6000-character schema limit for file-write content. Runtime diagnosis
+showed that some failures did reach `finish_reason=length` at the old 8192-token
+limit, but the larger request budget did not improve parallel completion.
+
+| Mid_Test task | Result | Duration |
+| --- | --- | ---: |
+| Software 1 | failure | 253.79s |
+| Newsroom 1 | failure | 292.33s |
+| Securities 1 | success | 364.14s |
+| Securities 2 | failure | 316.13s |
+
+Only **1/4 attempted tasks** passed. Malformed native calls persisted, software
+failed faster without producing artifacts, and the larger output ceiling did
+not address the underlying model/tool-call instability. The `max_tokens`,
+`finish_reason`, and schema-limit experiment was reverted.
+
+Raw root:
+
+- `.eval-work/mid-test-ds-output-budget-20261124-parallel/`
+
