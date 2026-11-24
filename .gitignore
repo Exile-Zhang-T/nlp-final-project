@@ -23,6 +23,7 @@ tasks/generated/
 .ui-runs/
 .playwright-cli/
 output/playwright/
+.codex-finalizer/
 
 # Secrets. The real backend reads DEEPSEEK_API_KEY from the environment; never
 # let a .env file reach the repository.
