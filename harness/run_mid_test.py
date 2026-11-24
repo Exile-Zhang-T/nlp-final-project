@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -19,8 +20,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from agentevo import HKGAILLM, Message, ScriptedChannel, build_scenario  # noqa: E402
+from agentevo import (  # noqa: E402
+    DeepSeekLLM,
+    HKGAILLM,
+    Message,
+    ScriptedChannel,
+    build_scenario,
+    deepseek_model_for_role,
+)
 from agentevo.goals import ClarificationRequired  # noqa: E402
+from agentevo.skill_registry import load_registry, read_registry_files  # noqa: E402
 from agentevo.tools import DuckDuckGoBackend  # noqa: E402
 
 DEFAULT_MAX_TASKS = 3
@@ -142,6 +151,17 @@ def load_scenarios(root: Path) -> list[ScenarioSpec]:
     return scenarios
 
 
+def load_skill_snapshot(root: Path = ROOT):
+    commit = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=root, text=True
+    ).strip()
+    return load_registry(
+        read_registry_files(root),
+        commit=commit,
+        source="mid-test-working-tree",
+    )
+
+
 def run_scenario(
     spec: ScenarioSpec,
     base: Path,
@@ -152,6 +172,11 @@ def run_scenario(
     max_replans: int,
     review_context_chars: int,
     task_index: int | None,
+    skill_snapshot=None,
+    backend: str = "deepseek",
+    model: str | None = None,
+    lead_model: str | None = None,
+    llm_factory=None,
 ) -> dict:
     lead_id = next(iter(spec.roles))
     team = [(name, (f"role:{name}",)) for name in spec.roles if name != lead_id]
@@ -161,8 +186,21 @@ def run_scenario(
             "Keep the existing team unchanged unless I explicitly approve a change."
         )
     )
-    lead = RolePrefixedLLM(HKGAILLM(), spec.roles[lead_id])
-    factory = lambda name: HKGAILLM()  # noqa: E731
+    def make_model(role):
+        if llm_factory is not None:
+            return llm_factory(role)
+        if backend == "hkgai":
+            selected = lead_model if role == lead_id and lead_model else model
+            return HKGAILLM(model=selected or "")
+        selected = (
+            lead_model
+            if role == lead_id and lead_model
+            else model or deepseek_model_for_role(role)
+        )
+        return DeepSeekLLM(model=selected)
+
+    lead = RolePrefixedLLM(make_model(lead_id), spec.roles[lead_id])
+    factory = make_model
     scenario = build_scenario(
         base,
         clean=True,
@@ -179,6 +217,7 @@ def run_scenario(
         record_human_log=True,
         max_steps=max_steps,
         max_members=8,
+        skill_snapshot=skill_snapshot,
     )
     runs = []
     try:
@@ -244,7 +283,20 @@ def run_scenario(
                 break
     finally:
         scenario.close()
-    return {"scenario": spec.name, "roles": spec.roles, "runs": runs}
+    return {
+        "scenario": spec.name,
+        "roles": spec.roles,
+        "runs": runs,
+        "skill_registry": (
+            {
+                "commit": skill_snapshot.commit,
+                "digest": skill_snapshot.digest,
+                "count": len(skill_snapshot.skills),
+            }
+            if skill_snapshot is not None
+            else None
+        ),
+    }
 
 
 def main(argv=None) -> int:
@@ -258,6 +310,16 @@ def main(argv=None) -> int:
     parser.add_argument("--max-replans", type=int, default=2)
     parser.add_argument("--review-context-chars", type=int, default=160_000)
     parser.add_argument("--task-index", type=int, choices=(1, 2))
+    parser.add_argument(
+        "--backend", choices=("deepseek", "hkgai"), default="deepseek"
+    )
+    parser.add_argument("--model", help="worker model override")
+    parser.add_argument("--lead-model", help="Lead model override")
+    parser.add_argument(
+        "--skills",
+        action="store_true",
+        help="pin canonical skills from the current working tree into every scenario",
+    )
     args = parser.parse_args(argv)
     scenarios = load_scenarios(args.test_root)
     if args.only:
@@ -265,6 +327,13 @@ def main(argv=None) -> int:
         if not scenarios:
             parser.error("--only selected no scenarios")
     args.work_dir.mkdir(parents=True, exist_ok=True)
+    skill_snapshot = load_skill_snapshot() if args.skills else None
+    if skill_snapshot is not None:
+        print(
+            f"SKILLS commit={skill_snapshot.commit} "
+            f"digest={skill_snapshot.digest} count={len(skill_snapshot.skills)}",
+            flush=True,
+        )
     summary = []
     for spec in scenarios:
         result = run_scenario(
@@ -276,6 +345,10 @@ def main(argv=None) -> int:
             max_replans=args.max_replans,
             review_context_chars=args.review_context_chars,
             task_index=args.task_index,
+            skill_snapshot=skill_snapshot,
+            backend=args.backend,
+            model=args.model,
+            lead_model=args.lead_model,
         )
         summary.append(result)
     output = args.work_dir / "summary.json"

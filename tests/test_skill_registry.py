@@ -221,3 +221,16 @@ def test_retrieve_keeps_near_tied_relevant_skills():
         "python-stdlib-web-app",
         "source-backed-report",
     ]
+
+
+def test_retrieve_selects_deepseek_native_variant():
+    snapshot = load_registry(read_registry_files(ROOT), commit="seed-sha")
+    matches = snapshot.retrieve(
+        "Build a local Python standard-library web app with a health endpoint",
+        task_family="goal_task",
+        tools={"write_file", "run_command", "submit_artifact"},
+        model="deepseek-chat",
+    )
+    web = next(item for item in matches if item.skill_id == "python-stdlib-web-app")
+    assert web.variant == "deepseek-native-tools"
+    assert "one native tool call" in web.body

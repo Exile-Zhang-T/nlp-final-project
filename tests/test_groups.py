@@ -41,6 +41,25 @@ def test_parallel_same_identity_isolates_sessions(tmp_path,monkeypatch):
         assert reopened.get_group(a['id'])['state']=='success'
 
 
+def test_group_defaults_route_lead_to_reasoner_and_workers_to_chat(
+    tmp_path, monkeypatch
+):
+    seen = []
+
+    class FakeDeepSeek:
+        def __init__(self, model):
+            seen.append(model)
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+    monkeypatch.setenv("DEEPSEEK_MODEL", "deepseek-chat")
+    monkeypatch.setenv("DEEPSEEK_LEAD_MODEL", "deepseek-reasoner")
+    monkeypatch.setattr("agentevo.groups.DeepSeekLLM", FakeDeepSeek)
+    with GroupService(tmp_path) as service:
+        service.model_factory("group", "lead")
+        service.model_factory("group", "engineer")
+    assert seen == ["deepseek-reasoner", "deepseek-chat"]
+
+
 def test_initial_members_and_invitation(tmp_path, monkeypatch):
     from agentevo.capabilities import apply_change
     def run(scenario, goal, **kwargs):

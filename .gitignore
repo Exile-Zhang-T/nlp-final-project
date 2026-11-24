@@ -31,6 +31,7 @@ output/playwright/
 
 # Local course API credential; loaded automatically by the HKGAI client.
 /hkgai.local.json
+/deepseek.local.json
 
 # The tracked placeholder is safe to commit; the real file is ignored.
 !/hkgai.local.example.json

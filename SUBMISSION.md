@@ -53,7 +53,11 @@ python harness/run_groups.py --demo
 # 打开终端打印的工作台地址，按现场演示脚本建群、发送任务并开始
 ```
 
-工作台默认使用 HKGAI；历史 DeepSeek 实验使用 `DEEPSEEK_API_KEY`。每条结论的证据文件在 `research/evidence/evidence-*.runs.jsonl`，汇总在 [`research/history/探索状态.md`](research/history/探索状态.md)。
+工作台默认使用 DeepSeek：Lead 使用 `deepseek-reasoner`，Worker 使用
+`deepseek-chat`；HKGAI 可通过 `--backend hkgai` 使用。凭据从
+`DEEPSEEK_API_KEY` 或未跟踪的 `deepseek.local.json` 读取。每条结论的证据文件在
+`research/evidence/evidence-*.runs.jsonl`，汇总在
+[`research/history/探索状态.md`](research/history/探索状态.md)。
 
 ---
 

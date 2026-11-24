@@ -12,8 +12,10 @@ from agentevo.llm import (
     Message,
     RuleLLM,
     ScriptedLLM,
+    deepseek_model_for_role,
     parse_action,
 )
+from agentevo.tools import default_tools
 
 
 # ---------------------------------------------------------------------------
@@ -101,8 +103,13 @@ def test_rule_llm_delegates_to_the_responder() -> None:
 # ---------------------------------------------------------------------------
 # real backend
 # ---------------------------------------------------------------------------
-def test_deepseek_requires_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_deepseek_requires_a_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.setattr(
+        "agentevo.llm._DEEPSEEK_CONFIG_PATH", tmp_path / "missing.json"
+    )
     with pytest.raises(MissingAPIKey):
         DeepSeekLLM()
 
@@ -110,6 +117,24 @@ def test_deepseek_requires_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_deepseek_reads_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEEPSEEK_API_KEY", "from-env")
     assert DeepSeekLLM().api_key == "from-env"
+
+
+def test_deepseek_timeout_is_configurable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "from-env")
+    monkeypatch.setenv("DEEPSEEK_TIMEOUT_SECONDS", "90")
+    assert DeepSeekLLM().timeout == 90.0
+
+
+def test_deepseek_reads_untracked_local_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    path = tmp_path / "deepseek.local.json"
+    path.write_text('{"api_key":"from-local"}', encoding="utf-8")
+    monkeypatch.setattr("agentevo.llm._DEEPSEEK_CONFIG_PATH", path)
+    assert DeepSeekLLM().api_key == "from-local"
 
 
 class _FakeResponse:
@@ -185,3 +210,81 @@ def test_deepseek_payload_shape(monkeypatch: pytest.MonkeyPatch) -> None:
     assert seen["payload"]["stream"] is False
     assert seen["auth"] == "Bearer secret"
     assert json.dumps(seen["payload"])  # payload must be serialisable
+
+
+def test_deepseek_uses_native_tool_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    seen: dict = {}
+
+    def capture(url, headers=None, json=None, timeout=None):
+        seen["payload"] = json
+        return _FakeResponse({
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [{
+                        "id": "call-1",
+                        "type": "function",
+                        "function": {
+                            "name": "write_file",
+                            "arguments": '{"path":"out.txt","content":"ok"}',
+                        },
+                    }],
+                }
+            }],
+            "usage": {},
+        })
+
+    monkeypatch.setattr(httpx, "post", capture)
+    raw = DeepSeekLLM(api_key="k", model="deepseek-chat").complete_action(
+        [Message(role="user", content="write a file")],
+        default_tools(),
+    )
+    action = parse_action(raw)
+    assert action.tool == "write_file"
+    assert action.args == {"path": "out.txt", "content": "ok"}
+    assert seen["payload"]["tool_choice"] == "required"
+    assert seen["payload"]["parallel_tool_calls"] is False
+    assert any(
+        item["function"]["name"] == "write_file"
+        for item in seen["payload"]["tools"]
+    )
+
+
+def test_deepseek_structured_output_uses_json_object(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    seen: dict = {}
+
+    def capture(url, headers=None, json=None, timeout=None):
+        seen["payload"] = json
+        return _FakeResponse({
+            "choices": [{"message": {"content": '{"status":"ok"}'}}],
+            "usage": {},
+        })
+
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["status"],
+        "properties": {"status": {"type": "string", "enum": ["ok"]}},
+    }
+    monkeypatch.setattr(httpx, "post", capture)
+    raw = DeepSeekLLM(api_key="k").complete_structured(
+        [Message(role="user", content="return status")],
+        schema,
+    )
+    assert json.loads(raw) == {"status": "ok"}
+    assert seen["payload"]["response_format"] == {"type": "json_object"}
+    assert '"enum":["ok"]' in seen["payload"]["messages"][-1]["content"]
+
+
+def test_deepseek_routes_lead_to_reasoner_and_workers_to_chat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEEPSEEK_MODEL", "deepseek-chat")
+    monkeypatch.setenv("DEEPSEEK_LEAD_MODEL", "deepseek-reasoner")
+    assert deepseek_model_for_role("lead") == "deepseek-reasoner"
+    assert deepseek_model_for_role("engineer") == "deepseek-chat"

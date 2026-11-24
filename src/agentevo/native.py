@@ -46,6 +46,28 @@ def structured(model,messages,schema):
     return raw
 
 
+def structured_object(model, messages, schema):
+    """Structured output for providers that support JSON mode, not JSON Schema."""
+    wire = [{'role': m.role, 'content': m.content} for m in messages]
+    instruction = (
+        "\n\nReturn exactly one JSON object matching this JSON Schema. "
+        "Do not wrap it in Markdown or add prose:\n"
+        + json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+    )
+    if wire:
+        wire[-1]['content'] += instruction
+    else:
+        wire = [{'role': 'user', 'content': instruction.strip()}]
+    message = request(
+        model,
+        wire,
+        response_format={'type': 'json_object'},
+    )
+    raw = message.get('content')
+    loads(raw, schema)
+    return raw
+
+
 def action(model,messages,registry):
     from .llm import parse_action
     schemas={t.name:getattr(t,'parameters',TOOL_ARGS.get(t.name)) for t in registry.tools()}

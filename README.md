@@ -14,7 +14,7 @@ docker build -t agentevo-sandbox:latest sandbox
 python harness/run_groups.py
 ```
 
-终端打印实际地址并打开本机网页。默认自动分配端口，`--root` 可指定数据目录，`--concurrent-groups` 默认是 4。工作台默认使用 HKGAI；`--demo` 使用确定性模型，适合检查界面和执行流程。主机负责模型调用，成员命令在各自工作区对应的 Linux 容器里运行。[模型配置](docs/hkgai-api.md) · [容器边界与超时](docs/docker-runtime.md)
+终端打印实际地址并打开本机网页。默认自动分配端口，`--root` 可指定数据目录，`--concurrent-groups` 默认是 4。工作台默认使用 DeepSeek：Lead 使用 `deepseek-reasoner`，Worker 使用 `deepseek-chat`；`--backend hkgai` 可切回课程网关，`--demo` 使用确定性模型。主机负责模型调用，成员命令在各自工作区对应的 Linux 容器里运行。[模型配置](docs/deepseek-api.md) · [容器边界与超时](docs/docker-runtime.md)
 
 ## 共享 Capability Skill 库
 

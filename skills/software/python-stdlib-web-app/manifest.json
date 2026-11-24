@@ -25,6 +25,12 @@
         "t2_hkgai-v3_fp8_1m_e10"
       ],
       "tools": ["write_file", "run_command", "submit_artifact"]
+    },
+    {
+      "id": "deepseek-native-tools",
+      "path": "variants/deepseek-native-tools.md",
+      "models": ["deepseek-chat", "deepseek-reasoner"],
+      "tools": ["write_file", "run_command", "submit_artifact"]
     }
   ],
   "provenance": {

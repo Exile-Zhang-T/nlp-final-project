@@ -23,15 +23,29 @@ from typing import Callable, Mapping, Protocol
 from .errors import LLMError, MalformedResponse, MissingAPIKey
 
 DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com"
-#: Model names are account-specific. ``deepseek-flash`` is the cheap, fast tier
-#: and is the right default for bulk evaluation; override it (or pass ``model=``)
-#: if your account exposes different names.
-DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
+#: ``deepseek-chat`` is the fast, tool-capable worker model.
+DEFAULT_DEEPSEEK_MODEL = "deepseek-chat"
+DEFAULT_DEEPSEEK_LEAD_MODEL = "deepseek-reasoner"
 DEFAULT_HKGAI_BASE_URL = "https://api1.hkgai.net/v1"
 DEFAULT_HKGAI_MODEL = "t2_hkgai-v3_fp8_1m_e7"
 
 
 _HKGAI_CONFIG_PATH = Path(__file__).resolve().parents[2] / "hkgai.local.json"
+_DEEPSEEK_CONFIG_PATH = Path(__file__).resolve().parents[2] / "deepseek.local.json"
+
+
+def deepseek_model_for_role(role: str | None) -> str:
+    """Use reasoning for the Lead and fast chat for tool-heavy workers."""
+    worker = (
+        os.environ.get("DEEPSEEK_MODEL", "").strip()
+        or DEFAULT_DEEPSEEK_MODEL
+    )
+    if role != "lead":
+        return worker
+    return (
+        os.environ.get("DEEPSEEK_LEAD_MODEL", "").strip()
+        or DEFAULT_DEEPSEEK_LEAD_MODEL
+    )
 
 
 def resolve_hkgai_api_key(env: Mapping[str, str] | None = None) -> str:
@@ -53,6 +67,29 @@ def resolve_hkgai_api_key(env: Mapping[str, str] | None = None) -> str:
             raise TypeError
     except (ValueError, KeyError, TypeError):
         raise MissingAPIKey("hkgai.local.json must contain an api_key string") from None
+    return key.strip()
+
+
+def resolve_deepseek_api_key(env: Mapping[str, str] | None = None) -> str:
+    env = os.environ if env is None else env
+    key = env.get("DEEPSEEK_API_KEY", "").strip()
+    if key:
+        return key
+    try:
+        raw = _DEEPSEEK_CONFIG_PATH.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return ""
+    except OSError:
+        raise MissingAPIKey("Cannot read deepseek.local.json") from None
+    try:
+        data = json.loads(raw)
+        key = data["api_key"]
+        if not isinstance(key, str):
+            raise TypeError
+    except (ValueError, KeyError, TypeError):
+        raise MissingAPIKey(
+            "deepseek.local.json must contain an api_key string"
+        ) from None
     return key.strip()
 
 
@@ -142,19 +179,40 @@ class DeepSeekLLM:
     """Thin wrapper over DeepSeek's chat-completions endpoint."""
 
     api_key: str = field(default="", repr=False)
-    model: str = DEFAULT_DEEPSEEK_MODEL
-    base_url: str = DEFAULT_DEEPSEEK_BASE_URL
+    model: str = ""
+    base_url: str = ""
     temperature: float = 0.0
-    timeout: float = 60.0
+    timeout: float = 0.0
     max_retries: int = 2
     usage: Usage = field(default_factory=Usage)
 
     def __post_init__(self) -> None:
+        self.model = (
+            self.model.strip()
+            or os.environ.get("DEEPSEEK_MODEL", "").strip()
+            or DEFAULT_DEEPSEEK_MODEL
+        )
+        self.base_url = (
+            self.base_url.strip()
+            or os.environ.get("DEEPSEEK_BASE_URL", "").strip()
+            or DEFAULT_DEEPSEEK_BASE_URL
+        )
+        if self.timeout <= 0:
+            raw_timeout = os.environ.get(
+                "DEEPSEEK_TIMEOUT_SECONDS", "60"
+            ).strip()
+            try:
+                self.timeout = float(raw_timeout)
+            except ValueError:
+                self.timeout = 60.0
+            if self.timeout <= 0:
+                self.timeout = 60.0
         if not self.api_key:
-            self.api_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+            self.api_key = resolve_deepseek_api_key()
         if not self.api_key:
             raise MissingAPIKey(
-                "DeepSeekLLM needs an API key: pass api_key= or set DEEPSEEK_API_KEY"
+                "DeepSeekLLM needs an API key: pass api_key=, set "
+                "DEEPSEEK_API_KEY, or create deepseek.local.json"
             )
 
     @property
@@ -204,6 +262,18 @@ class DeepSeekLLM:
                 if attempt >= self.max_retries:
                     break
         raise LLMError(f"{self.name} call failed after retries: {last_error}")
+
+    native_tools = True
+
+    def complete_action(self, messages, registry):
+        from .native import action
+
+        return action(self, messages, registry)
+
+    def complete_structured(self, messages, schema):
+        from .native import structured_object
+
+        return structured_object(self, messages, schema)
 
 
 @dataclass

@@ -11,8 +11,8 @@ Usage
     # ablation: same task set with memory off and on, compared side by side
     python harness/run_eval.py --ablation --out .eval-work/reports/report.md
 
-    # use DeepSeek instead of the default HKGAI backend
-    DEEPSEEK_API_KEY=... python harness/run_eval.py --backend deepseek
+    # use HKGAI instead of the default DeepSeek backend
+    python harness/run_eval.py --backend hkgai
 
     # give the model room, and repeat the whole set to see the variance
     python harness/run_eval.py --ablation --max-steps 20 --repeats 3 \
@@ -268,12 +268,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--backend", choices=("mock", "deepseek", "hkgai", "local"),
-        default="hkgai", help="model backend (default: hkgai; use mock for offline runs)",
+        default="deepseek", help="model backend (default: deepseek; use mock for offline runs)",
     )
     parser.add_argument(
         "--model",
         default=None,
-        help="model name; defaults to HKGAI_MODEL for hkgai, deepseek-flash otherwise",
+        help="model name; defaults to DEEPSEEK_MODEL or HKGAI_MODEL by backend",
     )
     parser.add_argument(
         "--sandbox",
@@ -565,7 +565,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.sandbox is None:
         args.sandbox = settings.sandbox
     if args.model is None:
-        args.model = settings.hkgai_model if args.backend == "hkgai" else "deepseek-flash"
+        args.model = (
+            settings.deepseek_model
+            if args.backend == "deepseek"
+            else settings.hkgai_model
+            if args.backend == "hkgai"
+            else None
+        )
     log.configure_from_settings(settings)
 
     families = tuple(f.strip() for f in args.families.split(",") if f.strip())

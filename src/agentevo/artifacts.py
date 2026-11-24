@@ -59,8 +59,13 @@ class ArtifactSession:
         return {k:v for k,v in record.items() if k!='snapshot'}
 
     def selected(self):
-        # Latest registration for a title wins; old versions stay in the registry.
-        return list({e['title']:e for e in self.entries}.values())
+        # A portable target path identifies one current artifact. A later
+        # registration replaces an earlier checkpoint even when its title
+        # changed; all historical snapshots remain in the registry.
+        selected = {}
+        for entry in self.entries:
+            selected[entry['filename'].casefold()] = entry
+        return list(selected.values())
 
     def evidence(self):
         result={}

@@ -7,7 +7,12 @@ import webbrowser
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 from agentevo.groups import GroupService
 from agentevo.web import make_server
-from agentevo.llm import RuleLLM
+from agentevo.llm import (
+    DeepSeekLLM,
+    HKGAILLM,
+    RuleLLM,
+    deepseek_model_for_role,
+)
 from agentevo.mock import make_responder
 from agentevo.supervisor import DemoLeadLLM
 from agentevo.skill_sync import SkillSyncManager
@@ -20,6 +25,9 @@ def main():
     parser.add_argument('--concurrent-groups',type=int,default=4)
     parser.add_argument('--no-browser',action='store_true')
     parser.add_argument('--demo',action='store_true',help='use deterministic models; no API key needed')
+    parser.add_argument('--backend',choices=('deepseek','hkgai'),default='deepseek')
+    parser.add_argument('--model',help='worker model override')
+    parser.add_argument('--lead-model',help='Lead model override')
     parser.add_argument('--requests',type=Path,help='optional JSON array of initial groups')
     parser.add_argument('--skills-remote',default='origin')
     parser.add_argument('--skills-branch',default='main')
@@ -31,6 +39,18 @@ def main():
             if aid == 'lead':
                 return DemoLeadLLM()
             return RuleLLM(make_responder(), name=aid)
+    elif args.backend == 'deepseek':
+        def model_factory(gid,aid):
+            model = (
+                args.lead_model
+                if aid == 'lead' and args.lead_model
+                else args.model or deepseek_model_for_role(aid)
+            )
+            return DeepSeekLLM(model=model)
+    else:
+        def model_factory(gid,aid):
+            model = args.lead_model if aid == 'lead' and args.lead_model else args.model
+            return HKGAILLM(model=model or '')
     skill_sync=None
     if not args.no_skill_sync:
         skill_sync=SkillSyncManager(

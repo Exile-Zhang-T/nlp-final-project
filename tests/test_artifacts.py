@@ -59,6 +59,28 @@ def test_artifact_snapshot_versions_and_source_guards(tmp_path):
     with pytest.raises(Exception):session.submit('Escape',path='../secret.txt')
 
 
+def test_later_registration_for_the_same_target_replaces_a_checkpoint(tmp_path):
+    ws = Workspace("worker", tmp_path / "ws")
+    session = ArtifactSession(
+        tmp_path / "registry", ws, "task_001", "engineer", 1, {}
+    )
+
+    checkpoint = session.submit(
+        "Verification checkpoint",
+        content="pending",
+        target="docs/verification.md",
+    )
+    final = session.submit(
+        "Completed verification",
+        content="passed",
+        target="docs/verification.md",
+    )
+
+    assert session.evidence() == {"docs/verification.md": "passed"}
+    assert [item["id"] for item in session.catalog()] == [final["id"]]
+    assert checkpoint["id"] != final["id"]
+
+
 def test_upstream_artifact_can_be_packaged_at_a_portable_target_path(tmp_path):
     ws = Workspace("worker", tmp_path / "ws")
     session = ArtifactSession(

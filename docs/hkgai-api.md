@@ -1,6 +1,8 @@
 # HKGAI course API
 
-The workbench and the evaluation entry point default to HKGAI. Use `python harness/run_groups.py --demo` for the deterministic workbench. The key is stored in the
+This page documents the optional HKGAI backend. DeepSeek is now the default;
+select HKGAI with `--backend hkgai`. Use `python harness/run_groups.py --demo`
+for the deterministic workbench. The key is stored in the
 repository root's `hkgai.local.json` and loaded automatically; no environment
 setup is needed on this checkout. Use `--backend mock` for an offline run.
 The library's `build_scenario()` and standalone mock demo retain their offline

@@ -22,7 +22,7 @@ from .goals import ClarificationRequired
 from .attachments import TextStore
 from .chat_files import discuss_file
 from .recovery import Runtime, RecoveringModel, GroupInterrupted
-from .llm import HKGAILLM, Message
+from .llm import DeepSeekLLM, HKGAILLM, Message, deepseek_model_for_role
 from .protocol import obj, S, loads
 from .diagnostics import complete, Diagnostics
 from .skill_registry import SkillFeedbackStore
@@ -34,7 +34,11 @@ class GroupService:
         self.root.mkdir(parents=True, exist_ok=True)
         self.db = self.root / 'catalog.sqlite3'
         self.chat_diagnostics = Diagnostics(self.root / 'diagnostics' / 'chat')
-        self.model_factory = model_factory or (lambda group_id, agent_id: HKGAILLM())
+        self.model_factory = model_factory or (
+            lambda group_id, agent_id: DeepSeekLLM(
+                model=deepseek_model_for_role(agent_id)
+            )
+        )
         self.human_factory = human_factory or (lambda gid: GroupHumanChannel(self,gid))
         if retry_initial < 0 or retry_max < retry_initial:
             raise ValueError('invalid retry delay')
