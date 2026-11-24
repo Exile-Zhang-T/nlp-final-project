@@ -180,7 +180,14 @@ def test_web_search_returns_a_bounded_evidence_pack(ctx: ToolContext) -> None:
     assert "2026-11-24" in result.output
     assert "authority=4" in result.output
     assert "A longer summary for the model." in result.output
-    assert len(result.output) < 25_000
+    assert "Evidence file:" in result.output
+    assert len(result.output) < 4_000
+    evidence_path = next(
+        line.split("Evidence file: ", 1)[1]
+        for line in result.output.splitlines()
+        if line.startswith("Evidence file: ")
+    )
+    assert "verified body" in ctx.workspace.read(evidence_path)
 
 
 def test_fetch_url_uses_the_host_backend(ctx: ToolContext) -> None:
@@ -194,6 +201,8 @@ def test_fetch_url_uses_the_host_backend(ctx: ToolContext) -> None:
     assert result.ok
     assert "Readable page" in result.output
     assert "# Body" in result.output
+    assert "Evidence file:" in result.output
+    assert len(result.output) < 4_000
 
 
 def test_human_tool_is_blocked_without_a_channel(ctx: ToolContext) -> None:

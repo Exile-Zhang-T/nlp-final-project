@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from urllib.parse import urldefrag
 
 from .errors import MissingAPIKey
 from .tools import FetchedPage, SearchHit
@@ -42,6 +43,7 @@ class DeepSeekSearchBackend:
         clean_query = query.strip()
         if not clean_query:
             raise ValueError("search query must not be empty")
+        clean_query = clean_query[:128].rstrip()
         count = max(1, min(int(limit), 20))
         cache_key = (clean_query.casefold(), count)
         if cache_key in self._cache:
@@ -99,7 +101,7 @@ class DeepSeekFetchBackend:
     def fetch(self, url: str) -> FetchedPage:
         import httpx
 
-        clean_url = url.strip()
+        clean_url = urldefrag(url.strip())[0]
         if not clean_url:
             raise ValueError("fetch URL must not be empty")
         if clean_url in self._cache:

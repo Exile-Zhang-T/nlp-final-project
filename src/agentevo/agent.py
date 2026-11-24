@@ -1185,6 +1185,9 @@ def _touched(workspace: Workspace, before: dict[str, int]) -> list[str]:
             stamp = workspace.path_of(relative).stat().st_mtime_ns
         except OSError:  # pragma: no cover
             continue
-        if before.get(relative) != stamp:
+        if (
+            before.get(relative) != stamp
+            and not relative.startswith(".agentevo-research/")
+        ):
             touched.append(relative)
     return sorted(touched)

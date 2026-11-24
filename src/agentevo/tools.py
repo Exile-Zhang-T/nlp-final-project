@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from . import diagnostics as diag
 
+import hashlib
 import html
 import json
 import re
@@ -567,8 +568,7 @@ class WebSearchTool:
         hits = backend.search(query, limit=max(1, min(limit, 20)))
         if not hits:
             return ToolResult.success(f"no results for {query!r}")
-        blocks = []
-        used = 0
+        full_blocks = []
         for index, hit in enumerate(hits, start=1):
             metadata = [f"{index}. {hit.title}", f"   URL: {hit.url}"]
             if hit.date:
@@ -584,12 +584,33 @@ class WebSearchTool:
             if hit.content:
                 metadata.append("   Retrieved page content:\n" + hit.content)
             block = "\n".join(metadata)
-            block = block[:6_000]
-            if used and used + len(block) > 24_000:
-                break
-            blocks.append(block)
-            used += len(block) + 2
-        return ToolResult.success("\n\n".join(blocks)[:24_000])
+            full_blocks.append(block)
+        evidence_path = _store_evidence(
+            ctx,
+            "search",
+            f"Query: {query}\n\n" + "\n\n".join(full_blocks),
+        )
+        compact = []
+        for index, hit in enumerate(hits[:5], start=1):
+            lines = [
+                f"{index}. {hit.title}",
+                f"   URL: {hit.url}",
+            ]
+            if hit.date:
+                lines.append(f"   Published: {hit.date}")
+            if hit.authority >= 0:
+                lines.append(f"   Authority: {hit.authority} (authority={hit.authority})")
+            if hit.summary:
+                lines.append(f"   Summary: {hit.summary[:600]}")
+            elif hit.snippet:
+                lines.append(f"   Snippet: {hit.snippet[:600]}")
+            compact.append("\n".join(lines))
+        body = (
+            f"Evidence file: {evidence_path}\n"
+            "Read that file when full page text is required.\n\n"
+            + "\n\n".join(compact)
+        )
+        return ToolResult.success(body[:3_800])
 
 
 class WebFetchTool:
@@ -605,12 +626,24 @@ class WebFetchTool:
         if backend is None:
             return ToolResult.failure("fetch_url has no host fetch backend configured")
         page = backend.fetch(url)
-        limit = int(args.get("max_chars", 24_000) or 24_000)
-        limit = max(1_000, min(limit, 48_000))
-        content = page.content[:limit]
-        return ToolResult.success(
-            f"Title: {page.title or '(untitled)'}\nURL: {page.url or url}\n\n{content}"
+        evidence_path = _store_evidence(
+            ctx,
+            "fetch",
+            f"# {page.title or 'Untitled'}\nURL: {page.url}\n\n{page.content}",
         )
+        preview = page.content[:1_200]
+        return ToolResult.success(
+            f"Title: {page.title or '(untitled)'}\nURL: {page.url or url}\n"
+            f"Evidence file: {evidence_path}\nRead it for the full page.\n\n"
+            f"Preview:\n{preview}"
+        )
+
+
+def _store_evidence(ctx: ToolContext, kind: str, content: str) -> str:
+    digest = hashlib.sha256(content.encode("utf-8")).hexdigest()[:16]
+    relative = f".agentevo-research/{kind}-{digest}.md"
+    ctx.workspace.write(relative, content)
+    return relative
 
 
 # ---------------------------------------------------------------------------

@@ -86,6 +86,22 @@ def test_search_caches_identical_queries(monkeypatch: pytest.MonkeyPatch) -> Non
     assert calls["count"] == 1
 
 
+def test_search_bounds_long_queries_to_the_api_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx
+
+    seen: dict = {}
+
+    def post(url, **kwargs):
+        seen.update(kwargs["json"])
+        return _Response({"results": []})
+
+    monkeypatch.setattr(httpx, "post", post)
+    DeepSeekSearchBackend(api_key="secret").search("word " * 100, limit=1)
+    assert len(seen["query"]) <= 128
+
+
 def test_fetch_returns_bounded_markdown(monkeypatch: pytest.MonkeyPatch) -> None:
     import httpx
 
@@ -114,4 +130,23 @@ def test_fetch_returns_bounded_markdown(monkeypatch: pytest.MonkeyPatch) -> None
     assert page.title == "Example page"
     assert page.content == "abcdef"
     assert json.dumps(page.as_dict())
+
+
+def test_fetch_strips_url_fragments_before_calling_the_api(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx
+
+    seen: dict = {}
+
+    def post(url, **kwargs):
+        seen.update(kwargs["json"])
+        return _Response({"title": "Page", "content": "body"})
+
+    monkeypatch.setattr(httpx, "post", post)
+    page = DeepSeekFetchBackend(api_key="secret").fetch(
+        "https://example.com/page#section"
+    )
+    assert seen["url"] == "https://example.com/page"
+    assert page.url == "https://example.com/page"
 
