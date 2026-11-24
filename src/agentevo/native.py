@@ -31,7 +31,12 @@ def request(model, messages, **options):
                 served_model=body.get('model'),response_id=body.get('id'),usage=usage,
                 choices=[{'finish_reason':c.get('finish_reason'),'message':{k:v for k,v in c.get('message',{}).items() if k!='reasoning'}} for c in body.get('choices',[])])
             try:
-                message=body['choices'][0]['message']
+                choice=body['choices'][0]
+                if choice.get('finish_reason')=='length':
+                    raise MalformedResponse(
+                        'native response was truncated at the completion limit'
+                    )
+                message=choice['message']
                 if not isinstance(message,dict): raise TypeError('expected message object')
             except (KeyError,IndexError,TypeError) as exc:
                 raise MalformedResponse('invalid native response envelope') from exc

@@ -317,6 +317,72 @@ def test_agent_falls_back_to_text_actions_after_native_parse_failure(
     assert llm.native_tools is False
 
 
+def test_agent_requests_chunked_actions_after_a_truncated_reply(
+    tmp_path: Path,
+) -> None:
+    class TruncatingNative:
+        name = "truncating-native"
+        native_tools = True
+        model = "deepseek-flash"
+
+        def __init__(self):
+            self.calls = 0
+            self.seen: list[list] = []
+
+        def complete_action(self, messages, registry):
+            raise MalformedResponse("response was truncated at the completion limit")
+
+        def complete(self, messages):
+            self.calls += 1
+            self.seen.append(list(messages))
+            return _write("fallback.txt", "ok") if self.calls == 1 else _final()
+
+    llm = TruncatingNative()
+    agent = Agent(
+        "tester",
+        llm,
+        Workspace("tester", tmp_path / "ws"),
+    )
+    result = agent.run(
+        task_id="truncated",
+        task_family="software",
+        description="recover from an output limit",
+        verify=_verify_wrote("fallback.txt"),
+    )
+    assert result.outcome == "success"
+    reminder = "\n".join(message.content for message in llm.seen[0])
+    assert "truncated" in reminder.casefold()
+    assert "append_file" in reminder
+    assert "6000" in reminder
+
+
+def test_artifact_registration_reminds_the_model_to_resubmit_after_edits(
+    tmp_path: Path,
+) -> None:
+    agent = _agent(
+        tmp_path,
+        [
+            json.dumps({
+                "tool": "submit_artifact",
+                "args": {"title": "report", "path": "a.md"},
+            }),
+            _write("a.md", "refined"),
+            _final(),
+        ],
+    )
+    agent.submit_artifact = lambda **args: {"id": "artifact-1", "title": "report"}
+    result = agent.run(
+        task_id="artifact",
+        task_family="writing",
+        description="produce and register a report",
+        verify=_verify_wrote("a.md"),
+    )
+    assert result.outcome == "success"
+    next_turn = "\n".join(message.content for message in agent.llm.calls[1])
+    assert "edit this path" in next_turn.casefold()
+    assert "submit_artifact" in next_turn
+
+
 def test_step_budget_is_enforced(tmp_path: Path) -> None:
     replies = [_write(f"f{i}.txt", "x") for i in range(10)]
     agent = _agent(tmp_path, replies, max_steps=3)

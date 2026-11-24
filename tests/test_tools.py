@@ -119,6 +119,17 @@ def test_append_file_tool_creates_and_extends_without_rewriting(ctx: ToolContext
     assert ctx.workspace.read("large.py") == "part1\npart2\n"
 
 
+def test_write_tools_reject_an_oversized_single_chunk(ctx: ToolContext) -> None:
+    from agentevo.tools import AppendFileTool
+
+    for tool in (WriteFileTool(), AppendFileTool()):
+        result = via_registry(tool, {"path": "large.py", "content": "x" * 6001}, ctx)
+        assert not result.ok
+        assert "6000" in (result.error or "")
+        assert "chunk" in (result.error or "")
+    assert not ctx.workspace.exists("large.py")
+
+
 def test_registry_rejects_a_duplicate_name() -> None:
     with pytest.raises(ValueError, match="duplicate"):
         ToolRegistry([WriteFileTool(), WriteFileTool()])

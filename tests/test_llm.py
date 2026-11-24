@@ -229,6 +229,50 @@ def test_deepseek_payload_shape(monkeypatch: pytest.MonkeyPatch) -> None:
     assert json.dumps(seen["payload"])  # payload must be serialisable
 
 
+def test_deepseek_text_action_fallback_uses_json_object_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A native fallback must not depend on the model voluntarily staying JSON."""
+    import httpx
+
+    seen: dict = {}
+
+    def capture(url, headers=None, json=None, timeout=None):
+        seen["payload"] = json
+        return _FakeResponse({
+            "choices": [{"message": {"content": '{"thought":"done","final":"ok"}'}}],
+            "usage": {},
+        })
+
+    monkeypatch.setattr(httpx, "post", capture)
+    llm = DeepSeekLLM(api_key="k")
+    llm.native_tools = False
+    assert llm.complete([Message(role="user", content="finish")]) == (
+        '{"thought":"done","final":"ok"}'
+    )
+    assert seen["payload"]["response_format"] == {"type": "json_object"}
+
+
+def test_deepseek_rejects_a_response_cut_off_by_the_completion_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx
+
+    payload = {
+        "choices": [{
+            "finish_reason": "length",
+            "message": {"content": '{"thought":"unfinished"'},
+        }],
+        "usage": {"completion_tokens": 8192},
+    }
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: _FakeResponse(payload))
+
+    with pytest.raises(MalformedResponse, match="truncat"):
+        DeepSeekLLM(api_key="k", max_retries=0).complete(
+            [Message(role="user", content="write a large file")]
+        )
+
+
 def test_deepseek_uses_native_tool_calls(monkeypatch: pytest.MonkeyPatch) -> None:
     import httpx
 

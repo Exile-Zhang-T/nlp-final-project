@@ -4,6 +4,18 @@
 
 ### DeepSeek routing
 
+- Native and text-action paths now treat `finish_reason=length` as a recoverable
+  protocol failure. Fallback text actions use JSON object mode, while file
+  writes are bounded to 6000-character chunks so a long document does not
+  consume the whole completion budget.
+- JSON validation strips optional `null` fields and recovers literal control
+  characters before schema validation; required fields still fail closed.
+- A successful artifact registration reminds the worker to register remaining
+  deliverables and to re-register after later edits.
+- Final integration review can turn an update to a completed task into a
+  dependent repair task without copying the already-satisfied acceptance set
+  into the repair scope.
+
 - Both Lead and workers now use the canonical `deepseek-flash` model. Lead
   enables thinking at `reasoning_effort=max`; workers disable thinking.
 - Native tool continuations preserve `reasoning_content`, as required by

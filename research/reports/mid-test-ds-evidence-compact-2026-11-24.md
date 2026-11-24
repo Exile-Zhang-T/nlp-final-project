@@ -153,3 +153,52 @@ Raw root:
 
 - `.eval-work/mid-test-ds-native-fallback-20261124-parallel/`
 
+## Protocol and repair-scope run
+
+A sixth parallel run tested the completed-task repair conversion plus a
+stricter recovery path for malformed or truncated DeepSeek responses.
+
+| Mid_Test task | Result | Duration |
+| --- | --- | ---: |
+| Software 1 | failure | 1264.21s |
+| Newsroom 1 | failure | 263.75s |
+| Securities 1 | success | 201.22s |
+
+The repair conversion removed the immutable-task error, but it exposed the next
+scope problem: a closing task could inherit the old task's full evidence
+obligations. A seventh run added bounded 6000-character write chunks,
+`finish_reason=length` detection, JSON-object mode for text fallback, optional
+`null` normalization and a reminder to re-register artifacts after edits.
+
+| Mid_Test task | Result | Duration |
+| --- | --- | ---: |
+| Software 1 | failure | 868.28s |
+| Newsroom 1 | failure | 390.27s |
+| Securities 1 | success | 281.94s |
+
+The protocol fixes removed parser failures from the software and news runs, and
+securities completed the full researched proposal with integration checks.
+One malformed native call still appeared in the securities run, so this does
+not eliminate the class of failure. The changes did not raise the overall pass
+count by themselves:
+
+- Software produced a working application and tests, but the follow-up evidence
+  and browser/interface verification still exhausted the task budget.
+- Newsroom produced a sourced brief and both channel drafts. Independent
+  fact-checking found five corrections; the repair loop applied most of C2–C7
+  but missed one exact C1 assertion, so the final gate correctly rejected the
+  package.
+- A task with a large acceptance matrix can still spend its budget on
+  presentation polish after the useful artifact exists.
+
+The correct next architecture is not to weaken review. It is to pass a
+structured acceptance matrix and a machine-readable correction list into each
+repair task, split research/drafting/verification at channel or check-group
+boundaries, and require a deterministic post-edit scan before re-submission.
+
+Raw roots:
+
+- `.eval-work/mid-test-ds-integration-repair-20261124-parallel/`
+- `.eval-work/mid-test-ds-protocol-scope-20261125-parallel/`
+- `.eval-work/mid-test-ds-final-protocol-20261125-parallel/`
+

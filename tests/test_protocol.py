@@ -3,7 +3,7 @@ import pytest
 from agentevo import HKGAILLM
 from agentevo.llm import Message
 from agentevo.tools import default_tools
-from agentevo.protocol import loads, REVIEW, TOOL_ARGS
+from agentevo.protocol import DECISION, loads, REVIEW, TOOL_ARGS
 from agentevo.errors import MalformedResponse
 
 @pytest.mark.parametrize('raw', ['{"passed":"true","detail":"x"}', '{"passed":1,"detail":"x"}', '{"passed":true,"passed":false,"detail":"x"}', '{"passed":NaN,"detail":"x"}', '{"passed":true,"detail":"x"} {}'])
@@ -13,6 +13,27 @@ def test_strict_json(raw):
 
 def test_nested_argument_types():
     with pytest.raises(MalformedResponse): loads('{"argv":["python",3]}',TOOL_ARGS['run_command'])
+
+
+def test_optional_null_is_treated_as_an_absent_decision_field():
+    value = loads(
+        '{"action":"keep","reason":"ok","team_change":null}',
+        DECISION,
+    )
+    assert value == {"action": "keep", "reason": "ok"}
+
+
+def test_required_null_is_still_rejected():
+    with pytest.raises(MalformedResponse):
+        loads('{"action":null,"reason":"ok"}', DECISION)
+
+
+def test_unescaped_control_character_inside_a_string_is_recovered():
+    value = loads(
+        '{"passed":true,"detail":"line one\nline two"}',
+        REVIEW,
+    )
+    assert value["detail"] == "line one\nline two"
 
 
 def test_fetch_url_has_a_native_tool_schema():
@@ -52,3 +73,36 @@ def test_native_rejects_without_execution(monkeypatch,calls):
     monkeypatch.setattr(native,'request',lambda *a,**kw:{'tool_calls':calls})
     with pytest.raises(MalformedResponse):
         HKGAILLM(api_key='test').complete_action([Message('user','work')],default_tools())
+
+
+def test_native_request_rejects_a_truncated_completion(monkeypatch):
+    import httpx
+    import agentevo.native as native
+
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [{
+                    "finish_reason": "length",
+                    "message": {
+                        "tool_calls": [{
+                            "type": "function",
+                            "function": {
+                                "name": "write_file",
+                                "arguments": '{"path":"a","content":"unfinished',
+                            },
+                        }],
+                    },
+                }],
+                "usage": {},
+            }
+
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: Response())
+    with pytest.raises(MalformedResponse, match="truncat"):
+        HKGAILLM(api_key="test").complete_action(
+            [Message("user", "write")],
+            default_tools(),
+        )

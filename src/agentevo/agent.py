@@ -82,6 +82,8 @@ must be relative to that workspace (for example `notes.md`). Absolute paths and
 `..` are rejected by the sandbox.
 
 Plain text only: `.md` and `.txt`. Never produce PDF, DOCX or PPT content.
+For file writes, put at most 6000 characters in one `write_file` or
+`append_file` action; use `append_file` for subsequent chunks.
 
 If the task is ambiguous, or you are about to do something irreversible, use
 `ask_user` to check with the human instead of guessing.
@@ -292,6 +294,7 @@ class Agent:
         self.skill_snapshot = skill_snapshot
         self.skill_feedback = skill_feedback
         self._clock = clock
+        self._last_action_error = ""
 
     # -- public API --------------------------------------------------------
     def run(
@@ -442,15 +445,28 @@ class Agent:
                             agent=self.name,
                             task_id=task_id,
                         )
+                    truncated = "truncat" in self._last_action_error.casefold()
+                    repair_text = (
+                        "Your previous reply was truncated at the completion limit. "
+                        "Do not emit a whole long document in one action. Reply with "
+                        "exactly ONE JSON object containing a write_file or "
+                        "append_file chunk of at most 6000 characters; use "
+                        "append_file for the remaining chunks."
+                        if truncated
+                        else (
+                            "Your previous reply was invalid. Return exactly ONE native "
+                            "function call with schema-valid arguments, or finish_task "
+                            "when done; no text JSON or DSML."
+                            if getattr(self.llm, "native_tools", False)
+                            else "Your previous reply could not be parsed. Reply with "
+                            "exactly one JSON object containing either tool and args or "
+                            "final."
+                        )
+                    )
                     messages.append(
                         Message(
                             role="user",
-                            content=(
-                                ("Your previous reply was invalid. Return exactly ONE native function call "
-                                 "with schema-valid arguments, or finish_task when done; no text JSON or DSML."
-                                 if getattr(self.llm, "native_tools", False) else
-                                 "Your previous reply could not be parsed. Reply with exactly one JSON object containing either tool and args or final.")
-                            ),
+                            content=repair_text,
                         )
                     )
                     continue
@@ -511,6 +527,19 @@ class Agent:
                 messages.append(
                     Message(role="user", content=_render_tool_result(invocation))
                 )
+                if invocation.ok and action.tool == "submit_artifact":
+                    messages.append(
+                        Message(
+                            role="user",
+                            content=(
+                                "Artifact registered. Register the remaining "
+                                "deliverables as soon as each is complete. If you "
+                                "edit this path again, call submit_artifact after "
+                                "the final edit; do not keep polishing a snapshot "
+                                "that the host has already accepted."
+                            ),
+                        )
+                    )
                 progress = progress_guard.observe(
                     invocation.tool,
                     invocation.args,
@@ -757,10 +786,12 @@ class Agent:
     def _ask(self, messages: list[Message]) -> Action | None:
         """Call the model; return ``None`` when the reply cannot be parsed."""
         raw = None
+        self._last_action_error = ""
         try:
             raw = diag.complete(self.llm, messages, phase="worker", agent=self.name, action_registry=self.tools)
             return parse_action(raw)
         except MalformedResponse as exc:
+            self._last_action_error = str(exc)
             diag.failure("action_parsing", exc, agent=self.name, raw=raw)
             return None
 

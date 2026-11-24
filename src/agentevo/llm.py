@@ -317,6 +317,8 @@ class DeepSeekLLM:
             "stream": False,
             **self.completion_options(),
         }
+        if not self.native_tools and self.supports_json_object_mode:
+            payload["response_format"] = {"type": "json_object"}
         url = f"{self.base_url.rstrip('/')}/chat/completions"
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -334,7 +336,12 @@ class DeepSeekLLM:
                 body = response.json()
                 record_usage(self.usage, body.get("usage"))
                 try:
-                    message = body["choices"][0]["message"]
+                    choice = body["choices"][0]
+                    if choice.get("finish_reason") == "length":
+                        raise MalformedResponse(
+                            f"{self.name} response was truncated at the completion limit"
+                        )
+                    message = choice["message"]
                     content = message["content"]
                 except (KeyError, IndexError, TypeError) as exc:
                     raise MalformedResponse(
@@ -356,6 +363,7 @@ class DeepSeekLLM:
         raise LLMError(f"{self.name} call failed after retries: {last_error}")
 
     native_tools = True
+    supports_json_object_mode = True
 
     def complete_action(self, messages, registry):
         from .native import action
@@ -408,6 +416,7 @@ class HKGAILLM(DeepSeekLLM):
             self.timeout = configured_timeout
 
     native_tools: bool = True
+    supports_json_object_mode = False
 
     def complete_action(self, messages, registry):
         from .native import action

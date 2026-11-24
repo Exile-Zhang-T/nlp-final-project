@@ -409,7 +409,14 @@ def validate_revision(current, proposed, records, members, max_tasks, seen):
     return plan
 
 
-def merge_revision(current, decision, *, completed_ids=(), repair_ids=()):
+def merge_revision(
+    current,
+    decision,
+    *,
+    completed_ids=(),
+    repair_ids=(),
+    repair_completed=False,
+):
     """Apply partial edits and retain existing requirements in their original order."""
     decision = dict(decision)
     before = {r["id"]: r for r in current["tasks"]}
@@ -419,13 +426,69 @@ def merge_revision(current, decision, *, completed_ids=(), repair_ids=()):
             raise PlanError("supply updates or tasks, not both")
         merged = {k: dict(v) for k,v in before.items()}
         seen = set()
+        repair_rows = []
+        used_keys = {
+            str(row.get("key") or row.get("id"))
+            for row in current["tasks"]
+        }
         for patch in decision["updates"]:
             ident = _text(patch.get("id", patch.get("key")))
             if ident in seen:
                 raise PlanError("duplicate task update")
             seen.add(ident)
+            if repair_completed and ident in completed_ids:
+                old = before[ident]
+                repair = {**old, **patch}
+                repair.pop("id", None)
+                repair.pop("key", None)
+                base_key = f"integration-repair-{ident}"
+                key = base_key
+                suffix = 2
+                while key in used_keys:
+                    key = f"{base_key}-{suffix}"
+                    suffix += 1
+                used_keys.add(key)
+                repair["key"] = key
+                repair["description"] = str(
+                    patch.get("description")
+                    or f"Repair final integration issues in {ident}"
+                ).strip()
+                repair["assignment_reason"] = str(
+                    patch.get("assignment_reason")
+                    or decision.get("reason")
+                    or "Repair integration findings"
+                ).strip()
+                repair["depends_on"] = list(dict.fromkeys([
+                    ident,
+                    *old.get("depends_on", []),
+                ]))
+                # The completed task's acceptance has already been satisfied.
+                # Scope the repair to the new review finding: copying every
+                # original obligation turns a small correction into a second
+                # full task and routinely exhausts its step budget.
+                repair["acceptance"] = list(dict.fromkeys(
+                    _strings(patch.get("acceptance", []))
+                )) or [
+                    "The final-review correction is applied and independently re-verified"
+                ]
+                repair["outputs"] = list(dict.fromkeys([
+                    *old.get("outputs", []),
+                    *_strings(patch.get("outputs", [])),
+                ]))
+                repair["deliverables"] = list(dict.fromkeys(
+                    _strings(patch.get("deliverables", []))
+                )) or [
+                    "Targeted corrections and verification evidence for final review findings"
+                ]
+                if old.get("managed"):
+                    repair["managed"] = True
+                repair["max_steps"] = max(
+                    REPAIR_MIN_STEPS, int(repair.get("max_steps", 0))
+                )
+                repair_rows.append(repair)
+                continue
             merged[ident] = {**merged.get(ident, {}), **patch}
-        decision["tasks"] = list(merged.values())
+        decision["tasks"] = [*merged.values(), *repair_rows]
     # Keyed full revisions often describe the same work without repeating old
     # IDs. Match high-overlap rows before the allocator assigns new IDs, or a
     # new draft can accidentally inherit the ID of an unrelated old fact-check.
@@ -1089,6 +1152,9 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                         "For replan prefer updates: an array of partial task objects with id and changed fields; "
                         "the host preserves unchanged tasks and original acceptance criteria. Alternatively return the "
                         "complete tasks array including all completed tasks UNCHANGED. You may "
+                        "When final integration review fails after all tasks passed, any update to an "
+                        "already completed task is automatically converted into a new dependent repair task; "
+                        "describe the concrete correction and new verification criterion. "
                         "replace unfinished tasks or add missing work, but never weaken existing "
                         "acceptance criteria or repeat a failed task unchanged. Preserve the user's "
                         "original requirements. Prefer the smallest effective correction. "
@@ -1128,6 +1194,7 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                 decision,
                 completed_ids=completed_ids,
                 repair_ids=repair_ids,
+                repair_completed=integration_failure,
             )
             revised = validate_revision(
                 plan,

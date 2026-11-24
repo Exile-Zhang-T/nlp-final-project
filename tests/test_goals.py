@@ -193,6 +193,50 @@ def test_replan_keeps_completed_tasks_when_lead_returns_only_additions():
     }
 
 
+def test_integration_update_to_completed_task_becomes_dependent_repair():
+    current = validate_plan(
+        {"tasks": [task("a"), task("b", "reporter")]},
+        {"engineer", "reporter"},
+    )
+    records = {
+        "a": {"status": "success"},
+        "b": {"status": "success"},
+    }
+    merged = merge_revision(
+        current,
+        {
+            "reason": "The final project has a stale published article",
+            "updates": [{
+                "id": "b",
+                "description": "Apply the final fact-check corrections",
+                "acceptance": ["All corrected claims are applied"],
+            }],
+        },
+        completed_ids={"a", "b"},
+        repair_completed=True,
+    )
+    original = next(row for row in merged["tasks"] if row["id"] == "b")
+    repair = next(
+        row for row in merged["tasks"]
+        if row.get("key") == "integration-repair-b"
+    )
+    assert original == current["tasks"][1]
+    assert repair["depends_on"] == ["b"]
+    assert repair["assignee"] == "reporter"
+    assert repair["acceptance"] == ["All corrected claims are applied"]
+    assert "Contains useful text" not in repair["acceptance"]
+    assert "Contains useful text" in original["acceptance"]
+    assert repair["max_steps"] == 30
+    validate_revision(
+        current,
+        merged,
+        records,
+        {"engineer", "reporter"},
+        5,
+        set(),
+    )
+
+
 def test_failed_task_can_be_split_without_losing_its_acceptance_obligations():
     original = {
         **task("article", "reporter"),

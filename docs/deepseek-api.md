@@ -45,6 +45,13 @@ with thinking disabled. The Lead can also use native tools while thinking.
 The project validates that exactly one known function is returned and validates
 its arguments against the local tool schema before execution.
 
+If the provider reports `finish_reason=length`, the runtime treats the reply as
+truncated rather than parsing a partial action. The next turn asks for one
+bounded `write_file`/`append_file` chunk of at most 6000 characters. If native
+tool calls remain invalid, the same worker model falls back to text JSON in
+provider JSON-object mode. Optional fields spelled as `null` are normalized
+before schema validation; required fields and all type checks remain strict.
+
 The Agent loop also has a no-progress guard. Four consecutive low-information
 calls produce one corrective instruction; eight stop the task with an explicit
 `no measurable progress` error. Artifact writes, real test output, and useful

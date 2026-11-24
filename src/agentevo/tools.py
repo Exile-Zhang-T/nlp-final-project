@@ -43,6 +43,14 @@ file -- which is the distinction this exists to draw. Overridable with
 ``AGENTEVO_MAX_READ_BYTES`` for a deployment that knows better.
 """
 
+MAX_INLINE_WRITE_CHARS = 6000
+"""Largest file chunk a single model action may carry.
+
+The provider completion limit is shared by reasoning, the action envelope and
+the payload. Keeping one write bounded turns a likely truncated JSON reply into
+a normal sequence of ``append_file`` actions.
+"""
+
 
 def max_read_bytes() -> int:
     """The ceiling, honouring the environment override."""
@@ -236,6 +244,11 @@ class WriteFileTool:
         if not path:
             return ToolResult.failure("write_file needs a non-empty 'path'")
         content = str(args.get("content", ""))
+        if len(content) > MAX_INLINE_WRITE_CHARS:
+            return ToolResult.failure(
+                f"write_file content exceeds the {MAX_INLINE_WRITE_CHARS}-character "
+                "chunk limit; split it with append_file"
+            )
         ctx.workspace.write(path, content)
         return ToolResult.success(f"wrote {len(content.encode('utf-8'))} bytes to {path}")
 
@@ -252,6 +265,11 @@ class AppendFileTool:
         content = str(args.get("content", ""))
         if not content:
             return ToolResult.failure("append_file needs non-empty 'content'")
+        if len(content) > MAX_INLINE_WRITE_CHARS:
+            return ToolResult.failure(
+                f"append_file content exceeds the {MAX_INLINE_WRITE_CHARS}-character "
+                "chunk limit; split it into smaller chunks"
+            )
         ctx.workspace.append(path, content)
         return ToolResult.success(
             f"appended {len(content.encode('utf-8'))} bytes to {path}"

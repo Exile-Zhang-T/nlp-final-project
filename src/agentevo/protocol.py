@@ -4,6 +4,24 @@ from jsonschema import Draft202012Validator
 from .errors import MalformedResponse
 
 
+def _strip_optional_nulls(value, schema):
+    """Normalize omitted optional fields that the model spelled as null."""
+    if not isinstance(schema, dict) or not isinstance(value, dict):
+        return value
+    if schema.get("type") != "object":
+        return value
+    properties = schema.get("properties", {})
+    required = set(schema.get("required", []))
+    for key in list(value):
+        if key not in properties:
+            continue
+        if value[key] is None and key not in required:
+            del value[key]
+            continue
+        value[key] = _strip_optional_nulls(value[key], properties[key])
+    return value
+
+
 def validate(data, schema):
     Draft202012Validator.check_schema(schema)
     errors = sorted(Draft202012Validator(schema).iter_errors(data), key=lambda e: str(list(e.path)))
@@ -24,7 +42,25 @@ def loads(text, schema):
     def constant(value):
         raise ValueError(f'non-JSON number: {value}')
     try:
-        return validate(json.loads(text, object_pairs_hook=pairs, parse_constant=constant), schema)
+        try:
+            data = json.loads(
+                text,
+                object_pairs_hook=pairs,
+                parse_constant=constant,
+            )
+        except json.JSONDecodeError as exc:
+            # Some providers emit a literal newline inside a JSON string.
+            # Recover that syntax error only; schema validation still decides
+            # whether the value is usable.
+            if "invalid control character" not in str(exc).casefold():
+                raise
+            data = json.loads(
+                text,
+                object_pairs_hook=pairs,
+                parse_constant=constant,
+                strict=False,
+            )
+        return validate(_strip_optional_nulls(data, schema), schema)
     except (ValueError, TypeError) as exc:
         raise MalformedResponse(f'invalid JSON: {exc}') from exc
 
