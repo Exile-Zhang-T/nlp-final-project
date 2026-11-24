@@ -14,11 +14,12 @@ docker build -t agentevo-sandbox:latest sandbox
 python harness/run_groups.py
 ```
 
-终端打印实际地址并打开本机网页。默认自动分配端口，`--root` 可指定数据目录，`--concurrent-groups` 默认是 4。工作台默认使用 DeepSeek `deepseek-flash`：Lead 开启最高档 thinking（`reasoning_effort=max`），Worker 显式关闭 thinking；`--backend hkgai` 可切回课程网关，`--demo` 使用确定性模型。主机负责模型调用，成员命令在各自工作区对应的 Linux 容器里运行。[模型配置](docs/deepseek-api.md) · [容器边界与超时](docs/docker-runtime.md)
+终端打印实际地址并打开本机网页。默认自动分配端口，`--root` 可指定数据目录，`--concurrent-groups` 默认是 4。工作台默认使用 DeepSeek `deepseek-flash`：Lead 开启最高档 thinking（`reasoning_effort=max`），Worker 显式关闭 thinking；`--backend hkgai` 可切回课程网关，`--demo` 使用确定性模型。DeepSeek Search/Fetch 在宿主执行，Docker 保持无网络；连续低信息工具调用会触发 no-progress 停止。主机负责模型调用，成员命令在各自工作区对应的 Linux 容器里运行。[模型配置](docs/deepseek-api.md) · [容器边界与超时](docs/docker-runtime.md)
 
 ## 共享 Capability Skill 库
 
-`skills/` 保存经过审阅、可跨任务复用的 Capability Skill。每个 Skill 由
+`skills/` 保存经过审阅、可跨任务复用的 Capability Skill。为 DeepSeek 运行时
+默认不自动同步或注入 Skill；需要对照实验时显式传入 `--skills`。每个 Skill 由
 `manifest.json`、`SKILL.md`、评估案例和可选 variants 组成。工作台从
 `origin/main` 的不可变 Git tree 同步 last-known-good 快照；每个新任务固定
 一个 commit，运行中不会热切换。

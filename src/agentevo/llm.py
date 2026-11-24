@@ -133,11 +133,52 @@ class Usage:
 
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    cache_hit_tokens: int = 0
+    cache_miss_tokens: int = 0
+    reasoning_tokens: int = 0
     calls: int = 0
 
     @property
     def total_tokens(self) -> int:
         return self.prompt_tokens + self.completion_tokens
+
+
+def record_usage(target: Usage, usage: Mapping[str, object] | None) -> None:
+    """Apply Chat Completions or Responses-style token accounting."""
+    usage = usage or {}
+
+    def number(name: str) -> int:
+        value = usage.get(name, 0)
+        try:
+            return int(value or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    prompt = number("prompt_tokens") or number("input_tokens")
+    completion = number("completion_tokens") or number("output_tokens")
+    details = usage.get("prompt_tokens_details")
+    if not isinstance(details, dict):
+        details = usage.get("input_tokens_details")
+    if not isinstance(details, dict):
+        details = {}
+    hit = number("prompt_cache_hit_tokens") or int(
+        details.get("cached_tokens", 0) or 0
+    )
+    miss = number("prompt_cache_miss_tokens")
+    if not miss and prompt:
+        miss = max(0, prompt - hit)
+    completion_details = usage.get("completion_tokens_details")
+    if not isinstance(completion_details, dict):
+        completion_details = usage.get("output_tokens_details")
+    if not isinstance(completion_details, dict):
+        completion_details = {}
+    reasoning = int(completion_details.get("reasoning_tokens", 0) or 0)
+    target.prompt_tokens += prompt
+    target.completion_tokens += completion
+    target.cache_hit_tokens += hit
+    target.cache_miss_tokens += miss
+    target.reasoning_tokens += reasoning
+    target.calls += 1
 
 
 class LLM(Protocol):
@@ -233,14 +274,14 @@ class DeepSeekLLM:
             self.reasoning_effort = ""
         if self.timeout <= 0:
             raw_timeout = os.environ.get(
-                "DEEPSEEK_TIMEOUT_SECONDS", "60"
+                "DEEPSEEK_TIMEOUT_SECONDS", "180"
             ).strip()
             try:
                 self.timeout = float(raw_timeout)
             except ValueError:
-                self.timeout = 60.0
+                self.timeout = 180.0
             if self.timeout <= 0:
-                self.timeout = 60.0
+                self.timeout = 180.0
         if not self.api_key:
             self.api_key = resolve_deepseek_api_key()
         if not self.api_key:
@@ -291,10 +332,7 @@ class DeepSeekLLM:
                 )
                 response.raise_for_status()
                 body = response.json()
-                self.usage.calls += 1
-                usage = body.get("usage") or {}
-                self.usage.prompt_tokens += int(usage.get("prompt_tokens", 0))
-                self.usage.completion_tokens += int(usage.get("completion_tokens", 0))
+                record_usage(self.usage, body.get("usage"))
                 try:
                     message = body["choices"][0]["message"]
                     content = message["content"]

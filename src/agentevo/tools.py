@@ -103,6 +103,8 @@ class ToolContext:
     repo_root: Path | None = None
     #: Search backend injected by the caller; ``None`` disables web search.
     search: "SearchBackend | None" = None
+    #: Host-side URL reader injected by the caller; ``None`` disables fetch.
+    fetch: "FetchBackend | None" = None
     extra: dict = field(default_factory=dict)
 
 
@@ -421,10 +423,34 @@ class SearchHit:
     title: str
     url: str
     snippet: str = ""
+    summary: str = ""
+    content: str = ""
+    date: str = ""
+    site_name: str = ""
+    authority: int = -1
+
+
+@dataclass(frozen=True)
+class FetchedPage:
+    url: str
+    title: str
+    content: str
+
+    def as_dict(self) -> dict[str, str]:
+        return {
+            "url": self.url,
+            "title": self.title,
+            "content": self.content,
+        }
 
 
 class SearchBackend(Protocol):
     def search(self, query: str, *, limit: int = 5) -> list[SearchHit]:  # pragma: no cover
+        ...
+
+
+class FetchBackend(Protocol):
+    def fetch(self, url: str) -> FetchedPage:  # pragma: no cover
         ...
 
 
@@ -541,11 +567,50 @@ class WebSearchTool:
         hits = backend.search(query, limit=max(1, min(limit, 20)))
         if not hits:
             return ToolResult.success(f"no results for {query!r}")
-        lines = [
-            f"{index}. {hit.title}\n   {hit.url}\n   {hit.snippet}"
-            for index, hit in enumerate(hits, start=1)
-        ]
-        return ToolResult.success("\n".join(lines))
+        blocks = []
+        used = 0
+        for index, hit in enumerate(hits, start=1):
+            metadata = [f"{index}. {hit.title}", f"   URL: {hit.url}"]
+            if hit.date:
+                metadata.append(f"   Published: {hit.date}")
+            if hit.site_name:
+                metadata.append(f"   Site: {hit.site_name}")
+            if hit.authority >= 0:
+                metadata.append(f"   Authority: {hit.authority} (authority={hit.authority})")
+            if hit.snippet:
+                metadata.append(f"   Snippet: {hit.snippet}")
+            if hit.summary:
+                metadata.append(f"   Summary: {hit.summary}")
+            if hit.content:
+                metadata.append("   Retrieved page content:\n" + hit.content)
+            block = "\n".join(metadata)
+            block = block[:6_000]
+            if used and used + len(block) > 24_000:
+                break
+            blocks.append(block)
+            used += len(block) + 2
+        return ToolResult.success("\n\n".join(blocks)[:24_000])
+
+
+class WebFetchTool:
+    name = "fetch_url"
+    summary = 'args: {"url": "..."} -> readable Markdown page content'
+    policy = ToolPolicy(needs_network=True)
+
+    def run(self, args: dict, ctx: ToolContext) -> ToolResult:
+        url = str(args.get("url", "")).strip()
+        if not url:
+            return ToolResult.failure("fetch_url needs a 'url'")
+        backend = ctx.fetch
+        if backend is None:
+            return ToolResult.failure("fetch_url has no host fetch backend configured")
+        page = backend.fetch(url)
+        limit = int(args.get("max_chars", 24_000) or 24_000)
+        limit = max(1_000, min(limit, 48_000))
+        content = page.content[:limit]
+        return ToolResult.success(
+            f"Title: {page.title or '(untitled)'}\nURL: {page.url or url}\n\n{content}"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -848,7 +913,7 @@ def default_tools(*, with_execution: bool = True, with_web: bool = False) -> Too
     if with_execution:
         tools += [RunCommandTool(), RunPythonTool(), GitTool()]
     if with_web:
-        tools.append(WebSearchTool())
+        tools.extend((WebSearchTool(), WebFetchTool()))
     return ToolRegistry(tools)
 
 

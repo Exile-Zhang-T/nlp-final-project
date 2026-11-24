@@ -28,6 +28,10 @@ from agentevo import (  # noqa: E402
     deepseek_llm_for_role,
 )
 from agentevo.goals import ClarificationRequired  # noqa: E402
+from agentevo.deepseek_research import (  # noqa: E402
+    DeepSeekFetchBackend,
+    DeepSeekSearchBackend,
+)
 from agentevo.skill_registry import load_registry, read_registry_files  # noqa: E402
 from agentevo.tools import DuckDuckGoBackend  # noqa: E402
 
@@ -181,6 +185,8 @@ def run_scenario(
     model: str | None = None,
     lead_model: str | None = None,
     llm_factory=None,
+    search=None,
+    fetch=None,
 ) -> dict:
     lead_id = next(iter(spec.roles))
     team = [(name, (f"role:{name}",)) for name in spec.roles if name != lead_id]
@@ -205,6 +211,12 @@ def run_scenario(
 
     lead = RolePrefixedLLM(make_model(lead_id), spec.roles[lead_id])
     factory = make_model
+    if search is None and fetch is None:
+        if llm_factory is None and backend == "deepseek":
+            search = DeepSeekSearchBackend()
+            fetch = DeepSeekFetchBackend()
+        else:
+            search = DuckDuckGoBackend()
     scenario = build_scenario(
         base,
         clean=True,
@@ -214,9 +226,10 @@ def run_scenario(
         human=human,
         sandbox="docker",
         with_execution_tools=True,
-        with_web_tools=True,
-        search=DuckDuckGoBackend(),
-        allow_network=True,
+        with_web_tools=search is not None or fetch is not None,
+        search=search,
+        fetch=fetch,
+        allow_network=search is not None or fetch is not None,
         allow_git_push=False,
         record_human_log=True,
         max_steps=max_steps,

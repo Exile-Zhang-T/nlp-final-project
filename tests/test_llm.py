@@ -127,6 +127,14 @@ def test_deepseek_timeout_is_configurable(
     assert DeepSeekLLM().timeout == 90.0
 
 
+def test_deepseek_timeout_defaults_to_180_seconds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "from-env")
+    monkeypatch.delenv("DEEPSEEK_TIMEOUT_SECONDS", raising=False)
+    assert DeepSeekLLM().timeout == 180.0
+
+
 def test_deepseek_reads_untracked_local_config(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
@@ -155,7 +163,13 @@ def test_deepseek_returns_content_and_counts_tokens(monkeypatch: pytest.MonkeyPa
 
     payload = {
         "choices": [{"message": {"content": "hello"}}],
-        "usage": {"prompt_tokens": 11, "completion_tokens": 4},
+        "usage": {
+            "prompt_tokens": 11,
+            "completion_tokens": 4,
+            "prompt_cache_hit_tokens": 7,
+            "prompt_cache_miss_tokens": 4,
+            "completion_tokens_details": {"reasoning_tokens": 2},
+        },
     }
     monkeypatch.setattr(httpx, "post", lambda *a, **k: _FakeResponse(payload))
 
@@ -163,6 +177,9 @@ def test_deepseek_returns_content_and_counts_tokens(monkeypatch: pytest.MonkeyPa
     assert llm.complete([Message(role="user", content="hi")]) == "hello"
     assert llm.usage.prompt_tokens == 11
     assert llm.usage.completion_tokens == 4
+    assert llm.usage.cache_hit_tokens == 7
+    assert llm.usage.cache_miss_tokens == 4
+    assert llm.usage.reasoning_tokens == 2
     assert llm.usage.calls == 1
 
 

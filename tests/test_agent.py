@@ -87,6 +87,22 @@ def test_system_notes_are_selected_by_family(tmp_path: Path) -> None:
     assert "GLOBAL-NOTE" in other_messages[0].content
 
 
+def test_agent_exposes_host_search_and_fetch_to_tools(tmp_path: Path) -> None:
+    search = object()
+    fetch = object()
+    agent = Agent(
+        "tester",
+        ScriptedLLM([]),
+        Workspace("tester", tmp_path / "ws"),
+        search=search,
+        fetch=fetch,
+        allow_network=True,
+    )
+    context = agent._tool_context("task", 0)
+    assert context.search is search
+    assert context.fetch is fetch
+
+
 # ---------------------------------------------------------------------------
 # happy path
 # ---------------------------------------------------------------------------
@@ -265,6 +281,28 @@ def test_step_budget_is_enforced(tmp_path: Path) -> None:
     result = agent.run(task_id="t", task_family="f", description="d", verify=_verify_wrote("missing.txt"))
     assert "budget" in (result.error or "")
     assert result.num_tool_calls == 3
+
+
+def test_agent_stops_repeated_tiny_commands_before_step_budget(
+    tmp_path: Path,
+) -> None:
+    replies = [
+        json.dumps({
+            "tool": "run_command",
+            "args": {"argv": ["python3", "-c", f"print({index})"]},
+        })
+        for index in range(10)
+    ]
+    agent = _agent(tmp_path, replies, max_steps=20)
+    result = agent.run(
+        task_id="no-progress",
+        task_family="verification",
+        description="stop a low-information inspection loop",
+        verify=lambda workspace: (False, 0.0, "not finished"),
+    )
+    assert result.outcome == "failure"
+    assert result.num_tool_calls == 8
+    assert "no measurable progress" in (result.error or "")
 
 
 def test_unknown_tool_is_reported_but_not_fatal(tmp_path: Path) -> None:

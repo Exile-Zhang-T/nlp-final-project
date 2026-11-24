@@ -55,7 +55,9 @@ python harness/run_groups.py --demo
 
 工作台默认使用 DeepSeek `deepseek-flash`：Lead 开启最高档 thinking，
 Worker 关闭 thinking；HKGAI 可通过 `--backend hkgai` 使用。凭据从
-`DEEPSEEK_API_KEY` 或未跟踪的 `deepseek.local.json` 读取。每条结论的证据文件在
+`DEEPSEEK_API_KEY` 或未跟踪的 `deepseek.local.json` 读取。
+Search/Fetch 通过宿主侧 DeepSeek API 获取，Docker 仍不开放外网；共享 Skill
+库默认关闭，使用 `--skills` 显式启用。每条结论的证据文件在
 `research/evidence/evidence-*.runs.jsonl`，汇总在
 [`research/history/探索状态.md`](research/history/探索状态.md)。
 

@@ -43,6 +43,7 @@ TOOL_ARGS={
  'run_command':obj({'argv':{'type':'array','items':S,'minItems':1},'timeout':{'type':'number'}},['argv']),
  'run_python':{**obj({'code':S,'path':S}),'oneOf':[{'required':['code']},{'required':['path']}]},
  'web_search':obj({'query':S,'limit':{'type':'integer'}},['query']),
+ 'fetch_url':obj({'url':S,'max_chars':{'type':'integer','minimum':1000,'maximum':48000}},['url']),
  'git':obj({'action':S,'message':S,'paths':SA},['action']),
  'ask_user':obj({'question':S,'options':SA},['question']),
  'post_message':obj({'content':S,'target':S},['content']),

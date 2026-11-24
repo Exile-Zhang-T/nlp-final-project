@@ -31,6 +31,7 @@ from .evolution import SAMPLE_LIMIT
 from .hitl import ApprovalPolicy, HumanChannel, Question
 from .llm import Action, LLM, Message, parse_action
 from .memory import AgentMemory, Episode, Recalled
+from .progress import NoProgressController
 from .room import Room
 from .sandbox import Sandbox, DockerSandbox
 from .team import Team
@@ -60,6 +61,7 @@ MAX_EMPTY_SEARCHES = 3
 MAX_TASK_SEARCHES = 12
 EXPLORATION_CHECK_INTERVAL = 5
 EXPLORATION_TOOLS = frozenset({"read_file", "list_files", "search_files", "web_search"})
+ARTIFACT_TOOLS = frozenset({"append_file", "delete_file", "submit_artifact", "write_file"})
 
 EMPTY_SEARCH_NUDGE = (
     "The last {count} web searches produced no new results. Stop looking for "
@@ -206,6 +208,7 @@ class Agent:
         allow_git_push: bool = False,
         repo_root=None,
         search=None,
+        fetch=None,
         max_steps: int = 12,
         max_retries: int = 2,
         include_room: bool = True,
@@ -236,6 +239,7 @@ class Agent:
         self.allow_git_push = allow_git_push
         self.repo_root = repo_root
         self.search = search
+        self.fetch = fetch
         self.max_steps = max_steps
         self.max_retries = max_retries
         # Group chat is a live transfer channel: anything an agent broadcasts is
@@ -381,6 +385,7 @@ class Agent:
         empty_searches = 0
         search_calls = 0
         exploration_streak = 0
+        progress_guard = NoProgressController()
         retries = 0
         questions_asked = 0
         answer = ""
@@ -494,6 +499,46 @@ class Agent:
                 messages.append(
                     Message(role="user", content=_render_tool_result(invocation))
                 )
+                progress = progress_guard.observe(
+                    invocation.tool,
+                    invocation.args,
+                    ok=invocation.ok,
+                    output=invocation.output,
+                    artifact_changed=(
+                        invocation.ok and invocation.tool in ARTIFACT_TOOLS
+                    ),
+                )
+                if progress == "nudge":
+                    messages.append(
+                        Message(
+                            role="user",
+                            content=(
+                                "No measurable progress is accumulating. Stop repeating "
+                                "small inspection commands. Write one verification script "
+                                "or deliverable, run it once, and submit the result. If the "
+                                "required evidence or network access is unavailable, report "
+                                "the exact blocker."
+                            ),
+                        )
+                    )
+                    diag.record(
+                        "no_progress_nudge",
+                        agent=self.name,
+                        task_id=task_id,
+                        streak=progress_guard.streak,
+                    )
+                elif progress == "stop":
+                    error = (
+                        "no measurable progress after "
+                        f"{progress_guard.streak} consecutive tool calls"
+                    )
+                    diag.record(
+                        "no_progress_stop",
+                        agent=self.name,
+                        task_id=task_id,
+                        streak=progress_guard.streak,
+                    )
+                    break
                 stuck = _repeat_failure(failure_counts, action, invocation)
                 if stuck is not None:
                     # Say it once per threshold crossing, not on every repeat:
@@ -865,6 +910,7 @@ class Agent:
             board_result=board_result if self.team is not None else None,
             repo_root=self.repo_root,
             search=self.search,
+            fetch=self.fetch,
             extra={
                 "submit_artifact": getattr(self, "submit_artifact", None),
                 "read_human_message": getattr(self, "read_human_message", None),

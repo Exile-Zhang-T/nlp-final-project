@@ -9,6 +9,14 @@
 - Native tool continuations preserve `reasoning_content`, as required by
   DeepSeek when thinking mode and tools are used together. The thinking Lead
   uses `tool_choice=auto`, which the provider requires instead of `required`.
+- Search and Fetch now run on the host through DeepSeek's standalone tool APIs,
+  keeping Docker network access disabled while returning bounded page evidence.
+- A no-progress controller nudges after four low-information calls and stops
+  after eight instead of exhausting the full task budget.
+- Workbench Skill synchronization is opt-in with `--skills`; the DeepSeek
+  baseline no longer injects the known-harmful registry by default.
+- DeepSeek usage records cache hit/miss and reasoning tokens, and the default
+  request timeout is 180 seconds.
 
 ### Group workbench and task execution
 

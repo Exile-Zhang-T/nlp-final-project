@@ -13,6 +13,7 @@ from agentevo.sandbox import SubprocessSandbox
 from agentevo.tools import (
     AskUserTool,
     DuckDuckGoBackend,
+    FetchedPage,
     FixtureSearchBackend,
     GitTool,
     ListFilesTool,
@@ -27,6 +28,7 @@ from agentevo.tools import (
     ToolPolicy,
     ToolRegistry,
     ToolResult,
+    WebFetchTool,
     WebSearchTool,
     WriteFileTool,
     default_tools,
@@ -154,6 +156,44 @@ def test_network_tool_is_blocked_without_opt_in(ctx: ToolContext) -> None:
 def test_network_tool_runs_once_opted_in(ctx: ToolContext) -> None:
     ctx.allow_network = True
     assert ToolRegistry([_NeedsNetwork()]).run("needs_net", {}, ctx).ok
+
+
+def test_web_search_returns_a_bounded_evidence_pack(ctx: ToolContext) -> None:
+    ctx.allow_network = True
+    ctx.search = FixtureSearchBackend(
+        default=[
+            SearchHit(
+                title="Official announcement",
+                url="https://example.com/news",
+                snippet="short",
+                summary="A longer summary for the model.",
+                content="# Page\n" + "verified body " * 30_000,
+                date="2026-11-24T00:00:00+00:00",
+                site_name="Example",
+                authority=4,
+            )
+        ]
+    )
+    result = WebSearchTool().run({"query": "announcement"}, ctx)
+    assert result.ok
+    assert "https://example.com/news" in result.output
+    assert "2026-11-24" in result.output
+    assert "authority=4" in result.output
+    assert "A longer summary for the model." in result.output
+    assert len(result.output) < 25_000
+
+
+def test_fetch_url_uses_the_host_backend(ctx: ToolContext) -> None:
+    class Fetch:
+        def fetch(self, url):
+            return FetchedPage(url=url, title="Readable page", content="# Body")
+
+    ctx.allow_network = True
+    ctx.fetch = Fetch()
+    result = WebFetchTool().run({"url": "https://example.com/page"}, ctx)
+    assert result.ok
+    assert "Readable page" in result.output
+    assert "# Body" in result.output
 
 
 def test_human_tool_is_blocked_without_a_channel(ctx: ToolContext) -> None:

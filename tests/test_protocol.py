@@ -15,6 +15,10 @@ def test_nested_argument_types():
     with pytest.raises(MalformedResponse): loads('{"argv":["python",3]}',TOOL_ARGS['run_command'])
 
 
+def test_fetch_url_has_a_native_tool_schema():
+    assert TOOL_ARGS["fetch_url"]["required"] == ["url"]
+
+
 def test_native_roundtrip_history(monkeypatch):
     import agentevo.native as native
     captured=[]

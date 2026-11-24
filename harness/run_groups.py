@@ -17,7 +17,7 @@ from agentevo.supervisor import DemoLeadLLM
 from agentevo.skill_sync import SkillSyncManager
 
 
-def main():
+def build_parser():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root',type=Path,default=Path('.agentevo'))
     parser.add_argument('--port',type=int,default=0,help='listen port (default: automatically assigned)')
@@ -30,8 +30,35 @@ def main():
     parser.add_argument('--requests',type=Path,help='optional JSON array of initial groups')
     parser.add_argument('--skills-remote',default='origin')
     parser.add_argument('--skills-branch',default='main')
+    parser.add_argument(
+        '--skills',
+        action='store_true',
+        help='sync and inject the shared Skill registry (off by default)',
+    )
     parser.add_argument('--no-skill-sync',action='store_true')
-    args=parser.parse_args()
+    return parser
+
+
+def parse_args(argv=None):
+    return build_parser().parse_args(argv)
+
+
+def make_skill_sync(args):
+    if not args.skills or args.no_skill_sync:
+        return None
+    manager = SkillSyncManager(
+        Path(__file__).resolve().parents[1],
+        args.root/'skill-library',
+        remote=args.skills_remote,
+        branch=args.skills_branch,
+    )
+    manager.sync(force=True)
+    return manager
+
+
+def main(argv=None):
+    parser=build_parser()
+    args=parser.parse_args(argv)
     model_factory=None
     if args.demo:
         def model_factory(gid,aid):
@@ -50,15 +77,7 @@ def main():
         def model_factory(gid,aid):
             model = args.lead_model if aid == 'lead' and args.lead_model else args.model
             return HKGAILLM(model=model or '')
-    skill_sync=None
-    if not args.no_skill_sync:
-        skill_sync=SkillSyncManager(
-            Path(__file__).resolve().parents[1],
-            args.root/'skill-library',
-            remote=args.skills_remote,
-            branch=args.skills_branch,
-        )
-        skill_sync.sync(force=True)
+    skill_sync=make_skill_sync(args)
     with GroupService(args.root,max_groups=args.concurrent_groups,model_factory=model_factory,skill_sync=skill_sync) as service:
         server=make_server(service,args.port)
         if args.requests:

@@ -14,7 +14,7 @@ disable thinking for fast tool execution.
 | Lead thinking | `{"thinking": {"type": "enabled"}}` |
 | Lead reasoning effort | `max` |
 | Worker thinking | `{"thinking": {"type": "disabled"}}` |
-| `DEEPSEEK_TIMEOUT_SECONDS` | Client default of 60 seconds |
+| `DEEPSEEK_TIMEOUT_SECONDS` | Client default of 180 seconds |
 
 `deepseek.local.json` is untracked and must contain:
 
@@ -45,6 +45,27 @@ with thinking disabled. The Lead can also use native tools while thinking.
 The project validates that exactly one known function is returned and validates
 its arguments against the local tool schema before execution.
 
+The Agent loop also has a no-progress guard. Four consecutive low-information
+calls produce one corrective instruction; eight stop the task with an explicit
+`no measurable progress` error. Artifact writes, real test output, and useful
+retrieval reset the counter.
+
+## Host-side research
+
+DeepSeek Search and Fetch are called from the host, not from Docker:
+
+- `POST /v1/tools/search` with `need_content=true`
+- `POST /v1/tools/fetch`
+
+The tools return bounded URL/date/authority/body evidence. Docker keeps its
+default network isolation, so arbitrary shell commands cannot reach the
+internet. Mid_Test and the default DeepSeek workbench receive `web_search` and
+`fetch_url` backed by these host services.
+
+The standalone Search/Fetch APIs are intentionally used instead of declaring
+`deepseek_web_search` in the same request as local function tools. DeepSeek
+does not allow those server tools to be mixed with other tools in one request.
+
 ## Structured planning
 
 DeepSeek planning uses JSON object mode and then validates the returned object
@@ -55,8 +76,16 @@ trusting provider-side schema enforcement.
 
 ```bash
 python harness/run_groups.py
-python harness/run_mid_test.py --skills
+python harness/run_mid_test.py
 python harness/run_eval.py
+```
+
+The shared Skill registry is opt-in because the current DeepSeek evaluation
+showed that unconditional injection reduced completion:
+
+```bash
+python harness/run_groups.py --skills
+python harness/run_mid_test.py --skills
 ```
 
 HKGAI remains available:

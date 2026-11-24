@@ -4,6 +4,7 @@ import uuid
 import httpx
 from . import diagnostics as diag
 from .errors import LLMError, MalformedResponse
+from .llm import record_usage
 from .protocol import TOOL_ARGS, S, obj, loads
 
 
@@ -25,9 +26,7 @@ def request(model, messages, **options):
             r.raise_for_status()
             body=r.json()
             usage=body.get('usage') or {}
-            model.usage.calls+=1
-            model.usage.prompt_tokens+=int(usage.get('prompt_tokens',0))
-            model.usage.completion_tokens+=int(usage.get('completion_tokens',0))
+            record_usage(model.usage, usage)
             diag.record('native_response',call_id=call_id,requested_model=model.model,
                 served_model=body.get('model'),response_id=body.get('id'),usage=usage,
                 choices=[{'finish_reason':c.get('finish_reason'),'message':{k:v for k,v in c.get('message',{}).items() if k!='reasoning'}} for c in body.get('choices',[])])

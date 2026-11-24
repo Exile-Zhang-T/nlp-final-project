@@ -26,10 +26,23 @@ from .llm import HKGAILLM, Message, deepseek_llm_for_role
 from .protocol import obj, S, loads
 from .diagnostics import complete, Diagnostics
 from .skill_registry import SkillFeedbackStore
+from .deepseek_research import DeepSeekFetchBackend, DeepSeekSearchBackend
 
 
 class GroupService:
-    def __init__(self, root, *, model_factory=None, human_factory=None, max_groups=4, retry_initial=2.0, retry_max=30.0, skill_sync=None):
+    def __init__(
+        self,
+        root,
+        *,
+        model_factory=None,
+        human_factory=None,
+        max_groups=4,
+        retry_initial=2.0,
+        retry_max=30.0,
+        skill_sync=None,
+        search_backend=None,
+        fetch_backend=None,
+    ):
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.db = self.root / 'catalog.sqlite3'
@@ -37,6 +50,12 @@ class GroupService:
         self.model_factory = model_factory or (
             lambda group_id, agent_id: deepseek_llm_for_role(agent_id)
         )
+        if model_factory is None:
+            self.search = search_backend or DeepSeekSearchBackend()
+            self.fetch = fetch_backend or DeepSeekFetchBackend()
+        else:
+            self.search = search_backend
+            self.fetch = fetch_backend
         self.human_factory = human_factory or (lambda gid: GroupHumanChannel(self,gid))
         if retry_initial < 0 or retry_max < retry_initial:
             raise ValueError('invalid retry delay')
@@ -331,7 +350,9 @@ class GroupService:
                 teammates=[(p['name'],p['skills']) for p in group['members']],
                 llm_factory=lambda name:model(profiles[name]['id']),
                 lead_llm=lead,human=self.human_factory(gid),max_steps=max_steps,
-                with_web_tools=False,allow_network=False,
+                with_web_tools=self.search is not None or self.fetch is not None,
+                search=self.search,fetch=self.fetch,
+                allow_network=self.search is not None or self.fetch is not None,
                 system_note=f'You are working exclusively in group {gid}. Never infer access to other groups.',
                 skill_snapshot=runtime.skill_snapshot,
                 skill_feedback=self.skill_feedback) as scenario:

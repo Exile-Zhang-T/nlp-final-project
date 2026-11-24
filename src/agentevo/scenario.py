@@ -25,7 +25,7 @@ from .room import Room
 from .sandbox import Sandbox, choose_sandbox
 from .tasks import TaskSpec
 from .team import Team
-from .tools import SearchBackend, ToolRegistry, default_tools
+from .tools import FetchBackend, SearchBackend, ToolRegistry, default_tools
 from .trace import Tracer
 from .workspace import WorkspaceRegistry
 
@@ -233,6 +233,7 @@ def build_scenario(
     sandbox: str | Sandbox = "docker",
     human: HumanChannel | None = None,
     search: SearchBackend | None = None,
+    fetch: FetchBackend | None = None,
     allow_network: bool = False,
     allow_git_push: bool = False,
     repo_root: Path | None = None,
@@ -351,6 +352,7 @@ def build_scenario(
             allow_git_push=allow_git_push,
             repo_root=repo_root,
             search=search,
+            fetch=fetch,
             max_steps=max_steps,
             include_room=room_in_prompt,
             include_inbox=inbox_in_prompt,

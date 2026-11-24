@@ -71,6 +71,26 @@ def test_group_defaults_use_flash_with_role_specific_thinking(
     ]
 
 
+def test_group_defaults_use_host_deepseek_research(
+    tmp_path, monkeypatch
+):
+    from agentevo.deepseek_research import (
+        DeepSeekFetchBackend,
+        DeepSeekSearchBackend,
+    )
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+    with GroupService(tmp_path / "default") as service:
+        assert isinstance(service.search, DeepSeekSearchBackend)
+        assert isinstance(service.fetch, DeepSeekFetchBackend)
+    with GroupService(
+        tmp_path / "custom",
+        model_factory=lambda *_: ScriptedLLM([]),
+    ) as service:
+        assert service.search is None
+        assert service.fetch is None
+
+
 def test_initial_members_and_invitation(tmp_path, monkeypatch):
     from agentevo.capabilities import apply_change
     def run(scenario, goal, **kwargs):

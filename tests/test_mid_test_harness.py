@@ -75,6 +75,55 @@ def test_mid_test_scenario_pins_the_requested_skill_snapshot(tmp_path, monkeypat
     assert result["runs"][0]["outcome"] == "success"
 
 
+def test_mid_test_forwards_host_research_backends(tmp_path, monkeypatch):
+    seen = {}
+    search = object()
+    fetch = object()
+
+    class FakeScenario:
+        agents = {}
+
+        def run_goal(self, goal, **kwargs):
+            return SimpleNamespace(
+                outcome="success",
+                directory=str(tmp_path / "goal"),
+                review={"passed": True},
+                tasks={},
+                plan={"tasks": []},
+            )
+
+        def close(self):
+            return None
+
+    def fake_build_scenario(base, **kwargs):
+        seen.update(kwargs)
+        return FakeScenario()
+
+    monkeypatch.setattr("harness.run_mid_test.build_scenario", fake_build_scenario)
+    spec = ScenarioSpec(
+        name="scenario",
+        roles={"lead": "Lead prompt", "dev": "Dev prompt"},
+        tasks=("Research the web",),
+    )
+    run_scenario(
+        spec,
+        tmp_path / "scenario",
+        max_steps=2,
+        max_tasks=1,
+        parallel=1,
+        max_replans=0,
+        review_context_chars=10_000,
+        task_index=1,
+        llm_factory=lambda role: ScriptedLLM([]),
+        search=search,
+        fetch=fetch,
+    )
+    assert seen["search"] is search
+    assert seen["fetch"] is fetch
+    assert seen["allow_network"] is True
+    assert seen["with_web_tools"] is True
+
+
 def test_load_skill_snapshot_accepts_an_experiment_directory(tmp_path):
     rows = variant_files()
     for relative, text in rows.items():

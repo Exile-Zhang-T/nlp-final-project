@@ -16,6 +16,7 @@ Public surface, grouped by concern:
 
 from .agent import Agent, AgentResult, ToolInvocation
 from .config import ConfigError, Settings
+from .deepseek_research import DeepSeekFetchBackend, DeepSeekSearchBackend
 from .evolution import DistillOutcome, Evolver
 from .hitl import (
     Answer,
@@ -66,6 +67,8 @@ from .team import Delivery, Member, Task, Team
 from .tools import (
     AskUserTool,
     FixtureSearchBackend,
+    FetchedPage,
+    FetchBackend,
     GitTool,
     PostMessageTool,
     RunCommandTool,
@@ -79,6 +82,7 @@ from .tools import (
     ToolRegistry,
     ToolResult,
     WebSearchTool,
+    WebFetchTool,
     default_tools,
     tool_inventory,
 )
@@ -97,6 +101,8 @@ __all__ = [
     "ConfigError",
     "ConsoleChannel",
     "DeepSeekLLM",
+    "DeepSeekFetchBackend",
+    "DeepSeekSearchBackend",
     "HKGAILLM",
     "deepseek_llm_for_role",
     "deepseek_model_for_role",
@@ -109,6 +115,8 @@ __all__ = [
     "EvolverFanout",
     "Evolver",
     "FixtureSearchBackend",
+    "FetchedPage",
+    "FetchBackend",
     "GitTool",
     "HumanChannel",
     "LLM",
@@ -154,6 +162,7 @@ __all__ = [
     "Tracer",
     "UnavailableChannel",
     "WebSearchTool",
+    "WebFetchTool",
     "Workspace",
     "WorkspaceRegistry",
     "build_scenario",
