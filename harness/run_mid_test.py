@@ -152,13 +152,18 @@ def load_scenarios(root: Path) -> list[ScenarioSpec]:
 
 
 def load_skill_snapshot(root: Path = ROOT):
-    commit = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=root, text=True
-    ).strip()
+    try:
+        commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=root, text=True
+        ).strip()
+        source = "mid-test-working-tree"
+    except subprocess.CalledProcessError:
+        commit = f"experiment:{root.name}"
+        source = "experiment"
     return load_registry(
         read_registry_files(root),
         commit=commit,
-        source="mid-test-working-tree",
+        source=source,
     )
 
 
@@ -320,6 +325,11 @@ def main(argv=None) -> int:
         action="store_true",
         help="pin canonical skills from the current working tree into every scenario",
     )
+    parser.add_argument(
+        "--skills-root",
+        type=Path,
+        help="Skill registry root for --skills (defaults to this repository)",
+    )
     args = parser.parse_args(argv)
     scenarios = load_scenarios(args.test_root)
     if args.only:
@@ -327,7 +337,11 @@ def main(argv=None) -> int:
         if not scenarios:
             parser.error("--only selected no scenarios")
     args.work_dir.mkdir(parents=True, exist_ok=True)
-    skill_snapshot = load_skill_snapshot() if args.skills else None
+    skill_snapshot = (
+        load_skill_snapshot(args.skills_root or ROOT)
+        if args.skills
+        else None
+    )
     if skill_snapshot is not None:
         print(
             f"SKILLS commit={skill_snapshot.commit} "

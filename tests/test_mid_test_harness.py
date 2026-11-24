@@ -5,6 +5,7 @@ from harness.run_mid_test import (
     DEFAULT_MAX_TASKS,
     ScenarioSpec,
     clarification_for,
+    load_skill_snapshot,
     run_scenario,
 )
 from agentevo.skill_registry import load_registry
@@ -72,3 +73,17 @@ def test_mid_test_scenario_pins_the_requested_skill_snapshot(tmp_path, monkeypat
     assert seen["snapshot"] is snapshot
     assert seen["closed"] is True
     assert result["runs"][0]["outcome"] == "success"
+
+
+def test_load_skill_snapshot_accepts_an_experiment_directory(tmp_path):
+    rows = variant_files()
+    for relative, text in rows.items():
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    snapshot = load_skill_snapshot(tmp_path)
+
+    assert snapshot.commit == f"experiment:{tmp_path.name}"
+    assert snapshot.source == "experiment"
+    assert [skill.id for skill in snapshot.skills] == ["python-web-app"]

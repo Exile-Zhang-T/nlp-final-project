@@ -107,6 +107,16 @@ def test_registry_dispatches_to_the_named_tool(ctx: ToolContext) -> None:
     assert ctx.workspace.read("a.txt") == "hi"
 
 
+def test_append_file_tool_creates_and_extends_without_rewriting(ctx: ToolContext) -> None:
+    from agentevo.tools import AppendFileTool
+
+    registry = ToolRegistry([AppendFileTool()])
+    first = registry.run("append_file", {"path": "large.py", "content": "part1\n"}, ctx)
+    second = registry.run("append_file", {"path": "large.py", "content": "part2\n"}, ctx)
+    assert first.ok and second.ok
+    assert ctx.workspace.read("large.py") == "part1\npart2\n"
+
+
 def test_registry_rejects_a_duplicate_name() -> None:
     with pytest.raises(ValueError, match="duplicate"):
         ToolRegistry([WriteFileTool(), WriteFileTool()])

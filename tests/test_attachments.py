@@ -75,6 +75,31 @@ def test_evidence_review_reports_coverage_progress(tmp_path):
     assert progress[-1][4] == len(text)
 
 
+def test_bundled_evidence_review_combines_small_attachments(tmp_path):
+    store = TextStore(tmp_path)
+    evidence = {
+        f"artifact_{index}": f"{index}:" + ("evidence" * 2_000)
+        for index in range(8)
+    }
+    calls = []
+
+    def summarize(ident, offset, chunk):
+        calls.append((ident, offset, chunk))
+        return {"observations": f"checked {len(chunk)}", "unresolved": []}
+
+    prepared = prepare_evidence(
+        store,
+        evidence,
+        summarize,
+        budget=10_000,
+        bundle=True,
+    )
+
+    assert 0 < len(calls) < len(evidence)
+    assert all(len(chunk) <= REVIEW_CHUNK_CHARS for _, _, chunk in calls)
+    assert len(prepared["attachment_reviews"]) == len(calls)
+
+
 def test_attachment_tampering_is_detected(tmp_path):
     store=TextStore(tmp_path);ref=store.put('original')
     (tmp_path/(ref['id']+'.txt')).write_text('changed')

@@ -70,6 +70,7 @@ def prepare_evidence(
     budget=80000,
     *,
     chunk_chars=REVIEW_CHUNK_CHARS,
+    bundle=False,
     on_progress=None,
     on_packed_size=None,
 ):
@@ -82,6 +83,70 @@ def prepare_evidence(
         return packed
     if type(chunk_chars) is not int or not 1<=chunk_chars<=REVIEW_CHUNK_CHARS:
         raise ValueError(f'chunk_chars must be between 1 and {REVIEW_CHUNK_CHARS}')
+    if type(bundle) is not bool:
+        raise ValueError('bundle must be boolean')
+    if bundle:
+        fragments = [
+            {
+                'attachment': ident,
+                'offset': offset,
+                'end': offset + len(text[offset:offset + chunk_chars]),
+                'text': text[offset:offset + chunk_chars],
+            }
+            for ident, text in packed['contents'].items()
+            for offset in range(0, len(text), chunk_chars)
+        ]
+        batches = []
+        current = []
+        for fragment in fragments:
+            candidate = [*current, fragment]
+            rendered = "\n".join(
+                f"--- {item['attachment']} [{item['offset']}:{item['end']}] ---\n"
+                f"{item['text']}"
+                for item in candidate
+            )
+            if current and len(rendered) > chunk_chars:
+                batches.append(current)
+                current = [fragment]
+            else:
+                current = candidate
+        if current:
+            batches.append(current)
+        if len(batches) > MAX_EVIDENCE_CHUNKS:
+            raise ValueError(
+                f'evidence needs more than {MAX_EVIDENCE_CHUNKS} review chunks'
+            )
+        notes = []
+        total = len(batches)
+        for index, batch in enumerate(batches, 1):
+            text = "\n".join(
+                f"--- {item['attachment']} [{item['offset']}:{item['end']}] ---\n"
+                f"{item['text']}"
+                for item in batch
+            )
+            ident = f'batched-{index}'
+            notes.append({
+                'attachment': ident,
+                'parts': [
+                    {
+                        'attachment': item['attachment'],
+                        'offset': item['offset'],
+                        'end': item['end'],
+                    }
+                    for item in batch
+                ],
+                'observations': summarize(ident, 0, text),
+            })
+            if on_progress is not None:
+                on_progress(index, total, ident, 0, len(text))
+        result = {
+            'structure': packed['structure'],
+            'attachment_reviews': notes,
+            'coverage': 'Every attachment character was inspected in bundles. Use observations, flag unresolved issues; do not infer missing evidence.',
+        }
+        if size(result) > budget:
+            raise ValueError('review observations exceed context budget')
+        return result
     chunks=[
         (ident, offset, text[offset:offset+chunk_chars])
         for ident,text in packed['contents'].items()

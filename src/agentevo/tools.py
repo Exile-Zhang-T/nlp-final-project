@@ -237,6 +237,24 @@ class WriteFileTool:
         return ToolResult.success(f"wrote {len(content.encode('utf-8'))} bytes to {path}")
 
 
+class AppendFileTool:
+    name = "append_file"
+    summary = 'args: {"path": "...", "content": "..."} - append a bounded chunk'
+    policy = ToolPolicy()
+
+    def run(self, args: dict, ctx: ToolContext) -> ToolResult:
+        path = str(args.get("path", "")).strip()
+        if not path:
+            return ToolResult.failure("append_file needs a non-empty 'path'")
+        content = str(args.get("content", ""))
+        if not content:
+            return ToolResult.failure("append_file needs non-empty 'content'")
+        ctx.workspace.append(path, content)
+        return ToolResult.success(
+            f"appended {len(content.encode('utf-8'))} bytes to {path}"
+        )
+
+
 class ReadFileTool:
     """Read a small file into the conversation.
 
@@ -815,6 +833,7 @@ def default_tools(*, with_execution: bool = True, with_web: bool = False) -> Too
     """
     tools: list[Tool] = [
         WriteFileTool(),
+        AppendFileTool(),
         ReadFileTool(),
         ListFilesTool(),
         DeleteFileTool(),

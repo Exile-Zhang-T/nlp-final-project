@@ -37,6 +37,7 @@ REVIEW=obj({'passed':B,'detail':S,'needs_replan':B},['passed','detail'])
 ACTION={'oneOf':[obj({'thought':S,'tool':S,'args':{'type':'object'}},['tool','args']),obj({'thought':S,'final':S},['final'])]}
 TOOL_ARGS={
  'write_file':obj({'path':S,'content':S},['path','content']),
+ 'append_file':obj({'path':S,'content':S},['path','content']),
  'read_file':obj({'path':S},['path']), 'delete_file':obj({'path':S},['path']),
  'list_files':obj({'path':S}), 'search_files':obj({'pattern':S,'path':S},['pattern']),
  'run_command':obj({'argv':{'type':'array','items':S,'minItems':1},'timeout':{'type':'number'}},['argv']),

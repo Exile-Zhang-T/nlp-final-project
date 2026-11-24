@@ -782,6 +782,7 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                 evidence,
                 summarize,
                 budget=review_context_chars,
+                bundle=True,
                 on_packed_size=report_size,
                 on_progress=lambda index,total,ident,offset,end: emit(
                     "review_progress",

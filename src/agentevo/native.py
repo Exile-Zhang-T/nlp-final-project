@@ -97,7 +97,7 @@ def action(model,messages,registry):
             a=content.find('Reply with exactly one JSON object')
             b=content.find('Available tools:',a)
             if a>=0 and b>=0: content=content[:a]+content[b:]
-            content+='\nUse exactly ONE native function call per turn. No text JSON, DSML, invented results or multiple calls. Wait for actual tool results before the next action. Use finish_task only when complete.'
+            content+='\nUse exactly ONE native function call per turn. No text JSON, DSML, invented results or multiple calls. Wait for actual tool results before the next action. Use finish_task only when complete. For large files, keep each write_file/append_file content chunk below 6000 characters: write the first chunk with write_file, then add later chunks with append_file.'
         wire.append({'role':m.role,'content':content})
     message=request(model,wire,tools=definitions,tool_choice='required',parallel_tool_calls=False)
     calls=message.get('tool_calls')
