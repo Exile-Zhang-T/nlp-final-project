@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from agentevo.agent import Agent
+from agentevo.errors import MalformedResponse
 from agentevo.llm import ScriptedLLM
 from agentevo.memory import AgentMemory
 from agentevo.tools import ToolPolicy, ToolRegistry, ToolResult, WriteFileTool
@@ -273,6 +274,47 @@ def test_persistent_malformed_replies_eventually_fail(tmp_path: Path) -> None:
     assert result.outcome == "failure"
     assert "malformed" in (result.error or "")
     assert result.num_retries == 3
+
+
+def test_agent_falls_back_to_text_actions_after_native_parse_failure(
+    tmp_path: Path,
+) -> None:
+    class FlakyNative:
+        name = "flaky-native"
+        native_tools = True
+        model = "deepseek-flash"
+
+        def __init__(self):
+            self.calls = 0
+
+        def complete_action(self, messages, registry):
+            raise MalformedResponse("truncated native tool arguments")
+
+        def complete(self, messages):
+            self.calls += 1
+            return _write("fallback.txt", "ok") if self.calls == 1 else _final()
+
+    llm = FlakyNative()
+    agent = Agent(
+        "tester",
+        llm,
+        Workspace("tester", tmp_path / "ws"),
+    )
+    result = agent.run(
+        task_id="fallback",
+        task_family="software",
+        description="recover through text actions",
+        verify=_verify_wrote("fallback.txt"),
+    )
+    assert result.outcome == "success", (
+        result.error,
+        result.num_retries,
+        llm.native_tools,
+        llm.calls,
+        [(item.tool, item.ok, item.error) for item in result.invocations],
+    )
+    assert result.num_retries == 1
+    assert llm.native_tools is False
 
 
 def test_step_budget_is_enforced(tmp_path: Path) -> None:

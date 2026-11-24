@@ -360,7 +360,7 @@ class DeepSeekLLM:
     def complete_action(self, messages, registry):
         from .native import action
 
-        return action(self, messages, registry)
+        return action(self, messages, registry) if self.native_tools else self.complete(messages)
 
     def complete_structured(self, messages, schema):
         from .native import structured_object

@@ -120,3 +120,36 @@ Raw root:
 
 - `.eval-work/mid-test-ds-output-budget-20261124-parallel/`
 
+## Adopted native-to-text fallback
+
+A fifth parallel run kept native function calls as the primary path and fell
+back once to the same model's JSON-text action format after a native parse
+failure.
+
+| Mid_Test task | Result | Duration |
+| --- | --- | ---: |
+| Software 1 | success | 801.89s |
+| Software 2 | failure | 832.89s |
+| Newsroom 1 | failure | 352.16s |
+| Securities 1 | success | 221.26s |
+| Securities 2 | failure | 495.96s |
+
+The fallback triggered **once** and reduced recorded malformed-action failures
+from the previous run, but did not eliminate them. Its clearest benefit was
+software task 1, which changed from failure to a complete project delivery with
+QA and final integration passing.
+
+Newsroom task 1 had all four worker tasks marked successful. The overall run
+failed because final integration feedback caused the Lead to modify an already
+completed task, and the host rejected that plan as
+`completed task task_002 is immutable`. This is a separate control-plane bug,
+not a content-generation failure.
+
+Decision: keep the native-to-text fallback. The next architectural fix is to
+convert changes to completed tasks after final integration review into new
+dependent repair tasks.
+
+Raw root:
+
+- `.eval-work/mid-test-ds-native-fallback-20261124-parallel/`
+

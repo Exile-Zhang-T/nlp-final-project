@@ -386,6 +386,7 @@ class Agent:
         search_calls = 0
         exploration_streak = 0
         progress_guard = NoProgressController()
+        native_fallback_used = False
         retries = 0
         questions_asked = 0
         answer = ""
@@ -430,6 +431,17 @@ class Agent:
                     if retries > self.max_retries:
                         error = "model kept returning malformed output"
                         break
+                    if (
+                        not native_fallback_used
+                        and getattr(self.llm, "native_tools", False)
+                        and _disable_native_tools(self.llm)
+                    ):
+                        native_fallback_used = True
+                        diag.record(
+                            "native_tool_fallback",
+                            agent=self.name,
+                            task_id=task_id,
+                        )
                     messages.append(
                         Message(
                             role="user",
@@ -1191,3 +1203,18 @@ def _touched(workspace: Workspace, before: dict[str, int]) -> list[str]:
         ):
             touched.append(relative)
     return sorted(touched)
+
+
+def _disable_native_tools(model) -> bool:
+    """Disable native tool calls through Agent/Recovering/Role wrappers."""
+    current = model
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if "native_tools" in vars(current) or any(
+            "native_tools" in cls.__dict__ for cls in type(current).__mro__
+        ):
+            current.native_tools = False
+            return True
+        current = getattr(current, "inner", None)
+    return False

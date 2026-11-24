@@ -66,7 +66,11 @@ def complete(model, messages, *, phase, action_registry=None, schema=None, **con
            backend=getattr(model, 'name', type(model).__name__),
            model=getattr(model, 'model', None), messages=messages)
     try:
-        if action_registry is not None and hasattr(model, "complete_action"):
+        if (
+            action_registry is not None
+            and getattr(model, "native_tools", False)
+            and hasattr(model, "complete_action")
+        ):
             raw = model.complete_action(messages, action_registry)
         elif schema is not None and hasattr(model, "complete_structured"):
             raw = model.complete_structured(messages, schema)
