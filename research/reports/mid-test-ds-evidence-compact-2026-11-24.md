@@ -74,3 +74,26 @@ Raw roots:
 - `.eval-work/mid-test-ds-research-progress-20261124-parallel/`
 - `.eval-work/mid-test-ds-evidence-compact-20261124-parallel/`
 
+## Rejected checkpoint experiment
+
+A third parallel run tested automatic artifact checkpoints at roughly one
+quarter and two thirds of each task budget. The change was reverted because the
+parallel validation did not support it.
+
+| Mid_Test task | Result | Duration |
+| --- | --- | ---: |
+| Software 1 | failure | 1393.10s |
+| Newsroom 1 | failure | 428.76s |
+| Securities 1 | success | 249.39s |
+| Securities 2 | failure | 701.60s |
+
+Only **1/4 attempted tasks** passed. Software regressed from 779.40s to
+1393.10s, and checkpoint prompts did not prevent malformed final reviews or
+factual verification failures. The experimental controller, tests, and runtime
+hooks were removed; the committed baseline remains the evidence-compaction
+version.
+
+Raw root:
+
+- `.eval-work/mid-test-ds-checkpoint-20261124-parallel/`
+
