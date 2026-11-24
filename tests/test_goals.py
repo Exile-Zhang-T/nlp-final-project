@@ -245,6 +245,69 @@ def test_integration_update_to_completed_task_becomes_dependent_repair():
     )
 
 
+def test_new_repair_task_gets_dependencies_for_cited_artifacts():
+    current = validate_plan(
+        {"tasks": [task("fact", "reporter")]},
+        {"reporter", "editor"},
+    )
+    records = {
+        "fact": {
+            "status": "success",
+            "artifacts": {"reports/factcheck.md": "verified"},
+        }
+    }
+    merged = merge_revision(
+        current,
+        {
+            "tasks": [{
+                "id": "repair",
+                "assignee": "editor",
+                "description": "Apply the corrections in reports/factcheck.md",
+                "assignment_reason": "A targeted repair is needed",
+                "acceptance": ["Every correction is applied"],
+            }]
+        },
+        completed_ids={"fact"},
+        successful_records=records,
+    )
+    repair = next(row for row in merged["tasks"] if row["id"] == "repair")
+    assert repair["depends_on"] == ["fact"]
+
+
+def test_completed_task_repair_carries_structured_findings_in_its_scope():
+    current = validate_plan(
+        {"tasks": [task("article", "reporter")]},
+        {"reporter"},
+    )
+    merged = merge_revision(
+        current,
+        {
+            "reason": "The final review found an uncorrected claim",
+            "updates": [{
+                "id": "article",
+                "description": "Apply the final correction",
+                "acceptance": ["The corrected claim is present"],
+            }],
+        },
+        completed_ids={"article"},
+        repair_completed=True,
+        repair_feedback={
+            "detail": "One claim remains",
+            "findings": [{
+                "id": "C1",
+                "artifact": "article.md",
+                "required_change": "Replace the stale date",
+            }],
+        },
+    )
+    repair = next(
+        row for row in merged["tasks"]
+        if row.get("key") == "integration-repair-article"
+    )
+    assert "C1" in repair["description"]
+    assert "Replace the stale date" in repair["description"]
+
+
 def test_failed_task_can_be_split_without_losing_its_acceptance_obligations():
     original = {
         **task("article", "reporter"),

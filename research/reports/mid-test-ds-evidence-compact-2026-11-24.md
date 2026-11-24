@@ -231,3 +231,30 @@ Raw root:
 
 - `.eval-work/mid-test-ds-fetch-budget-20261125-parallel/`
 
+## Repair-graph run
+
+The next run inspected the full repair path after a strict final review. The
+host now adds a dependency when a new repair task cites an accepted artifact:
+the resulting newsroom repair tasks depended on both the drafting task and the
+fact-check task, instead of seeing only filenames in prose.
+
+A follow-up three-process run also injected the final review's bounded findings
+into the repair task description. Its results were:
+
+| Mid_Test task | Result | Duration |
+| --- | --- | ---: |
+| Software 1 | failure | 1447.56s |
+| Newsroom 1 | success | 232.30s |
+| Newsroom 2 | failure | 237.73s |
+| Securities 1 | failure | 439.07s |
+
+The newsroom test again showed that strict verification can catch substantive
+source defects; this is intended. The software and securities failures now
+point to evidence/citation quality and task budget rather than immutable-task
+or missing-dependency errors. The repair-graph result is therefore a structural
+improvement, not a claim that every scenario passes.
+
+Raw root:
+
+- `.eval-work/mid-test-ds-repair-feedback-20261125-parallel/`
+

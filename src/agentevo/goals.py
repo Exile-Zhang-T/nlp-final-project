@@ -325,6 +325,23 @@ def _bounded_findings(value):
     return findings
 
 
+def _repair_feedback_text(value):
+    """Render bounded final-review findings into the repair task itself."""
+    if not isinstance(value, dict):
+        return ""
+    findings = _bounded_findings(value.get("findings"))
+    if findings:
+        lines = ["Final-review findings to apply exactly:"]
+        lines.extend(
+            f"- {item['id']} [{item['artifact'] or 'artifact'} @ "
+            f"{item['location'] or 'location'}]: {item['required_change']}"
+            for item in findings
+        )
+        return "\n".join(lines)
+    detail = str(value.get("detail") or "").strip()
+    return f"Final-review finding: {detail[:1200]}" if detail else ""
+
+
 def bounded_fragment_review(value):
     """Keep one verbose fragment from invalidating all reviewed evidence."""
     def bounded(text, limit):
@@ -439,6 +456,8 @@ def merge_revision(
     completed_ids=(),
     repair_ids=(),
     repair_completed=False,
+    successful_records=None,
+    repair_feedback=None,
 ):
     """Apply partial edits and retain existing requirements in their original order."""
     decision = dict(decision)
@@ -476,6 +495,9 @@ def merge_revision(
                     patch.get("description")
                     or f"Repair final integration issues in {ident}"
                 ).strip()
+                feedback_text = _repair_feedback_text(repair_feedback)
+                if feedback_text:
+                    repair["description"] = f"{repair['description']}\n\n{feedback_text}"
                 repair["assignment_reason"] = str(
                     patch.get("assignment_reason")
                     or decision.get("reason")
@@ -630,6 +652,30 @@ def merge_revision(
                 *_strings(replacement.get("deliverables", [])),
                 *old.get("deliverables", []),
             ]))
+    # A repair that cites an accepted artifact needs that artifact as an
+    # actual dependency. Without this, the worker sees a filename in prose but
+    # the host never copies the file into its input workspace.
+    records = successful_records or {}
+    for row in rows:
+        if row.get("id") in before:
+            continue
+        text = " ".join([
+            str(row.get("description", "")),
+            *_strings(row.get("acceptance", [])),
+            *_strings(row.get("deliverables", [])),
+        ]).casefold()
+        deps = list(row.get("depends_on", []))
+        for ident, record in records.items():
+            if ident in deps or record.get("status") != "success":
+                continue
+            if any(
+                path.casefold() in text
+                for path in (record.get("artifacts") or {})
+                if isinstance(path, str) and path
+            ):
+                deps.append(ident)
+        if deps:
+            row["depends_on"] = list(dict.fromkeys(deps))
     decision["tasks"] = rows
     return decision
 
@@ -1143,6 +1189,14 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
             isinstance(item, dict) and "final_review" in item
             for item in feedback
         )
+        final_review = next(
+            (
+                item.get("final_review")
+                for item in feedback
+                if isinstance(item, dict) and "final_review" in item
+            ),
+            None,
+        )
         if count_decision:
             used = integration_decisions if integration_failure else decisions
             if used >= max_replans:
@@ -1229,6 +1283,8 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                 completed_ids=completed_ids,
                 repair_ids=repair_ids,
                 repair_completed=integration_failure,
+                successful_records=records,
+                repair_feedback=final_review,
             )
             revised = validate_revision(
                 plan,
