@@ -79,3 +79,16 @@ def test_attachment_tampering_is_detected(tmp_path):
     store=TextStore(tmp_path);ref=store.put('original')
     (tmp_path/(ref['id']+'.txt')).write_text('changed')
     with pytest.raises(ValueError):store.read(ref)
+
+
+def test_review_keeps_smaller_sources_verbatim_after_largest_is_condensed(tmp_path):
+    short_sources = [str(i) + "s" * 700 for i in range(10)]
+    examined = []
+    def summarize(ident, offset, chunk):
+        examined.append(chunk)
+        return "inspected"
+    evidence = prepare_evidence(TextStore(tmp_path), ["L" * 20000, *short_sources],
+                                summarize, budget=13000)
+    assert examined == ["L" * 20000]
+    assert list(evidence["contents"].values()) == short_sources
+    assert size(evidence) <= 13000

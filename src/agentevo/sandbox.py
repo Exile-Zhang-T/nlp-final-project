@@ -74,6 +74,7 @@ class Sandbox(Protocol):
         workspace_root: Path,
         timeout: float = DEFAULT_TIMEOUT_SEC,
         env: dict[str, str] | None = None,
+        cwd: str = ".",
     ) -> ExecResult:
         ...
 
@@ -92,6 +93,15 @@ def _require_workspace_root(root: Path) -> Path:
     if not resolved.is_dir():
         raise SandboxError(f"workspace root is not a directory: {resolved}")
     return resolved
+
+
+def _working_directory(root: Path, cwd: str) -> Path:
+    if Path(cwd).is_absolute() or Path(cwd).drive:
+        raise SandboxError("cwd must be workspace-relative")
+    directory = (root / cwd).resolve()
+    if not directory.is_relative_to(root) or not directory.is_dir():
+        raise SandboxError("cwd must be a directory inside the workspace")
+    return directory
 
 
 def _scrub_env(extra: dict[str, str] | None, *, home: Path) -> dict[str, str]:
@@ -214,6 +224,7 @@ class SubprocessSandbox:
         workspace_root: Path,
         timeout: float = DEFAULT_TIMEOUT_SEC,
         env: dict[str, str] | None = None,
+        cwd: str = ".",
     ) -> ExecResult:
         if not argv:
             raise SandboxError("empty argv")
@@ -228,7 +239,7 @@ class SubprocessSandbox:
             )
 
         exit_code, out, err, duration, timed_out = _run_with_timeout(
-            argv, cwd=root, env=_scrub_env(env, home=root), timeout=timeout
+            argv, cwd=_working_directory(root, cwd), env=_scrub_env(env, home=root), timeout=timeout
         )
         stdout, cut_a = _decode(out)
         stderr, cut_b = _decode(err)
@@ -334,6 +345,7 @@ class SeatbeltSandbox:
         workspace_root: Path,
         timeout: float = DEFAULT_TIMEOUT_SEC,
         env: dict[str, str] | None = None,
+        cwd: str = ".",
     ) -> ExecResult:
         if not argv:
             raise SandboxError("empty argv")
@@ -351,7 +363,7 @@ class SeatbeltSandbox:
 
         full = self.build_argv(argv, workspace_root=root)
         exit_code, out, err, duration, timed_out = _run_with_timeout(
-            full, cwd=root, env=_scrub_env(env, home=root), timeout=timeout
+            full, cwd=_working_directory(root, cwd), env=_scrub_env(env, home=root), timeout=timeout
         )
         stdout, cut_a = _decode(out)
         stderr, cut_b = _decode(err)
@@ -514,17 +526,20 @@ class DockerSandbox:
     def run(
         self, argv: Sequence[str], *, workspace_root: Path,
         timeout: float = DEFAULT_TIMEOUT_SEC, env: dict[str, str] | None = None,
+        cwd: str = ".",
     ) -> ExecResult:
         if not argv:
             raise SandboxError("empty argv")
         timeout = _clamp_timeout(timeout)
         root = _require_workspace_root(workspace_root)
+        relative = _working_directory(root, cwd).relative_to(root)
         with self._lock_for(root):
             with self._guard:
                 if self._closed:
                     raise SandboxError("Docker sandbox is closed")
             name = self._ensure_container(root)
-            command = ["docker", "exec", "--workdir", "/workspace"]
+            workdir = "/workspace" if not relative.parts else "/workspace/" + relative.as_posix()
+            command = ["docker", "exec", "--workdir", workdir]
             for key, value in (env or {}).items():
                 command += ["--env", f"{key}={value}"]
             # argv is container-native: never use a host interpreter path here.

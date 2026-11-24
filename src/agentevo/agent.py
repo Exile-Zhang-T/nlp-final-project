@@ -33,6 +33,7 @@ from .llm import Action, LLM, Message, parse_action
 from .memory import AgentMemory, Episode, Recalled
 from .room import Room
 from .sandbox import Sandbox, DockerSandbox
+from .skill_experience import Portfolio
 from .team import Team
 from .tools import ToolContext, ToolRegistry, default_tools
 from .trace import Tracer
@@ -162,6 +163,8 @@ class AgentResult:
     artifact_samples: dict[str, str] = field(default_factory=dict)
     registry_skills: list[dict] = field(default_factory=list)
 
+    private_skills: list[str] = field(default_factory=list)
+
     def as_episode(self, *, task_family: str, description: str) -> Episode:
         return Episode(
             episode_id="",
@@ -285,6 +288,7 @@ class Agent:
         #: ranks by similarity * weight, but three paraphrases of the same
         #: lesson can crowd out the one instruction that matters.
         self.memory_top_k = max(0, int(memory_top_k))
+        self.portfolio: Portfolio | None = None
         self.skill_snapshot = skill_snapshot
         self.skill_feedback = skill_feedback
         self._clock = clock
@@ -298,6 +302,7 @@ class Agent:
         description: str,
         verify: Callable[[Workspace], tuple[bool, float, str]],
         use_memory: bool = True,
+        skill_query: str | None = None,
         board_task_id: str = "",
         max_steps: int | None = None,
         deadline_sec: float | None = None,
@@ -322,7 +327,7 @@ class Agent:
         )
         recall_k = self.memory_top_k if memory_top_k is None else int(memory_top_k)
         recalled: list[Recalled] = []
-        if use_memory and self.memory is not None:
+        if use_memory and self.memory is not None and self.portfolio is None:
             recalled = self.memory.retrieve(
                 description, task_family=task_family, k=recall_k
             )
@@ -351,22 +356,25 @@ class Agent:
             if self.memory is not None and recalled
             else ""
         )
+        query = skill_query or description
+        tools = set(self.tools.names())
         registry_matches = (
-            self.skill_snapshot.retrieve(
-                description,
-                task_family=task_family,
-                tools=set(self.tools.names()),
-                model=getattr(self.llm, "model", None) or None,
-                k=recall_k,
+            self.skill_snapshot.retrieve(query, task_family=task_family, tools=tools,
+                model=getattr(self.llm, "model", None) or None, k=recall_k)
+            if self.skill_snapshot is not None and use_memory else []
+        )
+        private_matches = []
+        if self.portfolio is not None and use_memory:
+            registry_matches, private_matches = self.portfolio.select(
+                query, tools, registry_matches, recall_k, self.skill_snapshot
             )
-            if self.skill_snapshot is not None
-            else []
-        )
         registry_block = (
-            self.skill_snapshot.render_for_prompt(registry_matches)
-            if self.skill_snapshot is not None
-            else ""
+            self.skill_snapshot.render_for_prompt(registry_matches) if registry_matches else ""
         )
+        if private_matches:
+            recalled_block = "Previously verified personal methods. Apply only where appropriate for this task.\n" + "\n".join(
+                f"- {item.purpose}: {item.guidance()}" for item in private_matches
+            )
         messages = self._initial_messages(
             task_family,
             description,
@@ -566,7 +574,8 @@ class Agent:
             backend=getattr(self.llm, "name", "unknown"),
             step_budget=step_budget,
             unread_messages=len(inbox),
-            recall_chars=len(recalled_block),
+            recall_chars=len(recalled_block) + len(registry_block),
+            private_skills=[m.skill_id for m in private_matches],
             prompt_tokens=max(0, _usage_of(self.llm)[0] - usage_before[0]),
             completion_tokens=max(0, _usage_of(self.llm)[1] - usage_before[1]),
             llm_calls=max(0, _usage_of(self.llm)[2] - usage_before[2]),

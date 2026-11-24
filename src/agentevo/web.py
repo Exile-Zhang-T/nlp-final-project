@@ -17,8 +17,8 @@ def dispatch(service, command):
                'questions':'questions','answer':'answer','retry':'retry',
                'cancel':'cancel','waiting':'waiting','friend':'set_friend',
                'memory':'agent_memory','direct':'list_direct','open_direct':'open_direct',
-               'direct_messages':'direct_messages','assets':'assets',
-               'asset_feedback':'record_asset_feedback','context':'agent_context','logs':'logs',
+               'direct_messages':'direct_messages','group_skills':'group_skills',
+               'skill_feedback':'skill_feedback','skill_review_draft':'skill_review_draft','context':'agent_context','logs':'logs',
                'skills_status':'skills_status','sync_skills':'sync_skills'}
     if action in methods: return getattr(service,methods[action])(**args)
     if action == 'start':

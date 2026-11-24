@@ -8,6 +8,7 @@ Lead proposes dependencies, owners and verifiable outcomes. The scheduler valida
 
 | Inspection point | Source or evidence |
 | --- | --- |
+| Identity-bound learning and group isolation | [Verified skill observations and per-run portfolios](../src/agentevo/skill_experience.py), [concurrent-room regression](../tests/test_skill_experience.py) |
 | Human routing and data boundaries | [Group service](../src/agentevo/groups.py), [recovery](../src/agentevo/recovery.py) |
 | Planning, membership and execution evidence | [Goal runner](../src/agentevo/goals.py), [capability changes](../src/agentevo/capabilities.py) |
 | Composition of independently produced files | [Artifact registry](../src/agentevo/artifacts.py), [project assembly](../src/agentevo/project.py) |

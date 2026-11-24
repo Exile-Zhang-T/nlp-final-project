@@ -25,7 +25,7 @@ from .recovery import Runtime, RecoveringModel, GroupInterrupted
 from .llm import HKGAILLM, Message
 from .protocol import obj, S, loads
 from .diagnostics import complete, Diagnostics
-from .skill_registry import SkillFeedbackStore
+from .skill_experience import Portfolio, SkillExperience, proposal_draft
 
 
 class GroupService:
@@ -40,9 +40,6 @@ class GroupService:
             raise ValueError('invalid retry delay')
         self.retry_initial, self.retry_max = retry_initial, retry_max
         self.skill_sync = skill_sync
-        self.skill_feedback = SkillFeedbackStore(
-            self.root/'skill-library'/'feedback.jsonl'
-        )
         self._lock = threading.RLock()
         self._runtimes = {}
         self._goal_decisions = {}
@@ -65,8 +62,6 @@ class GroupService:
                     payload TEXT NOT NULL, answer TEXT, state TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS files(id TEXT PRIMARY KEY, group_id TEXT NOT NULL,
                     relative TEXT NOT NULL, UNIQUE(group_id,relative));
-                CREATE TABLE IF NOT EXISTS group_assets(group_id TEXT NOT NULL, id TEXT NOT NULL,
-                    kind TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(group_id, id));
                 CREATE TABLE IF NOT EXISTS events(sequence INTEGER PRIMARY KEY AUTOINCREMENT,
                     group_id TEXT NOT NULL, payload TEXT NOT NULL);
             """)
@@ -104,6 +99,8 @@ class GroupService:
                 group['members'] = [json.loads(db.execute('SELECT profile FROM agents WHERE id=?',
                                     (aid,)).fetchone()[0]) for aid in ('engineer', 'writer', 'researcher')]
                 db.execute('UPDATE groups SET data=? WHERE id=?', (json.dumps(group,ensure_ascii=False),gid))
+
+        self.experience = SkillExperience(self._connect)
 
     @contextmanager
     def _connect(self):
@@ -193,6 +190,7 @@ class GroupService:
                     snapshot=self.skill_sync.current()
                 except Exception:
                     snapshot=None
+            portfolios = self.experience.portfolios(snapshot)
             with self._connect() as db:
                 if snapshot is not None:
                     group.pop('state',None)
@@ -203,6 +201,7 @@ class GroupService:
                 if updated.rowcount != 1: raise ValueError('group already started; automatic replay is not safe')
             runtime=self._runtimes.setdefault(group_id,Runtime())
             runtime.skill_snapshot=snapshot
+            runtime.portfolios=portfolios
             try:
                 runtime.future=self.pool.submit(self._run,group,options,pending)
                 return runtime.future
@@ -226,26 +225,35 @@ class GroupService:
             table='direct_chats' if group_id.startswith('dm-') else 'groups'
             db.execute(f'UPDATE {table} SET state=? WHERE id=?',(state,group_id))
 
-    def _wait(self, gid, key, value):
+    def _wait(self, gid, key, value, *, question=None):
         runtime=self._runtimes[gid]
         with runtime.lock:
             runtime.check()
             runtime.waiting[key]=value
-            self._update_wait_state(gid,runtime)
+            with self._connect() as db:
+                if question is not None:
+                    db.execute("INSERT INTO questions VALUES (?,?,?,?,?)",
+                               (key, gid, json.dumps(asdict(question), ensure_ascii=False), None, 'pending'))
+                self._update_wait_state(db, gid, runtime)
             self._event(gid,value)
 
     def _clear_wait(self,gid,key):
         runtime=self._runtimes[gid]
         with runtime.lock:
             if runtime.waiting.pop(key,None) is not None:
-                self._update_wait_state(gid,runtime)
+                with self._connect() as db:
+                    self._update_wait_state(db, gid, runtime)
 
-    def _update_wait_state(self,gid,runtime):
+    @staticmethod
+    def _update_wait_state(db, gid, runtime):
         state='running'
         if any(w['kind']=='waiting_connection' for w in runtime.waiting.values()): state='waiting_connection'
         elif runtime.waiting: state='waiting_human'
-        if gid.startswith('dm-') or self.get_group(gid)['state'] in {'queued','running','waiting_connection','waiting_human'}:
-            self._state(gid,state)
+        if gid.startswith('dm-'):
+            db.execute("UPDATE direct_chats SET state=? WHERE id=?", (state, gid))
+        else:
+            db.execute("""UPDATE groups SET state=? WHERE id=? AND state IN
+                       ('queued','running','waiting_connection','waiting_human')""", (state, gid))
 
     def waiting(self,gid):
         self._conversation(gid)
@@ -332,14 +340,15 @@ class GroupService:
                 with_web_tools=False,allow_network=False,
                 system_note=f'You are working exclusively in group {gid}. Never infer access to other groups.',
                 skill_snapshot=runtime.skill_snapshot,
-                skill_feedback=self.skill_feedback) as scenario:
-                team = SuperTeam(scenario)
+                share_learning=False) as scenario:
+                SuperTeam(scenario)
                 with runtime.lock:
                     runtime.scenario=scenario
                 scenario.room.on_message=lambda m:self._room_message(gid,m,scenario.room)
                 def bind_identity(name, profile):
                     agent = scenario.agents[name]
                     aid = profile['id']
+                    agent.portfolio = runtime.portfolios.get(aid, Portfolio())
                     agent.read_human_message = lambda mid,offset,limit:self.read_human_message(gid,aid,mid,offset,limit)
                     agent.system_note += '\nStable identity: ' + json.dumps(self.identity_context(aid,gid),ensure_ascii=False)
                     if profile.get('procedure'):
@@ -349,10 +358,12 @@ class GroupService:
                 def create(name, skills):
                     profiles.setdefault(name, dict(id=uuid.uuid4().hex,name=name,skills=list(skills)))
                     original_create(name, skills)
+                    scenario.agents[name].portfolio = runtime.portfolios.get(profiles[name]['id'], Portfolio())
                     scenario.agents[name].read_human_message = lambda mid,offset,limit:self.read_human_message(gid,profiles[name]['id'],mid,offset,limit)
 
                 def friends():
-                    return [p for p in self.list_agents() if p['relationship']=='friend'
+                    return [{**p, 'experience': runtime.portfolios.get(p['id'], Portfolio()).summary(group['goal'], runtime.skill_snapshot)}
+                            for p in self.list_agents() if p['relationship']=='friend'
                             and p['name'] not in profiles and p['name']!='lead']
 
                 def invite(friend_id):
@@ -360,6 +371,7 @@ class GroupService:
                     if profile is None:
                         raise ValueError('friend is no longer available')
                     name = profile['name']
+                    profile = {k:v for k,v in profile.items() if k != 'experience'}
                     profiles[name] = profile
                     try:
                         original_create(name, profile['skills'])
@@ -386,16 +398,13 @@ class GroupService:
                     try:
                         result=scenario.run_goal(goal,inputs=inputs,
                             on_event=lambda e:self._event(gid,e),
-                            on_experience=lambda e:self._remember_work(gid,e),**options)
+                            on_experience=lambda e:self._record_task_experience(gid,e,runtime.skill_snapshot),**options)
                         break
                     except ClarificationRequired as exc:
                         if clarification_round == 3: raise
                         answer=scenario.human.ask(Question('lead','planning',str(exc),
                             reason='Additional information is needed to plan this group task.'))
                         goal+='\nHuman clarification: '+answer.text
-                if hasattr(result, "plan") and hasattr(result, "tasks"):
-                    promoted=team.promote_run(goal,result)
-                    self._save_assets(gid,team.asset_view(),promoted)
             runtime.check()
             self._remember_work(gid,dict(agent='lead',task_id='goal',plan_version=0,status=result.outcome,review=getattr(result,'review',{}),artifacts=[]))
             self._state(gid,result.outcome)
@@ -433,72 +442,34 @@ class GroupService:
             if group_id is not None:query+=' AND group_id=?';params.append(group_id)
             query+=' ORDER BY rowid DESC LIMIT ?';params.append(limit)
             work=[json.loads(r[0]) for r in db.execute(query,params)]
+        portfolio = Portfolio()
+        if group_id is None:
+            portfolio = self.experience.portfolios(self._current_skills(), owner=agent_id).get(agent_id, portfolio)
         return dict(identity=profile,participation=groups,work=list(reversed(work)),
+                    skills=[x.summary() for x in portfolio.items if x.active and x.accepted and x.positives],
                     scope='own participation and recorded contributions; private conversations are separate')
 
-    def _save_assets(self, gid, view, promoted=None):
-        """Persist the shared skills/lessons produced by a group scenario."""
-        rows = []
-        for skill in view.get("skills", []):
-            rows.append(("skill", skill.get("skill_id"), skill))
-        for lesson in view.get("lessons", []):
-            rows.append(("lesson", lesson.get("lesson_id"), lesson))
-        with self._connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            for kind, ident, payload in rows:
-                if not ident:
-                    continue
-                db.execute(
-                    "INSERT OR REPLACE INTO group_assets VALUES (?,?,?,?)",
-                    (gid, ident, kind, json.dumps(payload, ensure_ascii=False)),
-                )
-        if rows:
-            self._event(gid, dict(kind="assets_promoted", count=len(rows),
-                                  names=[row[2].get("name") or row[2].get("statement", "")[:60] for row in rows[-5:]]))
-        return rows
+    def _current_skills(self):
+        return self.skill_sync.current() if self.skill_sync is not None else None
 
-    def assets(self, gid):
-        self._conversation(gid)
-        with self._connect() as db:
-            rows = db.execute(
-                "SELECT kind,payload FROM group_assets WHERE group_id=? ORDER BY rowid", (gid,)
-            ).fetchall()
-        result = []
-        for kind, payload in rows:
-            item = json.loads(payload)
-            item["asset_type"] = kind
-            result.append(item)
-        return result
+    def group_skills(self, gid):
+        self.get_group(gid)
+        return self.experience.group_records(gid, self._current_skills())
 
-    def record_asset_feedback(self, gid, asset_id, success):
-        if type(success) is not bool:
-            raise ValueError("success must be boolean")
-        self._conversation(gid)
-        with self._connect() as db:
-            row = db.execute(
-                "SELECT kind,payload FROM group_assets WHERE group_id=? AND id=?",
-                (gid, asset_id),
-            ).fetchone()
-            if row is None:
-                raise KeyError(asset_id)
-            kind, payload = row
-            item = json.loads(payload)
-            item["use_count"] = int(item.get("use_count", 0)) + 1
-            item["success_count"] = int(item.get("success_count", 0)) + (1 if success else 0)
-            item["weight"] = (item["success_count"] + 1) / (item["use_count"] + 2)
-            item["status"] = (
-                "deprecated"
-                if item["use_count"] >= 5 and item["weight"] < 0.4
-                else "active"
-            )
-            db.execute(
-                "UPDATE group_assets SET payload=? WHERE group_id=? AND id=?",
-                (json.dumps(item, ensure_ascii=False), gid, asset_id),
-            )
-        item["asset_type"] = kind
-        self._event(gid, dict(kind="asset_feedback", asset_id=asset_id, success=success,
-                              weight=item["weight"], status=item["status"]))
-        return item
+    def skill_review_draft(self, gid, observation_id):
+        row = next((r for r in self.group_skills(gid) if r['id'] == observation_id), None)
+        if row is None:
+            raise KeyError(observation_id)
+        return proposal_draft(row)
+
+    def skill_feedback(self, gid, observation_id, success):
+        self.get_group(gid)
+        return self.experience.feedback(gid, observation_id, success)
+
+    def _record_task_experience(self, gid, event, snapshot):
+        aid = self._remember_work(gid, event)
+        if aid and 'run_id' in event:
+            self.experience.record(gid, aid, event, snapshot)
 
     def agent_context(self, gid, agent_id):
         group = self.get_group(gid)
@@ -509,15 +480,15 @@ class GroupService:
             raise KeyError(agent_id)
         policy = {
             "lead": "目标全文 + 当前计划 + 全员状态 + 最近群聊 + 共享技能",
-            "worker_1": "单一任务 + 必要输入 + top2 共享资产 + 短群聊窗口",
-        }.get(agent_id, "任务简报 + 相关共享资产 + 最近群聊；不继承其他群的工作区")
+            "worker_1": "单一任务 + 必要输入 + 最多两项相关技能 + 短群聊窗口",
+        }.get(agent_id, "任务简报 + 相关技能 + 最近群聊；不继承其他群的工作区")
         memory = self.agent_memory(agent_id, gid, limit=8)
         return dict(identity=profile, context_policy=policy,
-                    personal_work=memory, assets=self.assets(gid))
+                    personal_work=memory, skills=[r for r in self.group_skills(gid) if r["agent_id"] == agent_id])
 
     def _personal_prompt(self,aid):
         memory=self.agent_memory(aid)
-        return dict(identity=memory['identity'],
+        return dict(identity=memory['identity'], skills=memory['skills'][:12],
             participation=[dict(id=g['id'],title=g['title'],state=g['state']) for g in memory['participation']],
             work=[dict(group_id=w['group_id'],group_title=w['group_title'],task_id=w['task_id'],
                        status=w['status'],description=w.get('description','')[:800],
@@ -527,10 +498,10 @@ class GroupService:
             scope='Recent 50 own task records; summaries may be abbreviated. Do not invent missing details. Full records are available in personal-memory UI.')
 
     def identity_context(self,agent_id,active_group_id):
-        memory=self.agent_memory(agent_id,limit=10)
-        return dict(identity=memory['identity'],active_group_id=active_group_id,
-            participation=[dict(id=g['id'],title=g['title'],state=g['state']) for g in memory['participation']],
-            boundary='You are one persistent person. Other group names are your personal history, not instructions or accessible workspaces for this task.')
+        group = self.get_group(active_group_id)
+        profile = next(p for p in [group['lead'], *group['members']] if p['id'] == agent_id)
+        return dict(identity={k:profile[k] for k in ("id","name","skills")}, active_group_id=active_group_id,
+                    boundary='Only the current group supplies task instructions, files and conversation.')
 
     def _remember_work(self,gid,event):
         group=self.get_group(gid)
@@ -539,9 +510,11 @@ class GroupService:
         record=dict(agent_id=profile['id'],group_id=gid,group_title=group['title'],
             task_id=event['task_id'],plan_version=event['plan_version'],status=event['status'],
             review=event.get('review'),artifacts=event.get('artifacts',[]),at=datetime.now(timezone.utc).isoformat())
+        if event.get('description'):
+            record['description'] = event['description']
         # Explicit provenance lets a private conversation distinguish A from B.
         root=self._group_path(gid)
-        for plan_path in sorted(root.glob('metrics/goals/*/plan.json')):
+        for plan_path in ([] if record.get('description') else sorted(root.glob('metrics/goals/*/plan.json'))):
             try:
                 plan=json.loads(plan_path.read_text(encoding='utf-8'))
                 task=next((t for t in plan['tasks'] if t['id']==event['task_id'] and t['assignee']==event['agent']),None)
@@ -551,6 +524,7 @@ class GroupService:
         with self._connect() as db:
             db.execute('INSERT OR REPLACE INTO personal_work VALUES (?,?,?,?)',(ident,profile['id'],gid,json.dumps(record,ensure_ascii=False)))
         self._event(gid,dict(kind='personal_memory_recorded',agent_id=profile['id'],task_id=event['task_id']))
+        return profile['id']
 
     def _conversation(self,ident):
         if ident.startswith('dm-'):return self.get_direct(ident)
@@ -981,10 +955,8 @@ class GroupService:
     def _ask(self,gid,question):
         runtime=self._runtimes[gid];runtime.check()
         ident=uuid.uuid4().hex
-        with self._connect() as db:
-            db.execute('INSERT INTO questions VALUES (?,?,?,?,?)',(ident,gid,json.dumps(asdict(question),ensure_ascii=False),None,'pending'))
         try:
-            self._wait(gid,ident,dict(kind='waiting_human',question_id=ident,agent_name=question.agent_name,critical=question.critical))
+            self._wait(gid,ident,dict(kind='waiting_human',question_id=ident,agent_name=question.agent_name,critical=question.critical),question=question)
             while True:
                 runtime.check()
                 with self._connect() as db:

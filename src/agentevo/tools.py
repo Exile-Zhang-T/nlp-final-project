@@ -336,7 +336,7 @@ class SearchFilesTool:
 # ---------------------------------------------------------------------------
 class RunCommandTool:
     name = "run_command"
-    summary = 'args: {"argv": ["python", "-c", "..."], "timeout": 30}'
+    summary = 'Run argv in the workspace or a workspace-relative cwd, with optional timeout.'
     policy = ToolPolicy()
 
     def run(self, args: dict, ctx: ToolContext) -> ToolResult:
@@ -352,9 +352,8 @@ class RunCommandTool:
             return ToolResult.failure("'timeout' must be a number")
         timeout = max(1.0, min(timeout, MAX_TIMEOUT_SEC))
 
-        result = ctx.sandbox.run(
-            argv, workspace_root=ctx.workspace.root, timeout=timeout
-        )
+        options = {"cwd": args["cwd"]} if "cwd" in args else {}
+        result = ctx.sandbox.run(argv, workspace_root=ctx.workspace.root, timeout=timeout, **options)
         body = (
             f"[{result.backend}] exit={result.exit_code} in {result.duration_sec:.2f}s\n"
             f"{result.combined}"
@@ -612,7 +611,7 @@ class AskUserTool:
 
 class SubmitArtifactTool:
     name = "submit_artifact"
-    summary = 'Register a deliverable: title plus exactly one of path (existing workspace file), content (text), upstream_id (accepted dependency artifact). target optionally gives the portable package path. Optional format: md/txt/py/json/csv/js/html/css/yaml/toml. Host allocates IDs, versions, storage and manifests.'
+    summary = 'Register a deliverable: title plus exactly one of path (existing workspace file), content (text), upstream_id (accepted dependency artifact). target optionally gives the portable package path. For a corrected file set replaces to the upstream version ID. For an audit report supply blocking_findings with artifact_id and correction for each blocking defect, or []. Host allocates IDs, versions, storage and manifests.'
     policy = ToolPolicy()
     def run(self, args, ctx):
         submit = ctx.extra.get("submit_artifact")

@@ -938,3 +938,61 @@ def test_upstream_reference_rejects_ambiguity_and_collisions(tmp_path,manifest,d
 def test_instruction_is_not_an_artifact_name():
     with pytest.raises(PlanError,match='instructions in description'):
         validate_plan({'tasks':[{**task('a'),'outputs':['report.md 已存在，无需重写内容，仅需补齐清单文件并重写 submission.json。']}]},{'engineer'})
+
+
+def test_repair_binds_registered_baseline_before_restarting_verifier(tmp_path):
+    plan = {"tasks": [{**task(i, who, deps), "managed": True} for i, who, deps in [
+        ("research", "researcher", []), ("draft", "writer", ["research"]),
+        ("check", "engineer", ["draft"])]]}
+    baseline = {}
+    visits = []
+
+    class Lead(ScriptedLLM):
+        def complete(self, messages):
+            system = messages[0].content
+            if "You now supervise execution feedback" in system:
+                return json.dumps({"action": "replan", "reason": "Verifier needs the source dossier",
+                    "updates": [{"id": "check", "input_artifact_ids": [baseline["id"]]}]})
+            if "Call the framework assemble_project" in system:
+                item = json.loads(messages[-1].content)["catalog"][-1]
+                return json.dumps({"action":"assemble_project", "files":[{"artifact_id":item["id"],
+                    "destination":"verified.md"}], "checks":[], "run_instructions":"Read verified.md"})
+            return super().complete(messages)
+
+    lead = Lead([json.dumps(plan)] + [verdict()] * 6)
+    with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
+        for agent in scenario.agents.values():
+            def run(*, task_id, description, verify, _agent=agent, **kwargs):
+                visits.append(task_id)
+                catalog = json.loads(description)["upstream_catalog"]
+                if task_id == "research":
+                    baseline.update(_agent.submit_artifact(title="Sources", target="docs/sources.md", content="verified source"))
+                elif task_id == "draft":
+                    _agent.submit_artifact(title="Article", content="draft")
+                else:
+                    inputs = {a["id"]: a for a in catalog}
+                    if baseline["id"] in inputs:
+                        assert _agent.workspace.read(inputs[baseline["id"]]["read_path"]) == "verified source"
+                        _agent.submit_artifact(title="Checked baseline", upstream_id=baseline["id"], target="verified.md")
+                ok, _, detail = verify(_agent.workspace)
+                return SimpleNamespace(outcome="success" if ok else "failure", error=None if ok else detail)
+            agent.run = run
+        result = scenario.run_goal("Write and verify a campus news report", max_replans=1)
+    assert result.outcome == "success"
+    assert visits == ["research", "draft", "check", "check"]
+    assert result.plan["tasks"][-1]["depends_on"] == ["draft", "research"]
+
+
+@pytest.mark.parametrize("reference", ["docs/sources.md", "artifact-" + "a" * 32])
+def test_repair_understands_existing_registered_references(reference):
+    ident = "artifact-" + "a" * 32
+    rows = [task("research"), task("draft", deps=["research"]), task("check", deps=["draft"])]
+    records = {"research": {"status":"success", "registered_artifacts":[{"id":ident,"filename":"docs/sources.md"}]},
+               "draft":{"status":"success"}, "check":{"status":"failure"}}
+    current = validate_plan({"tasks":rows}, {"engineer"})
+    update = merge_revision(current, {"updates":[{"id":"check","description":"Read " + reference}]})
+    revised = validate_revision(current, update, records, {"engineer"}, 5, set())
+    assert revised["tasks"][-1]["depends_on"] == ["draft","research"]
+    update["tasks"][-1]["input_artifact_ids"] = ["unknown"]
+    with pytest.raises(PlanError, match="unaccepted input"):
+        validate_revision(current, update, records, {"engineer"}, 5, set())

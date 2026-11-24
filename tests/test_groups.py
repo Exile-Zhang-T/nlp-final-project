@@ -100,30 +100,6 @@ def test_approved_dynamic_member_survives_group(tmp_path,monkeypatch):
         assert service.create_group(members=[profile['id']])['members'][0]['id']==profile['id']
 
 
-def test_group_persists_shared_assets_and_context(tmp_path,monkeypatch):
-    def run(scenario,goal,**kwargs):
-        return SimpleNamespace(
-            outcome="success",
-            directory=str(scenario.base_dir / "fake-goal"),
-            plan={"tasks":[{"id":"task_001","assignee":"engineer",
-                "description":"implement a small deliverable",
-                "deliverables":["implementation"],"outputs":[],
-                "acceptance":["the deliverable is registered"]}]},
-            tasks={"task_001":{"status":"success","artifacts":{}}},
-            review={"passed":True,"detail":"demo"},
-        )
-    monkeypatch.setattr(Scenario,"run_goal",run)
-    with GroupService(tmp_path,model_factory=lambda *a:ScriptedLLM([])) as service:
-        group=service.create_group(members=["engineer"])
-        service.publish_task(group['id'], 'ship one thing')
-        service.start(group["id"]).result(timeout=10)
-        assets=service.assets(group["id"])
-        assert any(item["asset_type"]=="skill" for item in assets)
-        context=service.agent_context(group["id"],"worker_1")
-        assert "top2" in context["context_policy"]
-        assert context["assets"]
-
-
 def test_group_pins_registry_commit_before_execution(tmp_path, monkeypatch):
     from tests.test_skill_registry import variant_files
     from agentevo.skill_registry import load_registry

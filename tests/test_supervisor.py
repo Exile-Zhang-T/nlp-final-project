@@ -74,7 +74,7 @@ def test_demo_lead_group_chat_never_returns_empty_json():
     assert "demo" in reply
 
 
-def test_verified_goal_promotes_shared_skills_and_dm_recalls_them(
+def test_demo_preserves_local_episodes_without_creating_group_playbooks(
     tmp_path: Path,
 ) -> None:
     team = make_team(tmp_path)
@@ -93,45 +93,7 @@ def test_verified_goal_promotes_shared_skills_and_dm_recalls_them(
         for record in run.tasks.values()
         if record.get("status") == "success"
     )
-    created = team.promote_run(run.plan["tasks"][0]["description"], run)
-    assert created
-    assets = team.asset_view()
-    assert assets["totals"]["skills"] >= 3
-    assert all(skill["body"] for skill in assets["skills"])
-    assert any(
-        "Observed successful tool sequence" in skill["body"]
-        for skill in assets["skills"]
-    )
-    assert any("Evidence: episode ep-" in skill["body"] for skill in assets["skills"])
-
-    reply = team.dm_reply(
-        "researcher",
-        "What verified procedure should I reuse?",
-        [],
-    )
-    assert reply["recalled"]
-    assert "共享资产" in reply["text"]
-    assert reply["context"]["assets_considered"] >= 1
-
-    second = team.scenario.run_goal(
-        "Reuse the verified procedure for a second retrieval evaluation.",
-        parallel=2,
-        max_replans=0,
-    )
-    assert second.outcome == "success"
-    worker_episodes = team.scenario.memories[worker].episodes()
-    researcher_episodes = team.scenario.memories["researcher"].episodes()
-    assert any(episode.retrieved_skills for episode in worker_episodes)
-    assert any(episode.retrieved_skills for episode in researcher_episodes)
-
-    skill = team.asset_view()["skills"][0]
-    before_feedback = skill["use_count"]
-    for _ in range(20):
-        updated = team.record_asset_feedback(
-            "skill", skill["skill_id"], success=False
-        )
-        if updated["status"] == "deprecated":
-            break
-    assert updated["use_count"] >= before_feedback + 5
-    assert updated["weight"] < 0.4
-    assert updated["status"] == "deprecated"
+    assert team.scenario.memories[worker].episodes()
+    assert not team.scenario.shared_memory.skills()
+    reply = team.dm_reply("researcher", "What have you learned?", [])
+    assert reply["text"].strip()

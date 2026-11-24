@@ -16,7 +16,11 @@ python harness/run_groups.py
 
 终端打印实际地址并打开本机网页。默认自动分配端口，`--root` 可指定数据目录，`--concurrent-groups` 默认是 4。工作台默认使用 HKGAI；`--demo` 使用确定性模型，适合检查界面和执行流程。主机负责模型调用，成员命令在各自工作区对应的 Linux 容器里运行。[模型配置](docs/hkgai-api.md) · [容器边界与超时](docs/docker-runtime.md)
 
-## 共享 Capability Skill 库
+## 个人经验与公有 Skill 库
+
+工作台在每个群启动时固定成员的个人经验和公有库版本。同一个 writer 可以同时在两个群里工作。Lead 按相关能力摘要分工，成员只接收本次子任务适用的指导。聊天、文件、工具参数和输出样例留在来源群。私信可查询本人参与过的群和具体贡献。
+
+群内的“本群经验”按子任务列出方法和公有 Skill 使用记录。反馈作用于该成员对相应方法或技能版本的经验。相同的个人方法在两个独立群中得到验收证据后，工作台可导出公有库审阅稿。审阅人补充适用范围、测试用例并按仓库流程发布。详见[多群工作台](docs/multi-group-design.md)。
 
 `skills/` 保存经过审阅、可跨任务复用的 Capability Skill。每个 Skill 由
 `manifest.json`、`SKILL.md`、评估案例和可选 variants 组成。工作台从

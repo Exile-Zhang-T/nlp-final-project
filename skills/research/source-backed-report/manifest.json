@@ -32,7 +32,10 @@
       "Local AI-writing detector fact-check: researcher-task-001, writer-task-002 and worker-1-task-003 playbooks"
     ],
     "evidence": [
-      "tests/test_skill_registry.py"
+      "tests/test_skill_registry.py",
+      "legacy-sha256:e37c185e5d1b5ea3d89f4d06330b1346afece34342fcb3e2151714496efa2cba",
+      "legacy-sha256:325ba877f37413e704dc785aa800d21b1cc228e529bdaa7aeaeaa671b5ed482b",
+      "legacy-sha256:8629b68254b87cb19e101f79a5eeda1c4a1bb0ada10109c863dfe4f2c5299536"
     ]
   },
   "improvements": [

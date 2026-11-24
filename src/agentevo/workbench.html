@@ -150,7 +150,7 @@ html,body{width:100%;height:100%;overflow:hidden}
       <div class="actions"><span id="skill-status" class="muted" hidden></span><button id="sync-skills" hidden title="从共享仓库刷新下一次任务使用的 Skill 快照">同步 Skill</button><button id="favorite-toggle" title="收藏当前会话" hidden>☆ 收藏</button><button id="start" hidden>开始任务</button><button id="retry" hidden>立即重连</button><button id="cancel" hidden>停止任务</button></div>
     </header>
     <div id="error" class="error" role="alert"></div><div id="wait"></div>
-    <nav class="tabs" id="tabs" hidden><button data-tab="chat" class="active">聊天</button><button data-tab="files">群文件</button><button data-tab="approvals">待确认</button><button data-tab="activity">任务动态</button><button data-tab="assets">共享资产</button><button data-tab="context">上下文</button><button data-tab="memory">个人工作记忆</button></nav>
+    <nav class="tabs" id="tabs" hidden><button data-tab="chat" class="active">聊天</button><button data-tab="files">群文件</button><button data-tab="approvals">待确认</button><button data-tab="activity">任务动态</button><button data-tab="skills">本群经验</button><button data-tab="context">上下文</button><button data-tab="memory">个人工作记忆</button></nav>
     <div class="body" id="body"><div class="empty"><h2>让协作在群里发生。</h2><p>选择智能体创建任务群，或让 Lead 为你选择成员。<br>多个群可以同时工作，你也可以随时进入私信。</p></div></div>
     <div class="compose" id="compose" hidden><textarea id="message" placeholder="输入消息…"></textarea><footer><div><select id="mention"></select> <label>文本附件 <input type="file" id="chat-file" accept=".py,.ipynb,.js,.ts,.jsx,.tsx,.html,.css,.json,.md,.txt,.csv,.yml,.yaml,.toml,.sh,.sql,.java,.c,.cpp,.h,.hpp,.go,.rs,.rb,.php,.xml,.log,.r,.m,.swift,.kt,.scala,.pl,.lua,.ps1,.bat,.ini,.cfg,.tex"></label><span id="visibility" class="muted" style="margin-left:9px"></span></div><button class="primary" id="send">发送</button></footer><div class="notice">直接发送或 @Lead 可交代文字任务。群附件未指定成员时由 Lead 处理。私聊附件仅双方可见。</div></div>
   </main>
@@ -394,7 +394,7 @@ async function refresh(){if(busy)return;busy=true;syncModuleLayout();try{
  if(viewMode!=='chats'){await renderUtilityView();return;}
  if(!selected)return;let snapshot=selected.id;let isGroup=selected.kind==='group',g=groups.find(g=>g.id===snapshot);
  updateFavoriteButton();$('title').textContent=isGroup?g.title:'与 '+name(selected.agent)+' 的私信';$('subtitle').textContent=isGroup?(states[g.state]+' · '+g.members.map(p=>p.name).join('、')):'同一位智能体 · 可以回忆自己在各群的工作，私信不向群内广播';
- $('tabs').hidden=false;document.querySelectorAll('[data-tab]').forEach(b=>b.hidden=isGroup? !['chat','files','approvals','activity','assets','context'].includes(b.dataset.tab):!['chat','memory'].includes(b.dataset.tab));$('compose').hidden=tab!=='chat';$('start').hidden=!isGroup||g.state!=='created';$('cancel').hidden=!isGroup||!['running','queued','waiting_connection','waiting_human'].includes(g.state);
+ $('tabs').hidden=false;document.querySelectorAll('[data-tab]').forEach(b=>b.hidden=isGroup? !['chat','files','approvals','activity','skills','context'].includes(b.dataset.tab):!['chat','memory'].includes(b.dataset.tab));$('compose').hidden=tab!=='chat';$('start').hidden=!isGroup||g.state!=='created';$('cancel').hidden=!isGroup||!['running','queued','waiting_connection','waiting_human'].includes(g.state);
  let waiting=await api('waiting',{gid:snapshot});$('retry').hidden=!waiting.some(w=>w.kind==='waiting_connection');$('wait').style.display=waiting.length?'block':'none';$('wait').textContent=waiting.map(w=>w.kind==='waiting_connection'?'连接中断，正在重试；已完成工具不会重跑':'有待处理的人类确认请求').join(' · ');
  $('start').disabled=isGroup&&!g.goal;
  if(isGroup && g.state==='created') $('subtitle').textContent += ' · '+(g.goal?.slice(0,160)||'等待发布任务');
@@ -407,7 +407,7 @@ async function refresh(){if(busy)return;busy=true;syncModuleLayout();try{
  if(tab==='chat')data=await allMessages(isGroup,snapshot);
  else if(tab==='files')data=await allFiles(snapshot);
  else if(tab==='approvals')data=await api('questions',{gid:snapshot});
- else if(tab==='assets')data=await api('assets',{gid:snapshot});
+ else if(tab==='skills')data=await api('group_skills',{gid:snapshot});
  else if(tab==='context')data=await Promise.all(g.members.map(p=>api('context',{gid:snapshot,agent_id:p.id})));
  else if(tab==='memory')data=await api('memory',{agent_id:selected.agent});
  else data=await allEvents(snapshot);
@@ -423,10 +423,35 @@ async function refresh(){if(busy)return;busy=true;syncModuleLayout();try{
 }if(m.attachment)b.append(node('small','长消息正文可在群文件中查看。','muted'));body.append(b)}if(!data.length)body.append(node('p','发一条消息，开始讨论。','muted'));if(atEnd)body.scrollTop=body.scrollHeight}
  if(tab==='files'){let top=node('div',undefined,'card');top.append(node('h3','群文件'),node('p','输入、日志、中间成果和最终交付均保存在这个群中。','muted'));body.append(top);for(let f of data){let r=node('div',undefined,'file row');let info=node('div',f.path);info.append(node('small',f.kind+' · '+f.size+' bytes','muted'));r.append(info,button('下载',()=>download(snapshot,f)));body.append(r)}}
  if(tab==='approvals'){for(let q of data){let c=node('div',undefined,'card');c.append(node('h3',q.agent_name+' · '+(q.state==='pending'?'等待答复':q.state)),node('div',q.text,'text'));if(q.state==='pending'){let ans=document.createElement('input');ans.placeholder=q.critical?'填写 yes / no，或说明原因':'填写你的答复';c.append(ans,button('提交答复',async()=>{await api('answer',{gid:snapshot,question_id:q.id,text:ans.value});lastRender='';await refresh()}));}body.append(c)}if(!data.length)body.append(node('p','当前没有确认请求。','muted'))}
- if(tab==='memory'){let c=node('div',undefined,'card');c.append(node('h3','长期身份'),node('div',data.identity.persona||data.identity.procedure||data.identity.name,'text'));body.append(c);for(let g of data.participation){let x=node('div',undefined,'card');x.append(node('h3',g.title+' · '+(states[g.state]||g.state)),node('p',g.goal));for(let w of data.work.filter(w=>w.group_id===g.id)){x.append(node('div',w.task_id+' · '+w.status+' · '+(w.description||''),'text'));x.append(node('small',(w.artifacts||[]).map(a=>a.filename||a.title).join('、'),'muted'))}body.append(x)}}
+ if(tab==='memory'){let c=node('div',undefined,'card');c.append(node('h3','长期身份'),node('div',data.identity.persona||data.identity.procedure||data.identity.name,'text'));body.append(c);
+  for(const skill of data.skills){const entry=node('div',undefined,'card');entry.append(node('h3',skill.name),node('small',skill.skill_id+' · 验收通过 '+skill.accepted+' 次 · 正向记录 '+skill.positive+' / '+skill.observations,'muted'));body.append(entry)}
+  for(let g of data.participation){let x=node('div',undefined,'card');x.append(node('h3',g.title+' · '+(states[g.state]||g.state)),node('p',g.goal));for(let w of data.work.filter(w=>w.group_id===g.id)){x.append(node('div',w.task_id+' · '+w.status+' · '+(w.description||''),'text'));x.append(node('small',(w.artifacts||[]).map(a=>a.filename||a.title).join('、'),'muted'))}body.append(x)}}
  if(tab==='activity'){for(let e of data.slice(-150)){let c=node('div',undefined,'card');c.append(node('div',e.kind+' · '+(e.at||''),'muted'),node('div',e.message||JSON.stringify(e),'text'));body.append(c)}}
- if(tab==='assets'){for(let a of data){let c=node('div',undefined,'asset-card');let aid=a.skill_id||a.lesson_id;let title=a.name||a.statement||aid;c.append(node('h3',title),node('div',(a.body||a.statement||'').slice(0,500),'text'));c.append(node('small',(a.asset_type||'')+' · 权重 '+Number(a.weight||0).toFixed(2)+' · '+(a.status||'active')+' · 使用 '+(a.use_count||0),'muted'));let actions=node('div',undefined,'asset-actions');actions.append(button('有效',async()=>{await api('asset_feedback',{gid:snapshot,asset_id:aid,success:true});lastRender='';await refresh()}),button('无效',async()=>{await api('asset_feedback',{gid:snapshot,asset_id:aid,success:false});lastRender='';await refresh()}));c.append(actions);body.append(c)}if(!data.length)body.append(node('p','还没有共享资产；通过验收的任务会由经验层晋升。','muted'))}
- if(tab==='context'){for(let cdata of data){let c=node('div',undefined,'context-card');c.append(node('h3',cdata.identity.name+' · '+(cdata.identity.id||'')),node('div',cdata.context_policy,'text'));let work=(cdata.personal_work&&cdata.personal_work.work)||[];c.append(node('small','个人工作记录 '+work.length+' 条 · 共享资产 '+(cdata.assets||[]).length+' 条','muted'));if(work.length){let pre=node('pre',work.slice(-6).map(w=>(w.task_id||'')+' · '+(w.status||'')+' · '+(w.description||w.group_title||'')).join('\n'));c.append(pre)}body.append(c)}if(!data.length)body.append(node('p','当前群还没有可展示的成员上下文。','muted'))}
+ if(tab==='skills'){
+  for(const item of data){
+   const card=node('div',undefined,'asset-card');
+   const scope=item.scope==='public'?'公有技能':'个人方法';
+   card.append(node('h3',scope+' · '+item.skill_id),
+    node('div',name(item.agent_id)+' · '+item.task_id+' · v'+item.version+(item.variant?' · '+item.variant:''),'text'),
+    node('small',(item.observed?'观察到的方法':'提供给成员的指导')+' · 子任务验收'+(item.accepted?'通过':'未通过'),'muted'));
+   if(item.procedure.length)card.append(node('p',item.procedure.join(' → ')));
+   const actions=node('div',undefined,'asset-actions');
+   for(const [value,label] of [[true,'有帮助'],[false,'无帮助']]){
+    const vote=button(label,async()=>{await api('skill_feedback',{gid:snapshot,observation_id:item.id,success:value});lastRender='';await refresh()});
+    vote.disabled=item.rating!==null&&Boolean(item.rating)===value;
+    actions.append(vote);
+   }
+   if(item.proposed)actions.append(button('导出公有技能审阅稿',async()=>{
+    const draft=await api('skill_review_draft',{gid:snapshot,observation_id:item.id});
+    const url=URL.createObjectURL(new Blob([JSON.stringify(draft,null,2)],{type:'application/json'}));
+    const link=document.createElement('a');link.href=url;link.download=item.skill_id+'-draft.json';link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+   }));
+   card.append(actions);body.append(card);
+  }
+  if(!data.length)body.append(node('p','有可复用的方法或已使用的技能时，这里会显示对应的子任务记录。','muted'));
+ }
+ if(tab==='context'){for(let cdata of data){let c=node('div',undefined,'context-card');c.append(node('h3',cdata.identity.name+' · '+(cdata.identity.id||'')),node('div',cdata.context_policy,'text'));let work=(cdata.personal_work&&cdata.personal_work.work)||[];c.append(node('small','个人工作记录 '+work.length+' 条 · 本群技能记录 '+cdata.skills.length+' 条','muted'));if(work.length){let pre=node('pre',work.slice(-6).map(w=>(w.task_id||'')+' · '+(w.status||'')+' · '+(w.description||w.group_title||'')).join('\n'));c.append(pre)}body.append(c)}if(!data.length)body.append(node('p','当前群还没有可展示的成员上下文。','muted'))}
  }catch(e){error(e)}finally{busy=false}}
 async function allMessages(group,id){let out=[],after=0;for(let i=0;i<20;i++){let page=await api(group?'messages':'direct_messages',group?{gid:id,after}:{chat_id:id,after});out.push(...page);if(page.length<500)break;after=page.at(-1).sequence}return out}
 async function allEvents(id){let out=[],after=0;for(let i=0;i<20;i++){let page=await api('events',{group_id:id,after});out.push(...page);if(page.length<500)break;after=page.at(-1).sequence}return out}

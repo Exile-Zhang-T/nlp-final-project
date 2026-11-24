@@ -41,22 +41,52 @@ def assembly_context(goal, catalog, records, pinned_checks):
     }
 
 
+def _check_destination(name, selected):
+    parts = PurePosixPath(name).parts
+    if (not parts or name != str(PurePosixPath(name)) or "\\" in name
+        or name.startswith("/") or any(p in {".", ".."} or
+        re.search(r'[<>:"|?*\x00-\x1f]', p) or p.endswith((".", " ")) or
+        p.split(".")[0].upper() in {"CON","PRN","AUX","NUL",*[f"COM{i}" for i in range(10)],*[f"LPT{i}" for i in range(10)]} for p in parts)):
+        raise ValueError("invalid project destination")
+    folded = name.casefold()
+    if any(folded == n.casefold() or folded.startswith(n.casefold()+"/") or n.casefold().startswith(folded+"/") for n in selected):
+        raise ValueError("project destination collision")
+
+
+def stage_review_project(workspace, prefix, upstream):
+    """Materialize the named inputs in their delivery layout, without guessing versions."""
+    replaced = {entry.get("replaces") for entry in upstream.values()}
+    named = {}
+    for ident, entry in upstream.items():
+        path = entry.get("project_path")
+        if ident in replaced or not path:
+            continue
+        if path in named and named[path]["sha256"] == entry["sha256"]:
+            continue
+        try:
+            _check_destination(path, named)
+        except ValueError as exc:
+            # Input snapshots remain individually accessible through the catalog.
+            return {"error": f"{path}: {exc}", "artifact_id": ident}
+        named[path] = entry
+    if not named:
+        return None
+    root = f"{prefix}/project"
+    for path, entry in named.items():
+        workspace.write(f"{root}/{path}", entry["content"])
+    return {"root": root, "files": list(named)}
+
+
 def assemble(root, proposal, catalog, sandbox_factory=DockerSandbox):
     loads(json.dumps(proposal), ASSEMBLY)
     selected = {}
     manifest = []
     for item in proposal["files"]:
         name = item["destination"]
-        parts = PurePosixPath(name).parts
-        if (not parts or name != str(PurePosixPath(name)) or "\\" in name
-            or name.startswith("/") or any(p in {".", ".."} or
-            re.search(r'[<>:"|?*\x00-\x1f]', p) or p.endswith((".", " ")) or
-            p.split(".")[0].upper() in {"CON","PRN","AUX","NUL",*[f"COM{i}" for i in range(10)],*[f"LPT{i}" for i in range(10)]} for p in parts)):
-            raise ValueError("invalid project destination")
-        folded = name.casefold()
-        if any(folded == n.casefold() or folded.startswith(n.casefold()+"/") or n.casefold().startswith(folded+"/") for n in selected):
-            raise ValueError("project destination collision")
+        _check_destination(name, selected)
         entry = catalog[item["artifact_id"]]
+        if entry.get("project_path") and entry["project_path"] != name:
+            raise ValueError(f"registered project path for {item['artifact_id']} is {entry['project_path']}")
         content = entry["content"]
         if hashlib.sha256(content.encode()).hexdigest() != entry["sha256"]:
             raise ValueError("artifact integrity failure")

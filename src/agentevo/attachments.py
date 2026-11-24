@@ -82,27 +82,26 @@ def prepare_evidence(
         return packed
     if type(chunk_chars) is not int or not 1<=chunk_chars<=REVIEW_CHUNK_CHARS:
         raise ValueError(f'chunk_chars must be between 1 and {REVIEW_CHUNK_CHARS}')
-    chunks=[
-        (ident, offset, text[offset:offset+chunk_chars])
-        for ident,text in packed['contents'].items()
-        for offset in range(0,len(text),chunk_chars)
-    ]
-    if len(chunks)>MAX_EVIDENCE_CHUNKS:
-        raise ValueError(
-            f'evidence needs more than {MAX_EVIDENCE_CHUNKS} review chunks'
-        )
-    notes=[]
-    total=len(chunks)
-    for index,(ident,offset,chunk) in enumerate(chunks,1):
-        notes.append({
-            'attachment':ident,
-            'offset':offset,
-            'end':offset+len(chunk),
-            'observations':summarize(ident,offset,chunk),
-        })
-        if on_progress is not None:
-            on_progress(index,total,ident,offset,offset+len(chunk))
-    result={'structure':packed['structure'],'attachment_reviews':notes,
-            'coverage':'Every attachment character was inspected in chunks. Use observations, flag unresolved issues; do not infer missing evidence.'}
-    if size(result)>budget: raise ValueError('review observations exceed context budget')
-    return result
+    # Keep short attachments verbatim for the final review. Summarize a whole
+    # attachment only while the mixed bundle still exceeds the context budget.
+    contents = packed["contents"]
+    notes = []
+    result = {
+        "structure": packed["structure"], "contents": contents, "attachment_reviews": notes,
+        "coverage": "Every attachment character is included verbatim or covered by a fragment review.",
+    }
+    for ident in sorted(contents, key=lambda key: len(contents[key]), reverse=True):
+        text = contents.pop(ident)
+        total = len(notes) + (len(text) + chunk_chars - 1) // chunk_chars
+        if total > MAX_EVIDENCE_CHUNKS:
+            raise ValueError(f"evidence needs more than {MAX_EVIDENCE_CHUNKS} review chunks")
+        for offset in range(0, len(text), chunk_chars):
+            chunk = text[offset:offset + chunk_chars]
+            end = offset + len(chunk)
+            notes.append({"attachment": ident, "offset": offset, "end": end,
+                          "observations": summarize(ident, offset, chunk)})
+            if on_progress is not None:
+                on_progress(len(notes), total, ident, offset, end)
+        if size(result) <= budget:
+            return result
+    raise ValueError("review observations exceed context budget")

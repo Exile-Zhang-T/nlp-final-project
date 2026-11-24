@@ -150,7 +150,8 @@ def test_same_person_remembers_own_work_across_groups_and_restart(tmp_path):
         for g in [a,b]:
             s._remember_work(g['id'],dict(agent='engineer',task_id='task_001',plan_version=1,status='success',review={'detail':'verified'},artifacts=[{'filename':g['title']+'.py'}]))
         context=s.identity_context('engineer',a['id'])
-        assert len(context['participation'])==2
+        assert context['active_group_id']==a['id']
+        assert 'Project B' not in json.dumps(context)
         assert 'Project B.py' not in json.dumps(context)
     with GroupService(tmp_path,model_factory=lambda *a:ScriptedLLM(['I worked on A and B.'])) as s:
         memory=s.agent_memory('engineer')

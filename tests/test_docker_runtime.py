@@ -59,6 +59,17 @@ def test_reuse_is_private_to_each_workspace(tmp_path, fake_pool):
         pool.run(["python"], workspace_root=a)
 
 
+def test_project_subdirectory_reuses_workspace_container(tmp_path, fake_pool):
+    pool, controls, executions = fake_pool
+    (tmp_path / "project").mkdir()
+    pool.run(["python", "-V"], workspace_root=tmp_path)
+    pool.run(["python", "-V"], workspace_root=tmp_path, cwd="project")
+    assert len([cmd for cmd in controls if cmd[0] == "run"]) == 1
+    assert executions[-1][0][2:4] == ["--workdir", "/workspace/project"]
+    with pytest.raises(SandboxError):
+        pool.run(["python", "-V"], workspace_root=tmp_path, cwd="..")
+
+
 def test_timeout_removes_only_affected_container_then_recreates(tmp_path, fake_pool, monkeypatch):
     pool, controls, _ = fake_pool
     a, b = tmp_path / "a", tmp_path / "b"

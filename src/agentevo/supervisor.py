@@ -1,28 +1,11 @@
-"""Super-agent coordination layer: fixed specialists plus task-scoped workers.
-
-This module deliberately sits *above* :class:`Scenario` rather than replacing
-any of its pieces. The team board, mailbox, room, memory federation and
-sandbox remain the source of truth. What this layer adds is:
-
-* a small set of fixed roles with explicit context policies;
-* blank worker agents that exist only for an assigned task;
-* promotion of verified task procedures into the team's shared skill store.
-
-The last point is the part that makes evolution visible. Distillation still
-mines repeated episodes; this layer also captures a *verified success* while
-the evidence is fresh, so another role can reuse the exact procedure instead
-of rediscovering it.
-"""
+"""Role profiles, group-scoped workers and deterministic collaboration demo."""
 
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Literal
 
-from .goals import GoalRun
 from .llm import Message
 from .memory import Recalled
 
@@ -201,166 +184,6 @@ class SuperTeam:
             )
             return name
         raise RuntimeError("worker capacity reached")
-
-    # -- shared assets -----------------------------------------------------
-    def promote_run(self, goal: str, run: GoalRun) -> list[dict]:
-        """Turn verified successes into shared skills and lessons.
-
-        Only tasks whose execution and review both succeeded are promoted.
-        Duplicate names/statements are skipped so repeated runs do not flood
-        retrieval slots.
-        """
-        created: list[dict] = []
-        shared = self.scenario.shared_memory
-        for row in run.plan.get("tasks", []):
-            record = run.tasks.get(row["id"], {})
-            if record.get("status") != "success":
-                continue
-            assignee = row["assignee"]
-            outputs = row.get("outputs") or row.get("deliverables") or ["deliverable"]
-            skill_name = _slug(f"{assignee}-{row['id']}-playbook")
-            episode = self._matching_episode(assignee, row["id"])
-            trace = (
-                " → ".join(
-                    f"{call.get('tool')}({', '.join(sorted((call.get('args') or {}).keys()))})"
-                    for call in episode.tool_calls
-                    if call.get("ok")
-                )
-                if episode is not None and episode.tool_calls
-                else "(no successful tool calls recorded)"
-            )
-            sample = ""
-            if episode is not None:
-                for path, content in list(episode.artifact_samples.items())[:1]:
-                    sample = f"\nObserved output sample ({path}): {content[:240].strip()}"
-            evidence = episode.episode_id if episode is not None else "run record"
-            body = (
-                f"When a goal has a task like: {row['description']}\n"
-                f"1. Read the assigned inputs and state the output contract.\n"
-                f"2. Observed successful tool sequence: {trace}.\n"
-                f"3. Produce: {', '.join(outputs)}.\n"
-                f"4. Verify against: {'; '.join(row['acceptance'])}.\n"
-                f"5. Leave the review evidence in the run directory."
-                f"{sample}\n"
-                f"Evidence: episode {evidence}; goal run {run.directory}."
-            )
-            known = {skill.name for skill in shared.skills()}
-            if skill_name not in known:
-                skill = shared.add_skill(
-                    skill_name,
-                    task_family="goal_task",
-                    body=body,
-                    agent_roles=(assignee,),
-                )
-                created.append(
-                    {
-                        "kind": "skill",
-                        "id": skill.skill_id,
-                        "name": skill.name,
-                        "agent": assignee,
-                        "task_id": row["id"],
-                    }
-                )
-            statement = (
-                f"For goal tasks like {row['id']} ({row['description'][:120]}), "
-                f"{assignee} succeeded by producing {', '.join(row['outputs'])} "
-                "and checking the stated acceptance criteria before reporting."
-            )
-            if not any(item.statement == statement for item in shared.lessons()):
-                lesson = shared.add_lesson(
-                    statement,
-                    task_family="goal_task",
-                    kind="success",
-                    derived_from=[row["id"]],
-                )
-                created.append(
-                    {
-                        "kind": "lesson",
-                        "id": lesson.lesson_id,
-                        "name": f"{row['id']} · verified pattern",
-                        "agent": assignee,
-                        "task_id": row["id"],
-                    }
-                )
-        return created
-
-    def _matching_episode(self, agent: str, task_id: str):
-        memory = self.scenario.memories.get(agent)
-        if memory is None:
-            return None
-        for episode in reversed(memory.episodes()):
-            if episode.task_id == task_id and episode.outcome == "success":
-                return episode
-        return None
-
-    def asset_view(self) -> dict:
-        shared = self.scenario.shared_memory
-        skills = [
-            {
-                **skill.as_dict(),
-                "body": skill.body,
-                "source_agents": list(skill.agent_roles),
-            }
-            for skill in shared.skills()
-        ]
-        lessons = [lesson.view() for lesson in shared.lessons()]
-        pending = self._pending_approvals()
-        return {
-            "skills": skills,
-            "lessons": lessons,
-            "pending": pending,
-            "totals": {
-                "skills": len(skills),
-                "lessons": len(lessons),
-                "pending": len(pending),
-                "shared_uses": sum(item["use_count"] for item in skills),
-            },
-        }
-
-    def record_asset_feedback(
-        self, kind: str, item_id: str, *, success: bool
-    ) -> dict:
-        """Record human feedback against a shared skill or lesson.
-
-        Retrieval itself never counts as use; this is the explicit signal that
-        a human actually judged the returned asset. Five negative judgments
-        retire the item under the memory layer's derived weight rule.
-        """
-        shared = self.scenario.shared_memory
-        if kind == "skill":
-            skill = shared.record_skill_outcome(item_id, success=success)
-            return {
-                "kind": "skill",
-                **skill.as_dict(),
-                "body": skill.body,
-            }
-        if kind == "lesson":
-            lesson = shared.record_feedback(item_id, success=success)
-            return {"kind": "lesson", **lesson.view()}
-        raise ValueError("kind must be skill or lesson")
-
-    def _pending_approvals(self) -> list[dict]:
-        path = Path(self.scenario.base_dir) / "human" / "capability-approvals.jsonl"
-        if not path.exists():
-            return []
-        rows: list[dict] = []
-        for line in path.read_text(encoding="utf-8").splitlines():
-            try:
-                item = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            proposal = item.get("proposal") or {}
-            rows.append(
-                {
-                    "name": proposal.get("skill") or proposal.get("agent") or "能力变更",
-                    "agent": proposal.get("agent"),
-                    "action": proposal.get("action"),
-                    "reason": proposal.get("reason"),
-                    "approved": bool(item.get("approved")),
-                    "answer": item.get("answer"),
-                }
-            )
-        return rows[-20:]
 
     # -- direct messages ---------------------------------------------------
     def dm_reply(self, agent_name: str, text: str, history: list[dict]) -> dict:
@@ -644,8 +467,3 @@ def _string_leaves(value: Any) -> list[str]:
     if isinstance(value, list):
         return [leaf for item in value for leaf in _string_leaves(item)]
     return []
-
-
-def _slug(text: str) -> str:
-    cleaned = re.sub(r"[^a-zA-Z0-9\u4e00-\u9fff]+", "-", text).strip("-").lower()
-    return cleaned[:72] or "reusable-skill"

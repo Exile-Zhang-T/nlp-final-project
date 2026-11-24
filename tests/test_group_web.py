@@ -55,8 +55,8 @@ def test_local_web_api_and_private_routes(tmp_path):
             assert saved['goal'] == 'Write a report' and saved['goal_source'] == msg['sequence']
             assert call('groups')[0]['id']==group['id']
             assert call('memory',dict(agent_id='engineer'))['participation'][0]['id']==group['id']
-            assert call('assets',dict(gid=group['id']))==[]
-            assert 'top2' in call('context',dict(gid=group['id'],agent_id='worker_1'))['context_policy']
+            assert call('group_skills',dict(gid=group['id']))==[]
+            assert '最多两项' in call('context',dict(gid=group['id'],agent_id='worker_1'))['context_policy']
             dm=call('open_direct',dict(agent_id='engineer'))
             assert dm['visibility']=='private'
             assert call('direct_messages',dict(chat_id=dm['id']))==[]

@@ -34,12 +34,20 @@ SA={'type':'array','items':S}
 def obj(props, required=(), extra=False):
     return {'type':'object','properties':props,'required':list(required),'additionalProperties':extra}
 REVIEW=obj({'passed':B,'detail':S,'needs_replan':B},['passed','detail'])
+# For an explicit audit, task acceptance and the publishability of its inputs
+# are independent decisions. An empty list records a clean audit.
+FINDINGS = {"type": "array", "maxItems": 32, "items": obj({
+    "artifact_id": S, "correction": {"type": "string", "minLength": 1, "maxLength": 1200},
+}, ["artifact_id", "correction"])}
+
+AUDIT_REVIEW = obj({**REVIEW["properties"], "blocking_findings": FINDINGS},
+                   ["passed", "detail", "blocking_findings"])
 ACTION={'oneOf':[obj({'thought':S,'tool':S,'args':{'type':'object'}},['tool','args']),obj({'thought':S,'final':S},['final'])]}
 TOOL_ARGS={
  'write_file':obj({'path':S,'content':S},['path','content']),
  'read_file':obj({'path':S},['path']), 'delete_file':obj({'path':S},['path']),
  'list_files':obj({'path':S}), 'search_files':obj({'pattern':S,'path':S},['pattern']),
- 'run_command':obj({'argv':{'type':'array','items':S,'minItems':1},'timeout':{'type':'number'}},['argv']),
+ 'run_command':obj({'cwd':S,'argv':{'type':'array','items':S,'minItems':1},'timeout':{'type':'number'}},['argv']),
  'run_python':{**obj({'code':S,'path':S}),'oneOf':[{'required':['code']},{'required':['path']}]},
  'web_search':obj({'query':S,'limit':{'type':'integer'}},['query']),
  'git':obj({'action':S,'message':S,'paths':SA},['action']),
@@ -55,11 +63,11 @@ DECISION=obj({'action':{'enum':['keep','replan','request_human','stop']},'reason
 
 TOOL_ARGS["read_message"] = obj({"message_id":S,"channel":{"enum":["room","private"]},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":8192}},["message_id"])
 
-TOOL_ARGS["submit_artifact"] = {**obj({"title":S,"path":S,"content":S,"upstream_id":S,"target":S,
+TOOL_ARGS["submit_artifact"] = {**obj({"title":S,"path":S,"content":S,"upstream_id":S,"target":S,"replaces":S,"blocking_findings":FINDINGS,
     "format":{"enum":["md","txt","py","json","csv","js","html","css","yaml","toml"]}},["title"]),
     "oneOf":[{"required":["path"]},{"required":["content"]},{"required":["upstream_id"]}]}
 TASK["properties"].update({
-    "key":S,"deliverables":SA,"managed":{"type":"boolean"},
+    "key":S,"review_of":SA,"corrects":S,"deliverables":SA,"input_artifact_ids":SA,"managed":{"type":"boolean"},
     "max_steps":{"type":"integer","minimum":1,"maximum":60},
     "deadline_sec":{"type":"integer","minimum":30,"maximum":3600},
     "context":obj({
