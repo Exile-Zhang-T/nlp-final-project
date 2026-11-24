@@ -1,54 +1,57 @@
-# AgentEvo — 5 分钟 presentation script
+# AgentEvo — Five-Minute Presentation Script
 
-## 已确认要求
+## Confirmed format
 
-- 每队 5 分钟，之后 30 秒切换。
-- 通常没有 Q&A。
-- 团队 presentation order：34 / 41。
-- 所有学生线下在教室出席；全体加入同一个 Zoom，由自己的电脑共享屏幕。
-- 助教会在轮到前三个 slot 时发 in-class task link。
-- in-class task 数据格式类似 Mid_Test，但不会涉及 web search；现场只需要展示结果。
+- Each team has five minutes, followed by 30 seconds for transition.
+- There is normally no Q&A.
+- Presentation order: 34 of 41.
+- All students attend in person in the classroom.
+- Every team joins the same Zoom meeting and shares its own screen.
+- The TA sends the in-class agent task link three presentation slots before our turn.
+- The in-class task format is similar to the mid-test and does not require web search.
 
-## Slide 1 — 封面（10 秒）
+## Slide 1 — Cover (10 seconds)
 
-> 我们做的是 AgentEvo，一个多智能体协作与可验证交付系统。今天用五分钟讲方法、mid-test、现场测试，以及我们最后学到的教训。
+> We built AgentEvo, a multi-agent collaboration system with verifiable delivery. In the next five minutes, I will cover our method, the mid-test results, the in-class evidence, and what we learned.
 
-## Slide 2 — 系统结构（55 秒）
+## Slide 2 — System flow (55 seconds)
 
-> 用户从工作台建群并发送目标。Lead 只决定任务图：负责人、依赖和验收条件。Host 验证 DAG、并发调度，并把上游的已验收 artifact 交给下游。每个 worker 在自己的 workspace 里调用工具；命令在 Docker 边界内执行。完成后，host 保存 artifact 快照、执行记录和依赖。只有 review 通过，项目才会被组装、运行 integration checks 并交付。模型负责判断，host 负责状态和交付。
+> A user creates a group and sends a goal from the workbench. The Lead proposes a task graph with owners, dependencies and acceptance criteria. The host validates the DAG, schedules ready tasks in parallel, and hands accepted upstream artifacts to downstream workers.
 
-## Slide 3 — 控制平面（55 秒）
+> Each worker calls tools inside its own workspace, and commands run inside a Docker boundary. When a task finishes, the host stores artifact snapshots, execution evidence and dependency information. Only after review passes does the framework assemble the final project, run integration checks and publish the delivery. The model makes judgments. The host owns state and delivery.
 
-> 三个接口最重要。执行侧，每个 agent 有独立 workspace，通信走群聊、私信和任务板。证据侧，artifact 是带 hash、revision 和来源的正式对象，不靠聊天里的文件名猜。修复侧，验收返回结构化 findings，失败任务会转化成带依赖的 repair task，修改后必须重新注册。原始验收标准不会被静默削弱。
+## Slide 3 — Control plane (55 seconds)
 
-## Slide 4 — Mid-test（60 秒）
+> Three interfaces matter most. Execution: every agent has an isolated workspace and context, and communication goes through group chat, direct messages and the task board. Evidence: an artifact is a formal object with a hash, revision and provenance, not a filename guessed from chat. Repair: reviews return stable acceptance IDs and structured findings. Failed checks create dependent repair tasks, and original acceptance criteria are never silently weakened.
 
-> 这里我不把不同条件混成一个漂亮数字。11 月 19 日的 HKGAI 结构优化运行把六个 Canvas task 全部跑通。换成 DeepSeek 后，最新三路首目标是 2/3：newsroom 和 securities 通过，software 仍卡在证据真实性。全修复链还暴露出 fact-check 没有真正应用到正文的问题。结论是：搜索已经不是主瓶颈，长任务闭合、引用一致性和预算才是。样本小，这不是完整 benchmark。
+## Slide 4 — Mid-test (60 seconds)
 
-## Slide 5 — In-class test（60 秒）
+> I will not merge different conditions into one attractive success rate. The HKGAI structural run on 19 November passed all six Canvas tasks. With DeepSeek, the latest three-way first-goal run passed two of three: newsroom and securities passed, while software still failed on evidence integrity. The full repair path also exposed fact-check corrections that were never applied to the published copy.
 
-> in-class task 开始后，我只看四个证据。第一，任务图是否按依赖执行；第二，worker 是否有真实命令和工具结果；第三，artifact 是否有 hash、revision 和 provenance；第四，AC review 与 integration 是否都通过。任何一步缺失，系统就报告 failure 或 needs_attention，不会因为 agent 说“完成”而算成功。
+> The main bottleneck is no longer search. It is task closure, citation consistency and budget control. These are small-sample runs, not a full benchmark.
 
-若 in-class run 正在运行：
+## Slide 5 — In-class test (60 seconds)
 
-> 现在显示的是这次 in-class run 的任务状态和已登记 artifact。我们先不打断它，继续看最终 gate。
+> The in-class task link arrives three slots before our turn. When the run starts, I will show four pieces of evidence.
 
-若 in-class run 已结束：
+> First, the task graph and dependencies. Second, the real command and tool results. Third, the artifact hash and revision. Fourth, the acceptance review, integration checks and final delivery.
 
-> 这次结果是 [PASS/FAIL]。对应证据在 [task graph / hash / integration / review]；如果失败，这里是系统报告的具体 finding，而不是隐藏成 partial success。
+> If any gate is missing, the result is failure or needs_attention. An agent saying it is done is not completion. If the link or API fails, I will switch to a saved run and explain the same four gates.
 
-## Slide 6 — Reflection（50 秒）
+## Slide 6 — Reflection (50 seconds)
 
-> 我们最初以为增加 agent 就会更强，但受控实验没有稳定收益。真正改变结果的是接口：结果写在聊天还是任务板、artifact 是否结构化、评分器是否一致、长任务是否被拆开。我们学到了三点：第一，agent 数量不是质量；第二，严格核验会抓出真实缺陷；第三，失败证据只有在 gate 很严格时才有价值。下一步不是盲目增加 agent，而是更细的 acceptance matrix 和确定性 repair checks。
+> We initially assumed that more agents would be better, but controlled experiments showed no stable gain. What changed outcomes was the interface: where results live, whether artifacts are structured, whether the scorer is consistent, and how long tasks are split.
 
-## 结束句（5 秒）
+> The system now records failures and repair paths, but its weaknesses remain task budgets, long model outputs and weak independence when every role uses the same base model. The next step is a finer acceptance matrix and deterministic repair checks, not more agents.
 
-> 这是我们的系统，也是我们认为多智能体真正有价值的地方：不是让更多模型聊天，而是让协作结果可验证、可追踪、可修复。
+## Closing sentence (5 seconds)
 
-## 现场前检查
+> The value of multi-agent systems is not more models chatting. It is collaboration that remains verifiable, traceable and repairable.
 
-1. 提前打开 `python harness/run_groups.py` 的工作台和浏览器。
-2. 确保 Docker Linux 引擎运行，镜像 `agentevo-sandbox:latest` 可用。
-3. 准备 DeepSeek 凭据；如果 API 不稳定，保留 `--backend hkgai` 或已保存的成功 run 作为对照。
-4. in-class link 到达后，目标消息发进群，按“开始任务”并保持任务动态可见。
-5. 不现场安装依赖，不临场改代码。
+## Pre-presentation checklist
+
+1. Open the workbench with `python harness/run_groups.py`.
+2. Keep Docker running and confirm the `agentevo-sandbox:latest` image exists.
+3. Keep the DeepSeek credential configured; retain a saved successful run as fallback.
+4. When the in-class task link arrives, send it to the group, start the task and keep task activity visible.
+5. Do not install dependencies or edit code during the presentation.

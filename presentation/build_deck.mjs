@@ -10,7 +10,7 @@ const BUILD_DIR = path.join(WORKSPACE, "presentation", "build");
 const PREVIEW_DIR = path.join(BUILD_DIR, "preview");
 const OUTPUT_DIR = path.join(WORKSPACE, "presentation", "out");
 const DRAFT = path.join(BUILD_DIR, "AgentEvo_NLP_5min_draft.pptx");
-const FINAL = path.join(OUTPUT_DIR, "AgentEvo_NLP_5min_2026-11-25_v2.pptx");
+const FINAL = path.join(OUTPUT_DIR, "AgentEvo_NLP_5min_2026-11-25_EN_v2.pptx");
 
 const FONT = "Hiragino Sans GB";
 const INK = "#10283A";
@@ -237,7 +237,7 @@ async function main() {
       color: WHITE,
       name: "deck-title",
     });
-    addText(slide, "多智能体协作与可验证交付", {
+    addText(slide, "Multi-agent collaboration with verifiable delivery", {
       left: 82,
       top: 272,
       width: 820,
@@ -266,7 +266,7 @@ async function main() {
       name: "date",
     });
     slide.speakerNotes.text =
-      "0:00–0:10。今天我讲 4 件事：方法、mid-test 结果、现场测试怎样读、以及我们踩过的坑。";
+      "0:00–0:10. I will cover four things: our method, the mid-test results, how to read the in-class run, and what we learned.";
     addPageNumber(slide, 1);
   }
 
@@ -274,18 +274,18 @@ async function main() {
   {
     const slide = addHeader(
       presentation,
-      "一次目标如何变成可运行交付",
+      "How a goal becomes a runnable delivery",
       "METHOD · SYSTEM DESIGN  ·  1 / 2",
-      "0:10–1:05。重点不是“有很多 agent”，而是每一段都有明确接口。用户从 workbench 建群并发目标；Lead 只产出任务图；scheduler 负责 DAG、依赖和并发；worker 在自己的 workspace 里用工具；host 记录 artifact 和执行证据；review 通过后才组装项目。模型负责判断，host 负责状态和交付。",
+      "0:10–1:05. The point is not that we have many agents. The point is that every handoff has an interface. A user creates a group and sends a goal in the workbench. The Lead proposes a task graph. The scheduler owns dependencies and concurrency. Workers use tools in private workspaces. The host records artifacts and execution evidence. Only after review does the project get assembled and delivered.",
     );
 
     const y = 218;
     const nodes = [
-      ["Web / Group", "目标、群聊、附件", 72],
-      ["Lead plan", "任务、依赖、验收", 294],
-      ["DAG scheduler", "并发与重规划", 516],
-      ["Worker loop", "工具、workspace", 738],
-      ["Review / deliver", "快照、集成、发布", 960],
+      ["Web / Group", "Goal, chat, files", 72],
+      ["Lead plan", "Tasks, dependencies, acceptance", 294],
+      ["DAG scheduler", "Concurrency and replans", 516],
+      ["Worker loop", "Tools and workspace", 738],
+      ["Review / deliver", "Snapshots, integration, release", 960],
     ];
     for (let i = 0; i < nodes.length; i += 1) {
       const [title, detail, left] = nodes[i];
@@ -339,9 +339,9 @@ async function main() {
   {
     const slide = addHeader(
       presentation,
-      "可靠性来自接口，而不是 agent 数量",
+      "Interfaces define reliability",
       "METHOD · CONTROL PLANE  ·  2 / 2",
-      "1:05–2:00。三组接口最关键。第一，隔离：每个 agent 有独立 workspace 和上下文，通信走群聊、私信和任务板。第二，证据：artifact 是带 hash 和 revision 的正式对象，不靠聊天里的文件名猜。第三，控制：验收按 AC ID 返回，失败 findings 变成有依赖的 repair task，原始验收集不会被静默削弱。",
+      "1:05–2:00. Three interfaces matter most. Execution: each agent has an isolated workspace and context, with group chat, direct messages and a task board. Evidence: artifacts are formal objects with hashes, revisions and provenance, not filenames guessed from chat. Repair: reviews return stable acceptance IDs and structured findings. Failed checks create dependent repair tasks, and original acceptance criteria are never silently weakened.",
     );
     const columns = [
       {
@@ -411,9 +411,9 @@ async function main() {
   {
     const slide = addHeader(
       presentation,
-      "Mid-test：瓶颈从搜索转向任务闭合",
+      "Mid-test: from search to task closure",
       "MID-TEST RESULTS",
-      "2:00–3:00。这里不给一个漂亮的单一成功率。11 月 19 日的 HKGAI 结构优化运行把六个 Canvas task 全部跑通。换成 DeepSeek 后，最新三路首目标是 2/3：newsroom 和 securities 通过，software 仍卡在证据真实性。全修复链还暴露 fact-check 未应用到正文的问题。结论是：搜索不是主瓶颈，任务闭合和证据一致性才是。样本小，不是完整 benchmark。",
+      "2:00–3:00. I will not merge different conditions into one attractive success rate. The HKGAI structural run on 19 November passed all six Canvas tasks. With DeepSeek, the latest three-way first-goal run passed two of three: newsroom and securities passed, while software still failed on evidence integrity. The full repair path also exposed fact-check corrections that were never applied to the published copy. Search is no longer the main bottleneck. Task closure, citation consistency and budget are. These are small-sample runs, not a full benchmark.",
     );
     const rows = [
       ["Run", "Result", "Key observation"],
@@ -501,9 +501,9 @@ async function main() {
   {
     const slide = addHeader(
       presentation,
-      "In-class test：四个证据必须同时存在",
+      "In-class test: four evidence gates",
       "IN-CLASS TEST RESULTS",
-      "3:00–4:00。现场任务链接会提前三个 slot 发给下一组。开始后我会直接展示：第一，task graph 是否按依赖运行；第二，worker 的真实命令输出；第三，artifact hash 与 revision；第四，AC review、integration 和最终 delivery。任何一步缺失，结果都按 failure 或 needs_attention 处理，不把“agent 说完成”当成完成。若链接或 API 有问题，我会切到已保存的同类运行并解释四个 gate。",
+      "3:00–4:00. The in-class task link arrives three slots before our turn. When the run starts, I will show four pieces of evidence: the task graph and dependencies, the real command and tool results, the artifact hash and revision, and the acceptance review plus integration and final delivery. If any gate is missing, the result is failure or needs_attention. An agent saying it is done is not completion. If the link or API fails, I will switch to a saved run and explain the same four gates.",
     );
     const stages = [
       ["01", "Task graph", "Dependencies and owners", TEAL_LIGHT, TEAL],
@@ -577,9 +577,9 @@ async function main() {
   {
     const slide = addHeader(
       presentation,
-      "Reflection：接口比 agent 数量更重要",
+      "Reflection: interfaces matter",
       "REFLECTION",
-      "4:00–5:00。我们最初以为增加 agent 就会更强，但受控实验没有稳定收益。真正改变结果的是接口：结果放聊天还是任务板、artifact 是否结构化、判分器是否一致、长任务怎样拆。现在系统的优势是能记录失败和修复路径，但弱点仍是任务预算、模型长输出和同模型独立性。下一步不是继续加 agent，而是更细的 acceptance matrix 和 deterministic repair checks。",
+      "4:00–5:00. We initially assumed that more agents would be better, but controlled experiments showed no stable gain. What changed outcomes was the interface: where results live, whether artifacts are structured, whether the scorer is consistent, and how long tasks are split. The system now records failures and repair paths, but its weaknesses remain task budgets, long model outputs and weak independence when every role uses the same base model. The next step is a finer acceptance matrix and deterministic repair checks, not more agents.",
     );
     const sections = [
       {
@@ -702,7 +702,7 @@ async function main() {
     requiredNativeTableOwnerSlides: [],
     fontPolicy: { basis: "design", families: [FONT] },
     verifyArtifactToolImport: true,
-    receiptPath: path.join(stagingDir, "AgentEvo_NLP_5min_v2.validation.json"),
+    receiptPath: path.join(stagingDir, "AgentEvo_NLP_5min_EN_v2.validation.json"),
   });
   console.log(JSON.stringify(result, null, 2));
 }
