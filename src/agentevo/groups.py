@@ -703,6 +703,7 @@ class GroupService:
                 db.execute('INSERT INTO messages(group_id,payload) VALUES (?,?)',(gid,json.dumps(payload,ensure_ascii=False)))
                 if goal:
                     self._record_goal(db,gid,source_id,goal.strip())
+                    db.execute("UPDATE groups SET state='created' WHERE id=? AND state IN ('success','failure','needs_attention')", (gid,))
                     db.execute("""UPDATE messages SET payload=json_set(payload,'$.is_task',1)
                                   WHERE group_id=? AND sequence=?""", (gid,source_id))
             self._event(gid,dict(kind='group_reply',agent_id=aid,reply_to=source_id))
@@ -849,7 +850,7 @@ class GroupService:
                 if state != 'created' or target != 'team' or file is not None:
                     raise ValueError('请在任务开始前向群聊发布文字任务')
                 payload['kind'] = 'task'
-            payload['can_set_goal'] = state == 'created' and (target == 'team' or (target == 'lead' and file is None))
+            payload['can_set_goal'] = state in {'created', 'success', 'failure', 'needs_attention'} and (target == 'team' or (target == 'lead' and file is None))
             if file is not None:
                 payload['file'] = self._save_chat_file(gid, file, db)
             cursor=db.execute('INSERT INTO messages(group_id,payload) VALUES (?,?)',(gid,json.dumps(payload,ensure_ascii=False)))

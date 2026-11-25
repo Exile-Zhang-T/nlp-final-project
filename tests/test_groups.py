@@ -286,3 +286,26 @@ def test_single_send_distinguishes_lead_tasks_from_conversation(tmp_path):
             _, future = service.send_group(gid, "Any updates?", mention=target)
             assert future.result(timeout=5)["sender"] == target
             assert service.get_group(gid)["goal"] == "Improve the report"
+
+
+def test_group_accepts_a_new_task_after_completion(tmp_path, monkeypatch):
+    class Lead(ScriptedLLM):
+        def complete(self, messages):
+            return json.dumps({"action": "task", "text": "Received"})
+    seen = []
+    def run(scenario, goal, **kwargs):
+        seen.append(goal)
+        return SimpleNamespace(outcome="success", directory=str(scenario.base_dir))
+    monkeypatch.setattr(Scenario, "run_goal", run)
+    with GroupService(tmp_path, model_factory=lambda *_: Lead([])) as service:
+        group = service.create_group()
+        gid = group["id"]
+        _, reply = service.send_group(gid, "First task")
+        reply.result(timeout=10)
+        service.start(gid).result(timeout=10)
+        _, reply = service.send_group(gid, "Second task")
+        reply.result(timeout=10)
+        assert service.get_group(gid)["state"] == "created"
+        service.start(gid).result(timeout=10)
+        assert seen == ["First task", "Second task"]
+        assert len([m for m in service.messages(gid) if m["sender"] == "human"]) == 2

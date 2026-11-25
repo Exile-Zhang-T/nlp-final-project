@@ -26,7 +26,7 @@ from dataclasses import dataclass, field, asdict
 from typing import Callable, Literal
 
 from . import diagnostics as diag
-from .errors import MalformedResponse, WorkspaceEscape
+from .errors import MalformedResponse, ModelUnavailable, WorkspaceEscape
 from .evolution import SAMPLE_LIMIT
 from .hitl import ApprovalPolicy, HumanChannel, Question
 from .llm import Action, LLM, Message, parse_action
@@ -164,6 +164,8 @@ class AgentResult:
     registry_skills: list[dict] = field(default_factory=list)
 
     private_skills: list[str] = field(default_factory=list)
+
+    model_unavailable: bool = False
 
     def as_episode(self, *, task_family: str, description: str) -> Episode:
         return Episode(
@@ -393,6 +395,7 @@ class Agent:
         questions_asked = 0
         answer = ""
         error: str | None = None
+        model_unavailable = False
         outcome: Outcome = "failure"
         score = 0.0
 
@@ -540,13 +543,15 @@ class Agent:
             error = f"workspace escape: {exc}"
         except Exception as exc:  # a tool or model failure must not kill the run
             diag.failure("agent_execution", exc, agent=self.name, task_id=task_id)
+            model_unavailable = isinstance(exc, ModelUnavailable)
             error = f"{type(exc).__name__}: {exc}"
 
         ok, score, detail = False, 0.0, ""
         try:
             if getattr(verify, "capture_execution", False):
                 verify.execution_evidence = [asdict(item) for item in invocations]
-            ok, score, detail = verify(self.workspace)
+            if not model_unavailable:
+                ok, score, detail = verify(self.workspace)
         except Exception as exc:
             diag.failure("agent_verification", exc, agent=self.name, task_id=task_id)
             detail = f"verification error: {exc}"
@@ -568,6 +573,7 @@ class Agent:
             recalled=recalled,
             invocations=invocations,
             error=error,
+            model_unavailable=model_unavailable,
             escape_attempts=self.workspace.escape_count,
             human_questions=questions_asked,
             sandbox_backend=getattr(self.sandbox, "name", "unknown"),

@@ -89,6 +89,10 @@ class LLMError(AgentEvoError):
     """Base class for model-call failures."""
 
 
+class ModelUnavailable(LLMError):
+    """A model request exhausted its transport retries."""
+
+
 class MalformedResponse(LLMError):
     """The model replied with something the caller could not parse."""
 

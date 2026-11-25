@@ -6,6 +6,7 @@ from dataclasses import asdict
 
 from . import diagnostics
 from .llm import Message
+from .model_transport import transient
 
 
 class GroupInterrupted(BaseException):
@@ -26,22 +27,6 @@ class Runtime:
     def check(self):
         if self.stop.is_set():
             raise GroupInterrupted('group execution interrupted')
-
-
-def transient(exc):
-    """Inspect wrapped transport errors; never retry authentication/schema failures."""
-    import httpx
-    seen = set()
-    while exc is not None and id(exc) not in seen:
-        seen.add(id(exc))
-        if isinstance(exc, httpx.HTTPStatusError):
-            return exc.response.status_code in {408, 429, 500, 502, 503, 504}
-        if isinstance(exc, (httpx.TransportError, ConnectionError, TimeoutError)):
-            return True
-        if isinstance(exc, OSError) and getattr(exc, 'winerror', None) in {10053, 10054, 10060}:
-            return True
-        exc = exc.__cause__ or exc.__context__
-    return False
 
 
 class RecoveringModel:

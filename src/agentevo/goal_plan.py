@@ -9,7 +9,12 @@ MAX_TASK_DEADLINE_SEC = 3_600
 MAX_TASK_ROOM_CHARS = 16_000
 MAX_TASK_MEMORY_TOP_K = 8
 REPAIR_MIN_STEPS = 30
-MAX_REPAIR_ADDITIONS = 2
+MAX_GRAPH_TASKS = 32
+
+
+def revision_capacity(max_tasks):
+    """Keep the opening plan small while allowing bounded later changes."""
+    return min(MAX_GRAPH_TASKS, max(12, max_tasks + 4))
 
 
 class PlanError(ValueError):

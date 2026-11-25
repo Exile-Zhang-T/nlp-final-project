@@ -132,3 +132,12 @@ def test_failed_review_does_not_publish_and_observer_cannot_change_result(tmp_pa
     assert result.tasks['task_001']['registered_artifacts']==[]
     assert json.loads((Path(result.directory)/'delivery/manifest.json').read_text())=={}
     assert list((Path(result.directory)/'registry').glob('**/artifact-*'))
+
+def test_conflicting_title_is_reported_before_a_snapshot_is_registered(tmp_path):
+    ws = Workspace("writer", tmp_path / "ws")
+    registry = ArtifactSession(tmp_path / "registry", ws, "draft", "writer", 1, {})
+    registry.submit("initial title", target="notes.md", content="v1")
+    with pytest.raises(ValueError, match="initial title"):
+        registry.submit("new title", target="NOTES.md", content="v2")
+    registry.submit("initial title", target="notes.md", content="v2")
+    assert registry.evidence() == {"notes.md": "v2"}

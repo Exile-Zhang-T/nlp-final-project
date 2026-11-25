@@ -3,7 +3,8 @@ import json
 import uuid
 import httpx
 from . import diagnostics as diag
-from .errors import LLMError, MalformedResponse
+from .errors import MalformedResponse
+from .model_transport import retry_transport
 from .protocol import TOOL_ARGS, S, obj, loads
 
 
@@ -35,7 +36,7 @@ def request(model, messages, **options):
             raise
         except Exception as exc:
             diag.failure('native_transport',exc,call_id=call_id,attempt=attempt+1)
-            if attempt==model.max_retries: raise LLMError(f'native request failed: {exc}') from exc
+            retry_transport(exc, attempt, model.max_retries, model.name)
 
 
 def structured(model,messages,schema):

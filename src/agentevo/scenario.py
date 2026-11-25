@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Iterable
 
 from .agent import Agent
+from .errors import DuplicateMember
 from .evolution import DEFAULT_TRIGGER_REPEATS, Evolver
 from .hitl import HumanChannel, RecordingChannel, UnavailableChannel
 from .llm import LLM, RuleLLM
@@ -284,7 +285,11 @@ def build_scenario(
         base / "team" / "team_log.jsonl",
         **({} if max_members is None else {"max_members": max_members}),
     )
-    team.add_member(LEAD_NAME, role="lead", skills=("planning", "delegation"))
+    try:
+        team.add_member(LEAD_NAME, role="lead", skills=("planning", "delegation"))
+    except DuplicateMember:
+        if clean:
+            raise
 
     teammate_specs = tuple((name, tuple(skills)) for name, skills in teammates)
     registry = WorkspaceRegistry(base / "workspaces")
@@ -327,7 +332,11 @@ def build_scenario(
     def create_member(name, skills):
         factory = llm_factory or (lambda _name: RuleLLM(make_responder(), name="mock"))
         model = factory(name)
-        team.add_member(name, role="teammate", skills=skills)
+        try:
+            team.add_member(name, role="teammate", skills=skills)
+        except DuplicateMember:
+            if clean:
+                raise
         room.join(name, role="teammate")
         workspace = registry.for_agent(name)
         memory = AgentMemory(name, base / "memory" / name)

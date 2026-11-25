@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sqlite3
 import sys
 import time
 from dataclasses import dataclass
@@ -21,6 +22,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from agentevo import HKGAILLM, Message, ScriptedChannel, build_scenario  # noqa: E402
 from agentevo.goals import ClarificationRequired  # noqa: E402
+from agentevo.skill_experience import Portfolio, SkillExperience  # noqa: E402
+from agentevo.skill_registry import load_registry, read_registry_files  # noqa: E402
 from agentevo.tools import DuckDuckGoBackend  # noqa: E402
 
 DEFAULT_MAX_TASKS = 3
@@ -152,6 +155,8 @@ def run_scenario(
     max_replans: int,
     review_context_chars: int,
     task_index: int | None,
+    skill_snapshot,
+    experience: SkillExperience,
 ) -> dict:
     lead_id = next(iter(spec.roles))
     team = [(name, (f"role:{name}",)) for name in spec.roles if name != lead_id]
@@ -179,6 +184,8 @@ def run_scenario(
         record_human_log=True,
         max_steps=max_steps,
         max_members=8,
+        skill_snapshot=skill_snapshot,
+        share_learning=False,
     )
     runs = []
     try:
@@ -196,6 +203,9 @@ def run_scenario(
             else [(task_index, spec.tasks[task_index - 1])]
         )
         for index, task in selected_tasks:
+            portfolios = experience.portfolios(skill_snapshot)
+            for name, agent in scenario.agents.items():
+                agent.portfolio = portfolios.get(f"{spec.name}:{name}", Portfolio())
             started = time.monotonic()
             print(f"\n=== {spec.name} / task {index} ===", flush=True)
             active_task = task
@@ -207,6 +217,9 @@ def run_scenario(
                         max_tasks=max_tasks,
                         max_replans=max_replans,
                         review_context_chars=review_context_chars,
+                        on_experience=lambda event: experience.record(
+                            spec.name, f"{spec.name}:{event['agent']}", event, skill_snapshot
+                        ),
                         on_event=lambda event: print(
                             f"[{event.get('kind')}] {event.get('message', '')[:220]}",
                             flush=True,
@@ -265,6 +278,10 @@ def main(argv=None) -> int:
         if not scenarios:
             parser.error("--only selected no scenarios")
     args.work_dir.mkdir(parents=True, exist_ok=True)
+    skill_snapshot = load_registry(read_registry_files(ROOT), commit="working-tree")
+    experience_path = args.work_dir / "skill_experience.sqlite3"
+    experience = SkillExperience(lambda: sqlite3.connect(experience_path, timeout=30))
+    print(f"SKILLS {len(skill_snapshot.skills)} registry entries; experience {experience_path}", flush=True)
     summary = []
     for spec in scenarios:
         result = run_scenario(
@@ -276,6 +293,8 @@ def main(argv=None) -> int:
             max_replans=args.max_replans,
             review_context_chars=args.review_context_chars,
             task_index=args.task_index,
+            skill_snapshot=skill_snapshot,
+            experience=experience,
         )
         summary.append(result)
     output = args.work_dir / "summary.json"

@@ -74,6 +74,10 @@ class ArtifactSession:
             filename = project_path or filename or previous["filename"]
         ident='artifact-'+uuid.uuid4().hex
         filename=filename or ident+'.'+format
+        for entry in self.selected():
+            if entry["filename"].casefold() == filename.casefold() and entry["title"] != title:
+                raise ValueError(f"{filename} already belongs to {entry['title']!r}; reuse that title "
+                                 "to revise it or provide a distinct target for a different file")
         revision=1+sum(e['title']==title for e in self.entries)
         relative=f'{self.task_id}/v{self.version}/{ident}/{filename}'
         self.store.write(relative,text)

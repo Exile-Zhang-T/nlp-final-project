@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Mapping, Protocol
 
+from .model_transport import retry_transport
 from .errors import LLMError, MalformedResponse, MissingAPIKey
 
 DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com"
@@ -176,7 +177,6 @@ class DeepSeekLLM:
             "Content-Type": "application/json",
         }
 
-        last_error: Exception | None = None
         for attempt in range(self.max_retries + 1):
             try:
                 response = httpx.post(
@@ -200,10 +200,8 @@ class DeepSeekLLM:
             except MalformedResponse:
                 raise
             except Exception as exc:  # network / HTTP errors
-                last_error = exc
-                if attempt >= self.max_retries:
-                    break
-        raise LLMError(f"{self.name} call failed after retries: {last_error}")
+                retry_transport(exc, attempt, self.max_retries, self.name)
+        raise LLMError(f"{self.name} request budget exhausted")
 
 
 @dataclass
@@ -320,7 +318,6 @@ class LocalLLM:
         }
         url = f"{self.base_url.rstrip('/')}/chat/completions"
 
-        last_error: Exception | None = None
         escalated = False
         for attempt in range(self.max_retries + 1):
             try:
@@ -363,10 +360,8 @@ class LocalLLM:
             except MalformedResponse:
                 raise
             except Exception as exc:
-                last_error = exc
-                if attempt >= self.max_retries:
-                    break
-        raise LLMError(f"local model call failed after retries: {last_error}")
+                retry_transport(exc, attempt, self.max_retries, self.name)
+        raise LLMError(f"{self.name} request budget exhausted")
 
 
 # ---------------------------------------------------------------------------

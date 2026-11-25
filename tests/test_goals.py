@@ -140,8 +140,8 @@ def test_assembly_checks_remain_fixed_across_project_repairs():
     assert pin_assembly_checks(later, pinned) == first["checks"]
 
 
-def test_repairs_get_a_small_bounded_overlay_beyond_initial_task_cap():
-    assert revision_capacity(3) == 5
+def test_revised_graph_has_room_for_multiple_repair_cycles():
+    assert revision_capacity(3) == 12
     assert revision_capacity(32) == 32
 
 
