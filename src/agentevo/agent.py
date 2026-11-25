@@ -152,6 +152,7 @@ class AgentResult:
     sandbox_backend: str = ""
     backend: str = ""
     step_budget: int = 0
+    steps_used: int = 0
     unread_messages: int = 0
     #: Characters of recalled experience injected into this run's prompt. The
     #: item count says whether memory fired; this says what it cost. Memory is
@@ -400,6 +401,7 @@ class Agent:
         native_fallback_used = False
         retries = 0
         questions_asked = 0
+        steps_used = 0
         answer = ""
         error: str | None = None
         outcome: Outcome = "failure"
@@ -410,6 +412,7 @@ class Agent:
                 if deadline_at is not None and self._clock() >= deadline_at:
                     error = f"deadline exceeded after {deadline_sec:g}s"
                     break
+                steps_used = step + 1
                 with self._span("model", task_id=task_id, family=task_family):
                     remaining = step_budget - step
                     reminders = []
@@ -690,6 +693,7 @@ class Agent:
             sandbox_backend=getattr(self.sandbox, "name", "unknown"),
             backend=getattr(self.llm, "name", "unknown"),
             step_budget=step_budget,
+            steps_used=steps_used,
             unread_messages=len(inbox),
             recall_chars=len(recalled_block),
             prompt_tokens=max(0, _usage_of(self.llm)[0] - usage_before[0]),

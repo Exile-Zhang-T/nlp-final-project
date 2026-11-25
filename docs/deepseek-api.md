@@ -15,6 +15,7 @@ disable thinking for fast tool execution.
 | Lead reasoning effort | `max` |
 | Worker thinking | `{"thinking": {"type": "disabled"}}` |
 | `DEEPSEEK_TIMEOUT_SECONDS` | Client default of 180 seconds |
+| Goal worker step ceiling | 200 shared across tasks; 60 default per task, 80 maximum |
 
 `deepseek.local.json` is untracked and must contain:
 

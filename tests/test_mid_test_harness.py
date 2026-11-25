@@ -5,7 +5,9 @@ from harness.run_mid_test import (
     DEFAULT_MAX_TASKS,
     ScenarioSpec,
     clarification_for,
+    load_scenarios,
     load_skill_snapshot,
+    parse_args,
     run_scenario,
 )
 from agentevo.skill_registry import load_registry
@@ -14,6 +16,92 @@ from tests.test_skill_registry import variant_files
 
 def test_mid_test_uses_a_small_task_closure():
     assert DEFAULT_MAX_TASKS == 3
+
+
+def test_mid_test_goal_budget_defaults_to_two_hundred_steps():
+    assert parse_args([]).max_steps == 200
+
+
+def test_load_scenarios_accepts_a_single_task_canvas_package(tmp_path):
+    package = tmp_path / "package8"
+    package.mkdir()
+    (package / "01_role_initialization(1).md").write_text(
+        "## Technical Lead (lead)\n\n```text\nLead prompt\n```\n",
+        encoding="utf-8",
+    )
+    (package / "02_task(1).md").write_text(
+        "```text\nBuild a lost-and-found log.\n```\n",
+        encoding="utf-8",
+    )
+
+    scenarios = load_scenarios(tmp_path)
+
+    assert len(scenarios) == 1
+    assert scenarios[0].roles == {"lead": "Lead prompt"}
+    assert scenarios[0].tasks == ("Build a lost-and-found log.",)
+
+
+def test_load_scenarios_accepts_the_package_directory_itself(tmp_path):
+    package = tmp_path / "package8"
+    package.mkdir()
+    (package / "01_role_initialization(1).md").write_text(
+        "## Technical Lead (lead)\n\n```text\nLead prompt\n```\n",
+        encoding="utf-8",
+    )
+    (package / "02_task(1).md").write_text(
+        "```text\nBuild a lost-and-found log.\n```\n",
+        encoding="utf-8",
+    )
+
+    scenarios = load_scenarios(package)
+
+    assert [scenario.name for scenario in scenarios] == ["package8"]
+
+
+def test_mid_test_forwards_goal_step_cap_to_run_goal(
+    tmp_path, monkeypatch
+):
+    seen = {}
+
+    class FakeScenario:
+        agents = {}
+
+        def run_goal(self, goal, **kwargs):
+            seen.update(kwargs)
+            return SimpleNamespace(
+                outcome="success",
+                directory=str(tmp_path / "goal"),
+                review={"passed": True},
+                tasks={},
+                plan={"tasks": []},
+            )
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr(
+        "harness.run_mid_test.build_scenario",
+        lambda *args, **kwargs: FakeScenario(),
+    )
+    spec = ScenarioSpec(
+        name="scenario",
+        roles={"lead": "Lead prompt", "dev": "Dev prompt"},
+        tasks=("Build it",),
+    )
+
+    run_scenario(
+        spec,
+        tmp_path / "scenario",
+        max_steps=200,
+        max_tasks=3,
+        parallel=1,
+        max_replans=0,
+        review_context_chars=10_000,
+        task_index=1,
+        llm_factory=lambda role: ScriptedLLM([]),
+    )
+
+    assert seen["goal_max_steps"] == 200
 
 
 def test_dashboard_clarification_uses_existing_room_system_assumptions():

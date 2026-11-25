@@ -17,6 +17,13 @@ from pathlib import PurePosixPath
 from .project import ASSEMBLY, assemble, assembly_context, publish
 from .artifacts import ArtifactSession
 from .attachments import TextStore, prepare_evidence
+from .budget import (
+    DEFAULT_GOAL_STEPS,
+    DEFAULT_TASK_STEPS,
+    MAX_GOAL_STEPS,
+    MAX_TASK_STEPS,
+    StepBudgetPool,
+)
 from . import diagnostics as diag
 from .protocol import REVIEW, PLAN, DECISION, loads as validate_json
 from .errors import MalformedResponse
@@ -30,7 +37,6 @@ from .tools import ToolRegistry
 from .workspace import Workspace
 
 
-MAX_TASK_STEPS = 60
 MIN_TASK_DEADLINE_SEC = 30
 MAX_TASK_DEADLINE_SEC = 3_600
 MAX_TASK_ROOM_CHARS = 16_000
@@ -687,6 +693,7 @@ class GoalRun:
     tasks: dict
     review: dict
     directory: str
+    budget: dict
 
     def as_dict(self):
         return vars(self)
@@ -709,6 +716,7 @@ def run_goal(scenario, goal, **kwargs):
 
 def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
              max_replans=2, review_context_chars=DEFAULT_REVIEW_CONTEXT_CHARS,
+             goal_max_steps=DEFAULT_GOAL_STEPS,
              on_event=None, on_experience=None):
     """Run one goal. Inputs are explicit name->text attachments, never host paths."""
     goal = _text(goal)
@@ -723,6 +731,14 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         raise ValueError(
             f"review_context_chars must be between 20000 and {MAX_REVIEW_CONTEXT_CHARS}"
         )
+    if (
+        type(goal_max_steps) is not int
+        or not 1 <= goal_max_steps <= MAX_GOAL_STEPS
+    ):
+        raise ValueError(
+            f"goal_max_steps must be between 1 and {MAX_GOAL_STEPS}"
+        )
+    budget = StepBudgetPool(goal_max_steps)
     inputs = dict(inputs or {})
     for name, content in inputs.items():
         _path(name)
@@ -777,7 +793,9 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         "Acceptance criteria must be specific and include execution evidence if requested. "
         "Describe deliverables by purpose, NOT filenames or manifests. The host generates task IDs "
         "and manages artifact registration/storage/delivery. Workers use submit_artifact. "
-        "You may set per-task runtime budgets: max_steps (1..60), "
+        "A shared goal budget caps total worker model steps; unused task steps "
+        "return to that pool. Omit max_steps to use 60; set 61..80 only for a "
+        "genuinely complex implementation or verification task. You may also set "
         "deadline_sec (30..3600), and context "
         "{\"room_chars\":0..16000, \"memory_top_k\":1..8}. "
         "Budget by task complexity and risk; do not inflate every task. Use more "
@@ -793,13 +811,14 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         '{"questions":[],"tasks":[{"key":"research","description":"...",'
         '"assignee":"existing name","assignment_reason":"...",'
         '"depends_on":[],"deliverables":["research findings"],"acceptance":["..."],'
-        '"max_steps":20,"deadline_sec":600,"context":'
+        '"max_steps":60,"deadline_sec":600,"context":'
         '{"room_chars":5000,"memory_top_k":3}}]}')
     planning_payload = {
         "goal": goal,
         "members": roster,
         "available_friends": available_friends(),
         "inputs": inputs,
+        "goal_step_cap": goal_max_steps,
     }
     if scenario.skill_snapshot is not None:
         planning_payload["shared_skills"] = scenario.skill_snapshot.catalog()
@@ -876,6 +895,12 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         )
     save("plan.json", {"goal": goal, "inputs": inputs, **plan})
     save("plan-v1.json", plan)
+    save("goal-budget.json", budget.snapshot())
+    emit(
+        "goal_budget_created",
+        f"Goal 共享步数上限为 {goal_max_steps}；任务完成后未用步数会自动回池。",
+        budget=budget.snapshot(),
+    )
     assignments = "; ".join(f"{r['id']} → {r['assignee']}" for r in plan["tasks"])
     emit("plan_created", f"计划 v1 已就绪，共 {len(plan['tasks'])} 个任务：{assignments}。",
          tasks=plan["tasks"])
@@ -992,6 +1017,32 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
 
     def execute_task(row):
         ident, name = row["id"], row["assignee"]
+        allocation = budget.allocate(row.get("max_steps", DEFAULT_TASK_STEPS))
+        if allocation == 0:
+            emit(
+                "goal_budget_exhausted",
+                f"Goal 的 {goal_max_steps} 步预算已用完，任务 {ident} 无法启动。",
+                task_id=ident,
+                budget=budget.snapshot(),
+            )
+            return {
+                "status": "failure",
+                "assignee": name,
+                "artifacts": {},
+                "review": {
+                    "passed": False,
+                    "detail": "goal step budget exhausted",
+                },
+                "error": "goal step budget exhausted",
+                "execution": [],
+                "provenance": {},
+                "registered_artifacts": [],
+                "registry_skills": [],
+                "feedback": "",
+                "version": version,
+                "step_budget": 0,
+            }
+        used_steps = 0
         agent = scenario.agents[name]
         prefix = f"goal_runs/{run_id}/v{version}/{ident}"
         output_paths = {p: f"{prefix}/outputs/{p}" for p in row["outputs"]}
@@ -1081,7 +1132,8 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                         "The host allocates storage and creates manifests; NEVER write submission.json or copy upstream files for packaging. "
                         "Only registered snapshots are submitted; re-register after changes. "
                         "Treat acceptance_matrix IDs as the finish checklist: each AC must be backed by "
-                        "actual output or execution evidence before finish_task. "
+                        "actual output or execution evidence before finish_task. Stop as soon as every "
+                        "criterion has evidence; unused steps return to the shared goal pool. "
                         "Check inexpensive measurable limits before submitting. For a finished text deliverable "
                         "that needs no local tool, submit its content and target directly. "
                         "Read dependencies from input_files, execute requested tests, then finish_task. "
@@ -1111,9 +1163,7 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                         "deliverable, including valid retry drafts using their path and target. "
                         "Only this attempt's submissions enter review."
                     )
-            run_options = {}
-            if "max_steps" in row:
-                run_options["max_steps"] = row["max_steps"]
+            run_options = {"max_steps": allocation}
             if "deadline_sec" in row:
                 run_options["deadline_sec"] = row["deadline_sec"]
             context = row.get("context") or {}
@@ -1123,6 +1173,10 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                 run_options["memory_top_k"] = context["memory_top_k"]
             result = agent.run(task_id=ident, task_family="goal_task", description=json.dumps(request,ensure_ascii=False),
                 verify=verify, use_memory=scenario.use_memory, board_task_id=board_id, **run_options)
+            used_steps = min(
+                allocation,
+                max(0, int(getattr(result, "steps_used", 0))),
+            )
             # A model can run out of its step loop after leaving complete,
             # review-passing artifacts. The review is the acceptance authority;
             # the loop-budget message alone must not force a second attempt.
@@ -1145,7 +1199,8 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
                     "registry_skills": getattr(result, "registry_skills", []),
                     **({"drafts": registry.selected()} if not success and row.get("managed") else {}),
                     "registry_skills": getattr(result, "registry_skills", []),
-                    "feedback": getattr(result, "answer", ""), "version": version}
+                    "feedback": getattr(result, "answer", ""), "version": version,
+                    "step_budget": allocation, "steps_used": used_steps}
         except Exception as exc:
             diag.failure("task_execution", exc, task_id=ident, agent=name, version=version)
             task = scenario.team.get_task(board_id)
@@ -1154,6 +1209,7 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
             return {"status": "failure", "assignee": name, "artifacts": {},
                     "error": f"execution failed: {type(exc).__name__}"}
         finally:
+            budget.refund(allocation, used=used_steps)
             agent.submit_artifact = None
             agent.tools = original_tools
             scenario.team.set_status(name, "idle")
@@ -1491,10 +1547,13 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         emit("project_delivered", f"@human 项目已通过集成检查与最终验收，交付目录：{project_path}。启动说明见 output/RUN.md。",
              project_directory=str(project_path), mentions=["human"])
     save("tasks.json", records)
+    budget_snapshot = budget.snapshot()
+    save("goal-budget.json", budget_snapshot)
     emit("goal_finished", "目标执行完成，验收通过。" if verdict["passed"] else "目标未通过整体验收，详见反馈记录。",
          passed=verdict["passed"],
-         replan_decisions=decisions + integration_decisions)
+         replan_decisions=decisions + integration_decisions,
+         budget=budget_snapshot)
     outcome = "needs_attention" if stopped else ("success" if verdict["passed"] else "failure")
-    result = GoalRun(outcome, plan, records, verdict, str(directory))
+    result = GoalRun(outcome, plan, records, verdict, str(directory), budget_snapshot)
     save("result.json", result.as_dict())
     return result

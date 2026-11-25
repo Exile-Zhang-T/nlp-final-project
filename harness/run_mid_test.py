@@ -22,12 +22,13 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from agentevo import (  # noqa: E402
     HKGAILLM,
-    Message,
+    RolePrefixedLLM,
     ScriptedChannel,
     build_scenario,
     deepseek_llm_for_role,
 )
 from agentevo.goals import ClarificationRequired  # noqa: E402
+from agentevo.budget import DEFAULT_GOAL_STEPS, DEFAULT_TASK_STEPS  # noqa: E402
 from agentevo.deepseek_research import (  # noqa: E402
     DeepSeekFetchBackend,
     DeepSeekSearchBackend,
@@ -43,6 +44,9 @@ ROLE_BLOCK = re.compile(
     re.MULTILINE | re.DOTALL,
 )
 TASK_BLOCK = re.compile(r"```text\n(.*?)\n```", re.DOTALL)
+TASK_FILE = re.compile(
+    r"^\d+_task(?:(?:_|\()(?P<number>\d+)\)?)?\.md$"
+)
 
 ASSUMPTIONS = {
     "room usage": (
@@ -96,46 +100,30 @@ def clarification_for(task: str) -> str:
 class ScenarioSpec:
     name: str
     roles: dict[str, str]
-    tasks: tuple[str, str]
-
-
-class RolePrefixedLLM:
-    """Apply a role prompt to every lead call, including native tool calls."""
-
-    def __init__(self, inner, prompt: str):
-        self.inner = inner
-        self.prompt = prompt.strip()
-
-    def __getattr__(self, name):
-        return getattr(self.inner, name)
-
-    def _with_role(self, messages: list[Message]) -> list[Message]:
-        if messages and messages[0].role == "system":
-            return [
-                Message("system", f"{self.prompt}\n\n{messages[0].content}"),
-                *messages[1:],
-            ]
-        return [Message("system", self.prompt), *messages]
-
-    def complete(self, messages):
-        return self.inner.complete(self._with_role(messages))
-
-    def complete_structured(self, messages, schema):
-        return self.inner.complete_structured(self._with_role(messages), schema)
-
-    def complete_action(self, messages, registry):
-        return self.inner.complete_action(self._with_role(messages), registry)
+    tasks: tuple[str, ...]
 
 
 def load_scenarios(root: Path) -> list[ScenarioSpec]:
     scenarios = []
-    for directory in sorted(root.iterdir()):
+    candidates = (
+        [root]
+        if any(root.glob("01_role_initialization*.md"))
+        else sorted(path for path in root.iterdir() if path.is_dir())
+    )
+    for directory in candidates:
         if not directory.is_dir() or directory.name == "__MACOSX":
             continue
-        role_file = directory / "01_role_initialization.md"
-        task_files = [directory / "02_task_1.md", directory / "03_task_2.md"]
-        if not role_file.exists() or not all(path.exists() for path in task_files):
+        role_files = sorted(directory.glob("01_role_initialization*.md"))
+        numbered_tasks = []
+        for path in directory.iterdir():
+            match = TASK_FILE.fullmatch(path.name)
+            if match:
+                numbered_tasks.append((int(match.group("number") or 1), path))
+        numbered_tasks.sort()
+        task_files = [path for _, path in numbered_tasks]
+        if not role_files or not task_files:
             continue
+        role_file = role_files[0]
         roles = {
             match.group(1): match.group(2).strip()
             for match in ROLE_BLOCK.finditer(role_file.read_text(encoding="utf-8"))
@@ -232,7 +220,7 @@ def run_scenario(
         allow_network=search is not None or fetch is not None,
         allow_git_push=False,
         record_human_log=True,
-        max_steps=max_steps,
+        max_steps=DEFAULT_TASK_STEPS,
         max_members=8,
         skill_snapshot=skill_snapshot,
     )
@@ -263,6 +251,7 @@ def run_scenario(
                         max_tasks=max_tasks,
                         max_replans=max_replans,
                         review_context_chars=review_context_chars,
+                        goal_max_steps=max_steps,
                         on_event=lambda event: print(
                             f"[{event.get('kind')}] {event.get('message', '')[:220]}",
                             flush=True,
@@ -316,12 +305,17 @@ def run_scenario(
     }
 
 
-def main(argv=None) -> int:
+def build_parser():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--test-root", type=Path, default=ROOT / "test_sets" / "Mid_Test")
     parser.add_argument("--work-dir", type=Path, default=ROOT / ".eval-work" / "mid-test")
     parser.add_argument("--only", type=int, action="append", help="scenario number to run (repeatable)")
-    parser.add_argument("--max-steps", type=int, default=20)
+    parser.add_argument(
+        "--max-steps",
+        type=int,
+        default=DEFAULT_GOAL_STEPS,
+        help="goal-wide worker model-step ceiling (default: 200)",
+    )
     parser.add_argument("--max-tasks", type=int, default=DEFAULT_MAX_TASKS)
     parser.add_argument("--parallel", type=int, default=3)
     parser.add_argument("--max-replans", type=int, default=2)
@@ -342,7 +336,16 @@ def main(argv=None) -> int:
         type=Path,
         help="Skill registry root for --skills (defaults to this repository)",
     )
-    args = parser.parse_args(argv)
+    return parser
+
+
+def parse_args(argv=None):
+    return build_parser().parse_args(argv)
+
+
+def main(argv=None) -> int:
+    parser = build_parser()
+    args = parse_args(argv)
     scenarios = load_scenarios(args.test_root)
     if args.only:
         scenarios = [spec for index, spec in enumerate(scenarios, 1) if index in args.only]

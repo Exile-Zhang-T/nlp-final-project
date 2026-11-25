@@ -16,13 +16,19 @@ import sqlite3
 import uuid
 
 from .scenario import DEFAULT_TEAMMATES, build_scenario
+from .budget import DEFAULT_GOAL_STEPS, DEFAULT_TASK_STEPS
 from .supervisor import SuperTeam
 from .hitl import Answer, Question
 from .goals import ClarificationRequired
 from .attachments import TextStore
 from .chat_files import discuss_files, file_fields, message_files, prepare_uploads
 from .recovery import Runtime, RecoveringModel, GroupInterrupted
-from .llm import HKGAILLM, Message, deepseek_llm_for_role
+from .llm import (
+    HKGAILLM,
+    Message,
+    RolePrefixedLLM,
+    deepseek_llm_for_role,
+)
 from .protocol import obj, S, loads
 from .diagnostics import complete, Diagnostics
 from .skill_registry import SkillFeedbackStore
@@ -138,6 +144,47 @@ class GroupService:
     def list_agents(self):
         with self._connect() as db:
             return [json.loads(r[0]) for r in db.execute('SELECT profile FROM agents ORDER BY id')]
+
+    def seed_test_roles(self, roles):
+        """Install a Canvas scenario's role prompts for page-created groups."""
+        if not isinstance(roles, dict) or len(roles) < 2:
+            raise ValueError("test roles must contain a lead and at least one teammate")
+        items = [(str(name).strip(), str(prompt).strip()) for name, prompt in roles.items()]
+        if any(not name or not prompt for name, prompt in items):
+            raise ValueError("test role names and prompts must be nonempty")
+        lead_id, lead_prompt = items[0]
+        profiles = [
+            {
+                "id": "lead",
+                "name": "lead",
+                "skills": ["planning", "delegation"],
+                "relationship": "friend",
+                "procedure": "",
+                "persona": lead_prompt,
+                "test_role": lead_id,
+            }
+        ]
+        profiles.extend(
+            {
+                "id": name,
+                "name": name,
+                "skills": [f"role:{name}"],
+                "relationship": "friend",
+                "procedure": "",
+                "persona": prompt,
+                "test_role": name,
+            }
+            for name, prompt in items[1:]
+        )
+        with self._connect() as db:
+            db.executemany(
+                "INSERT OR REPLACE INTO agents(id,profile) VALUES (?,?)",
+                [
+                    (profile["id"], json.dumps(profile, ensure_ascii=False))
+                    for profile in profiles
+                ],
+            )
+        return profiles
 
     @staticmethod
     def _group_view(data, state):
@@ -321,7 +368,7 @@ class GroupService:
         # work, and the planner does not need a micro-task per tool call.
         options.setdefault('max_tasks', 6)
         options.setdefault('review_context_chars', 160_000)
-        max_steps=options.pop('max_steps',20)
+        goal_max_steps=options.pop('max_steps',DEFAULT_GOAL_STEPS)
         def model(aid):
             inner=self.model_factory(gid,aid)
             if hasattr(inner,'max_retries'): inner.max_retries=0
@@ -345,11 +392,14 @@ class GroupService:
                 return
             self._state(gid, 'running')
             lead=model('lead')
+            lead_prompt = str(group['lead'].get('persona') or '').strip()
+            if lead_prompt:
+                lead = RolePrefixedLLM(lead, lead_prompt)
             profiles={p['name']:p for p in group['members']}
             with build_scenario(self._group_path(gid),clean=False,
                 teammates=[(p['name'],p['skills']) for p in group['members']],
                 llm_factory=lambda name:model(profiles[name]['id']),
-                lead_llm=lead,human=self.human_factory(gid),max_steps=max_steps,
+                lead_llm=lead,human=self.human_factory(gid),max_steps=DEFAULT_TASK_STEPS,
                 with_web_tools=self.search is not None or self.fetch is not None,
                 search=self.search,fetch=self.fetch,
                 allow_network=self.search is not None or self.fetch is not None,
@@ -364,6 +414,14 @@ class GroupService:
                     agent = scenario.agents[name]
                     aid = profile['id']
                     agent.read_human_message = lambda mid,offset,limit,file_id=None:self.read_human_message(gid,aid,mid,offset,limit,file_id)
+                    persona = str(profile.get('persona') or '').strip()
+                    if persona:
+                        agent.system_note = (
+                            "## Assigned role\n"
+                            + persona
+                            + "\n\n"
+                            + (agent.system_note or "")
+                        ).strip()
                     agent.system_note += '\nStable identity: ' + json.dumps(self.identity_context(aid,gid),ensure_ascii=False)
                     if profile.get('procedure'):
                         agent.system_note += '\n' + profile['procedure']
@@ -408,6 +466,7 @@ class GroupService:
                 for clarification_round in range(4):
                     try:
                         result=scenario.run_goal(goal,inputs=inputs,
+                            goal_max_steps=goal_max_steps,
                             on_event=lambda e:self._event(gid,e),
                             on_experience=lambda e:self._remember_work(gid,e),**options)
                         break

@@ -140,6 +140,52 @@ python harness/run_groups.py
 - [`harness/run_groups.py`](../harness/run_groups.py:59)
 - [`GroupService`](../src/agentevo/groups.py:32)
 
+### 现场演示 Mid_Test
+
+真实工作台：
+
+```bash
+python harness/run_groups.py \
+  --mid-test-scenario 1 \
+  --mid-test-task 1 \
+  --root .agentevo/showcase-mid-s1
+```
+
+这条命令会做四件事：
+
+1. 从 `test_sets/Mid_Test` 读取场景 1 的角色 prompt；
+2. 把 Technical Lead 的 prompt 注入页面固定的 `lead` 身份；
+3. 把 `dev`、`qa`、`release` 安装为可选成员；
+4. 创建一个已经包含 Task 1 的待启动群。
+
+页面中只需要选择该群并点“开始任务”。演示时依次查看：
+
+| Page | What to show |
+|---|---|
+| 任务动态 | Lead 拆分任务、依赖、负责人、复核和重规划 |
+| 群文件 | 输入、工具日志、中间产物和最终项目 |
+| 待确认 | Agent 是否真的向人类询问关键假设 |
+| 共享资产 | 成功任务被提炼出的 Skill 和 lesson |
+| 上下文 | 每个身份实际携带的上下文策略与历史记录 |
+
+没有模型凭据时，在命令后加 `--demo`，界面和协作流程可演示，但模型输出是确定性替身。
+
+### 步数预算
+
+系统不再把一个固定的 20 步预算同时套给所有任务：
+
+| 层级 | 默认值 | 行为 |
+|---|---:|---|
+| Goal 共享硬上限 | 200 | 所有 Worker 任务与修复共用 |
+| 普通任务 | 60 | Lead 可省略 `max_steps` |
+| 复杂实现/验证 | 最高 80 | 仅在任务确实复杂时设置 |
+
+任务通过验收后立即停止，剩余步数退回 Goal 预算池。预算耗尽只意味着 Goal 无法
+继续启动后续任务，不会把未完成结果误报成成功。no-progress、任务 deadline、
+web search/Fetch 和输出分块限制仍然独立生效。
+
+页面群只能安全启动一次，不能把 Canvas 的 Task 1 和 Task 2 当作同一群的连续轮次。完整两任务测评应由 `harness/run_mid_test.py` 在同一 Scenario 中运行；页面用于展示执行过程和检查其状态。
+
 ### Layer 2 — Shared and private communication
 
 系统有四种通信路径：

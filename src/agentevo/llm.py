@@ -216,6 +216,42 @@ class ScriptedLLM:
         return self._replies.pop(0)
 
 
+class RolePrefixedLLM:
+    """Apply one role instruction to every model call through a backend."""
+
+    def __init__(self, inner, prompt: str):
+        self.inner = inner
+        self.prompt = prompt.strip()
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+    def _with_role(self, messages: list[Message]) -> list[Message]:
+        if messages and messages[0].role == "system":
+            return [
+                Message(
+                    "system",
+                    f"{self.prompt}\n\n{messages[0].content}",
+                    messages[0].reasoning_content,
+                ),
+                *messages[1:],
+            ]
+        return [Message("system", self.prompt), *messages]
+
+    def complete(self, messages):
+        return self.inner.complete(self._with_role(messages))
+
+    def complete_structured(self, messages, schema):
+        if not hasattr(self.inner, "complete_structured"):
+            return self.complete(messages)
+        return self.inner.complete_structured(self._with_role(messages), schema)
+
+    def complete_action(self, messages, registry):
+        if not hasattr(self.inner, "complete_action"):
+            return self.complete(messages)
+        return self.inner.complete_action(self._with_role(messages), registry)
+
+
 class RuleLLM:
     """Derives a reply from the conversation via a caller-supplied function.
 

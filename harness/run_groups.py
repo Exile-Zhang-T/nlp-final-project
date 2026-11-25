@@ -4,7 +4,9 @@ import json
 from pathlib import Path
 import sys
 import webbrowser
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'src'))
+sys.path.insert(0, str(ROOT))
 from agentevo.groups import GroupService
 from agentevo.web import make_server
 from agentevo.llm import (
@@ -28,6 +30,25 @@ def build_parser():
     parser.add_argument('--model',help='worker model override')
     parser.add_argument('--lead-model',help='Lead model override')
     parser.add_argument('--requests',type=Path,help='optional JSON array of initial groups')
+    parser.add_argument(
+        '--mid-test-scenario',
+        type=int,
+        choices=(1, 2, 3),
+        help='prepare a page group with one Canvas Mid_Test scenario',
+    )
+    parser.add_argument(
+        '--mid-test-task',
+        type=int,
+        choices=(1, 2),
+        default=1,
+        help='task to preload with --mid-test-scenario (default: 1)',
+    )
+    parser.add_argument(
+        '--mid-test-root',
+        type=Path,
+        default=ROOT / 'test_sets' / 'Mid_Test',
+        help='Canvas Mid_Test directory',
+    )
     parser.add_argument('--skills-remote',default='origin')
     parser.add_argument('--skills-branch',default='main')
     parser.add_argument(
@@ -56,6 +77,27 @@ def make_skill_sync(args):
     return manager
 
 
+def prepare_mid_test_group(service, scenario_number, task_number=1, test_root=None):
+    """Seed one Canvas scenario and preload its requested task into a page group."""
+    from harness.run_mid_test import load_scenarios
+
+    scenarios = load_scenarios(Path(test_root or ROOT / 'test_sets' / 'Mid_Test'))
+    if scenario_number < 1 or scenario_number > len(scenarios):
+        raise ValueError(f'scenario must be between 1 and {len(scenarios)}')
+    spec = scenarios[scenario_number - 1]
+    if task_number < 1 or task_number > len(spec.tasks):
+        raise ValueError(f'task must be between 1 and {len(spec.tasks)}')
+    service.seed_test_roles(spec.roles)
+    lead_role = next(iter(spec.roles))
+    members = [name for name in spec.roles if name != lead_role]
+    group = service.create_group(
+        title=f'Mid_Test {scenario_number} · Task {task_number}',
+        members=members,
+    )
+    service.publish_task(group['id'], spec.tasks[task_number - 1])
+    return service.get_group(group['id'])
+
+
 def main(argv=None):
     parser=build_parser()
     args=parser.parse_args(argv)
@@ -79,6 +121,14 @@ def main(argv=None):
             return HKGAILLM(model=model or '')
     skill_sync=make_skill_sync(args)
     with GroupService(args.root,max_groups=args.concurrent_groups,model_factory=model_factory,skill_sync=skill_sync) as service:
+        prepared = None
+        if args.mid_test_scenario:
+            prepared = prepare_mid_test_group(
+                service,
+                args.mid_test_scenario,
+                args.mid_test_task,
+                args.mid_test_root,
+            )
         server=make_server(service,args.port)
         if args.requests:
             requests=json.loads(args.requests.read_text(encoding='utf-8-sig'))
@@ -92,6 +142,12 @@ def main(argv=None):
                 service.start(group['id'])
         url=f'http://127.0.0.1:{server.server_port}/'
         print(f'Open workbench: {url}\nData: {service.root}\nCtrl+C stops the service.',flush=True)
+        if prepared is not None:
+            print(
+                f'Mid_Test ready: {prepared["title"]} ({prepared["id"]})\n'
+                'Select this group in the page, then click "开始任务".',
+                flush=True,
+            )
         if not args.no_browser:webbrowser.open(url)
         try:server.serve_forever()
         except KeyboardInterrupt:pass

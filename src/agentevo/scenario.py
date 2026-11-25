@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Iterable
 
 from .agent import Agent
+from .budget import DEFAULT_TASK_STEPS
 from .evolution import DEFAULT_TRIGGER_REPEATS, Evolver
 from .hitl import HumanChannel, RecordingChannel, UnavailableChannel
 from .llm import LLM, RuleLLM
@@ -228,7 +229,7 @@ def build_scenario(
     llm_factory: Callable[[str], LLM] | None = None,
     lead_llm: LLM | None = None,
     evolver_llm: LLM | None = None,
-    max_steps: int = 12,
+    max_steps: int = DEFAULT_TASK_STEPS,
     clean: bool = True,
     sandbox: str | Sandbox = "docker",
     human: HumanChannel | None = None,

@@ -166,6 +166,7 @@ def test_per_task_step_budget_can_raise_the_agent_default(tmp_path: Path) -> Non
     )
     assert result.outcome == "success"
     assert result.step_budget == 2
+    assert result.steps_used == 2
 
 
 def test_task_deadline_stops_before_a_tool_call_after_a_slow_model(tmp_path: Path) -> None:

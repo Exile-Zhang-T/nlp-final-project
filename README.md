@@ -16,6 +16,47 @@ python harness/run_groups.py
 
 终端打印实际地址并打开本机网页。默认自动分配端口，`--root` 可指定数据目录，`--concurrent-groups` 默认是 4。工作台默认使用 DeepSeek `deepseek-flash`：Lead 开启最高档 thinking（`reasoning_effort=max`），Worker 显式关闭 thinking；`--backend hkgai` 可切回课程网关，`--demo` 使用确定性模型。DeepSeek Search/Fetch 在宿主执行，Docker 保持无网络；连续低信息工具调用会触发 no-progress 停止。主机负责模型调用，成员命令在各自工作区对应的 Linux 容器里运行。[模型配置](docs/deepseek-api.md) · [容器边界与超时](docs/docker-runtime.md)
 
+默认每个 Goal 共享 **200 个 Worker model steps**。普通任务从 60 步开始，
+复杂实现或验证任务最多可声明 80 步；任务验收通过后立即结束，未使用步数退回
+Goal 预算池，供后续依赖或修复任务使用。200 是安全上限，不是每个 Agent 都拥有
+200 步；30 分钟级的任务 deadline、no-progress 停止和工具级搜索/Fetch 上限仍然
+生效。
+
+### 在页面演示 Mid_Test
+
+下面的命令会读取 Canvas 场景中的真实角色 prompt，创建对应群，并把指定任务预填到群里。启动后在工作台左侧点选 `Mid_Test 1 · Task 1`，检查四位成员，再点“开始任务”。
+
+```shell
+python harness/run_groups.py \
+  --mid-test-scenario 1 \
+  --mid-test-task 1 \
+  --root .agentevo/showcase-mid-s1
+```
+
+`--mid-test-scenario` 可取 1、2、3，分别对应软件开发、新闻编辑部和证券基金团队。`--mid-test-task` 可取 1 或 2。任务运行时可查看“任务动态”“群文件”“待确认”“共享资产”和“上下文”页。没有 API 或需要提前彩排时加 `--demo`。
+
+页面群当前只能安全启动一次，因此它适合课堂展示一个任务。Canvas 要求 Task 1 和 Task 2 在同一个团队及其上下文中连续执行，完整测评应使用：
+
+```shell
+python harness/run_mid_test.py \
+  --only 1 \
+  --work-dir .eval-work/ui-mid-s1 \
+  --parallel 1
+```
+
+结果摘要位于 `.eval-work/ui-mid-s1/summary.json`，每道任务的计划、审阅、项目文件和交付物位于各自的 `metrics/goals/<run-id>/`。
+
+`--max-steps` 现在表示整个 Goal 的共享预算，而不是每个任务各自的上限。新的
+单任务 Canvas package 也可以直接作为 `--test-root`；例如：
+
+```shell
+python harness/run_mid_test.py \
+  --test-root /path/to/package8 \
+  --work-dir .eval-work/package8 \
+  --max-steps 200 \
+  --parallel 1
+```
+
 ## 共享 Capability Skill 库
 
 `skills/` 保存经过审阅、可跨任务复用的 Capability Skill。为 DeepSeek 运行时

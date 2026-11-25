@@ -4,7 +4,7 @@ from threading import Barrier, Event
 from types import SimpleNamespace
 import pytest
 from agentevo.groups import GroupService
-from agentevo.llm import ScriptedLLM
+from agentevo.llm import Message, RolePrefixedLLM, ScriptedLLM
 from agentevo.scenario import Scenario
 
 
@@ -69,6 +69,71 @@ def test_group_defaults_use_flash_with_role_specific_thinking(
             "reasoning_effort": "",
         },
     ]
+
+
+def test_seeded_mid_test_roles_can_be_selected_for_a_page_group(tmp_path):
+    roles = {
+        "dev": "You are the technical lead of a software team.",
+        "qa": "You are the test engineer.",
+        "release": "You are the release manager.",
+    }
+    with GroupService(
+        tmp_path,
+        model_factory=lambda *_: ScriptedLLM([]),
+    ) as service:
+        service.seed_test_roles(roles)
+        group = service.create_group(
+            title="Mid_Test scenario 1",
+            members=["qa", "release"],
+        )
+        assert group["lead"]["persona"] == roles["dev"]
+        assert [member["id"] for member in group["members"]] == ["qa", "release"]
+        assert group["members"][0]["persona"] == roles["qa"]
+        assert group["members"][1]["persona"] == roles["release"]
+
+
+def test_page_group_uses_seeded_mid_test_role_for_lead(
+    tmp_path, monkeypatch
+):
+    import agentevo.groups as groups_module
+
+    seen = {}
+    models = {}
+    real_build = groups_module.build_scenario
+
+    def model_factory(group_id, agent_id):
+        model = ScriptedLLM(["done"])
+        models[agent_id] = model
+        return model
+
+    def capture_build(*args, **kwargs):
+        seen["lead_llm"] = kwargs["lead_llm"]
+        return real_build(*args, **kwargs)
+
+    def run(scenario, goal, **kwargs):
+        seen["run_kwargs"] = kwargs
+        return SimpleNamespace(outcome="success", directory=str(scenario.base_dir))
+
+    monkeypatch.setattr(groups_module, "build_scenario", capture_build)
+    monkeypatch.setattr(Scenario, "run_goal", run)
+    with GroupService(tmp_path, model_factory=model_factory) as service:
+        service.seed_test_roles(
+            {
+                "chief_editor": "You are the editor-in-chief.",
+                "reporter": "You are the reporter.",
+            }
+        )
+        group = service.create_group(members=["reporter"])
+        service.publish_task(group["id"], "Write a news report")
+        service.start(group["id"]).result(timeout=20)
+        assert isinstance(seen["lead_llm"], RolePrefixedLLM)
+        seen["lead_llm"].complete([Message("user", "Plan the task")])
+
+    assert models["lead"].calls[0][0].role == "system"
+    assert models["lead"].calls[0][0].content == (
+        "You are the editor-in-chief."
+    )
+    assert seen["run_kwargs"]["goal_max_steps"] == 200
 
 
 def test_group_defaults_use_host_deepseek_research(

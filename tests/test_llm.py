@@ -10,6 +10,7 @@ from agentevo.errors import LLMError, MalformedResponse, MissingAPIKey
 from agentevo.llm import (
     DeepSeekLLM,
     Message,
+    RolePrefixedLLM,
     RuleLLM,
     ScriptedLLM,
     deepseek_model_for_role,
@@ -98,6 +99,33 @@ def test_scripted_llm_records_the_conversation() -> None:
 def test_rule_llm_delegates_to_the_responder() -> None:
     llm = RuleLLM(lambda messages: f"saw {len(messages)} message(s)")
     assert llm.complete([Message(role="user", content="hi")]) == "saw 1 message(s)"
+
+
+def test_role_prefixed_llm_prepends_every_system_prompt() -> None:
+    inner = ScriptedLLM(["ok"])
+    llm = RolePrefixedLLM(inner, "You are the release manager.")
+
+    assert llm.complete([Message("system", "Base instruction")]) == "ok"
+    assert inner.calls[0][0].content == (
+        "You are the release manager.\n\nBase instruction"
+    )
+    assert inner.calls[0][0].reasoning_content == ""
+
+
+def test_role_prefixed_llm_adds_a_system_prompt_to_user_only_calls() -> None:
+    inner = ScriptedLLM(["ok"])
+    llm = RolePrefixedLLM(inner, "You are the fact checker.")
+
+    assert llm.complete([Message("user", "Check this claim")]) == "ok"
+    assert [message.role for message in inner.calls[0]] == ["system", "user"]
+
+
+def test_role_prefixed_llm_falls_back_when_backend_has_no_structured_call() -> None:
+    inner = ScriptedLLM(["fallback"])
+    llm = RolePrefixedLLM(inner, "You are the release manager.")
+
+    assert llm.complete_structured([Message("user", "Plan")], object()) == "fallback"
+    assert inner.calls[0][0].content == "You are the release manager."
 
 
 # ---------------------------------------------------------------------------

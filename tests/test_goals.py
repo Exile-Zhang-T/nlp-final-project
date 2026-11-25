@@ -8,6 +8,7 @@ from agentevo import ScriptedLLM, build_scenario
 from agentevo.goals import ClarificationRequired, PlanError, validate_plan
 from agentevo.goals import (
     ProgressLedger,
+    StepBudgetPool,
     _finished_at_step_budget,
     acceptance_matrix,
     bounded_fragment_review,
@@ -445,11 +446,90 @@ def test_plan_carries_bounded_per_task_budgets():
     }
 
 
+def test_step_budget_pool_reuses_unused_task_allocations():
+    pool = StepBudgetPool(200)
+
+    first = pool.allocate(60)
+    pool.refund(first, used=22)
+    second = pool.allocate(80)
+
+    assert first == 60
+    assert second == 80
+    assert pool.remaining == 98
+
+
+def test_step_budget_pool_caps_a_task_at_the_remaining_goal_budget():
+    pool = StepBudgetPool(50)
+
+    assert pool.allocate(80) == 50
+    assert pool.remaining == 0
+    assert pool.allocate(60) == 0
+
+
+def test_step_budget_pool_rejects_refunds_above_the_allocation():
+    pool = StepBudgetPool(200)
+    allocation = pool.allocate(60)
+
+    with pytest.raises(ValueError):
+        pool.refund(allocation, used=61)
+
+
+def test_goal_budget_reuses_unused_steps_for_three_sequential_tasks(tmp_path):
+    plan = {
+        "tasks": [
+            {**task("first"), "outputs": ["first.md"], "depends_on": []},
+            {**task("second"), "outputs": ["second.md"], "depends_on": ["first"]},
+            {**task("third"), "outputs": ["third.md"], "depends_on": ["second"]},
+        ]
+    }
+    lead = ScriptedLLM(
+        [json.dumps(plan), verdict(), verdict(), verdict(), verdict()]
+    )
+    seen_budgets = []
+    with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
+        agent = scenario.agents["engineer"]
+
+        def run(*, task_id, description, verify, **kwargs):
+            seen_budgets.append(kwargs["max_steps"])
+            payload = json.loads(description)
+            for path in payload["output_files"].values():
+                agent.workspace.write(path, f"useful text from {task_id}")
+            ok, _, detail = verify(agent.workspace)
+            return SimpleNamespace(
+                outcome="success" if ok else "failure",
+                error=None if ok else detail,
+                steps_used=10,
+            )
+
+        agent.run = run
+        result = scenario.run_goal(
+            "Complete three sequential tasks",
+            parallel=1,
+            goal_max_steps=150,
+        )
+
+    assert result.outcome == "success"
+    assert seen_budgets == [60, 60, 60]
+    assert result.budget == {
+        "goal_limit": 150,
+        "steps_used": 30,
+        "remaining": 120,
+    }
+
+
+def test_plan_allows_complex_task_budget_up_to_eighty_steps():
+    plan = validate_plan(
+        {"tasks": [{**task("a"), "max_steps": 80}]},
+        {"engineer"},
+    )
+    assert plan["tasks"][0]["max_steps"] == 80
+
+
 @pytest.mark.parametrize(
     "extra",
     [
         {"max_steps": 0},
-        {"max_steps": 61},
+        {"max_steps": 81},
         {"max_steps": True},
         {"deadline_sec": 0},
         {"deadline_sec": 3601},
