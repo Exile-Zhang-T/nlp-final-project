@@ -46,8 +46,8 @@ python harness/run_mid_test.py \
 
 结果摘要位于 `.eval-work/ui-mid-s1/summary.json`，每道任务的计划、审阅、项目文件和交付物位于各自的 `metrics/goals/<run-id>/`。
 
-`--max-steps` 现在表示整个 Goal 的共享预算，而不是每个任务各自的上限。新的
-单任务 Canvas package 也可以直接作为 `--test-root`；例如：
+`--max-steps` 现在表示整个 Goal 的共享预算，而不是每个任务各自的上限。
+`--test-root` 可以直接指向解压目录、单个 package 目录或 Canvas ZIP；例如：
 
 ```shell
 python harness/run_mid_test.py \

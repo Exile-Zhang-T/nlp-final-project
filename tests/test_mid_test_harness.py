@@ -1,3 +1,4 @@
+import zipfile
 from types import SimpleNamespace
 
 from agentevo.llm import ScriptedLLM
@@ -56,6 +57,24 @@ def test_load_scenarios_accepts_the_package_directory_itself(tmp_path):
     scenarios = load_scenarios(package)
 
     assert [scenario.name for scenario in scenarios] == ["package8"]
+
+
+def test_load_scenarios_reads_a_zip_archive(tmp_path):
+    archive_path = tmp_path / "package8.zip"
+    with zipfile.ZipFile(archive_path, "w") as archive:
+        archive.writestr(
+            "package8/01_role_initialization(1).md",
+            "## Technical Lead (lead)\n\n```text\nLead prompt\n```\n",
+        )
+        archive.writestr(
+            "package8/02_task(1).md",
+            "```text\nBuild a lost-and-found log.\n```\n",
+        )
+
+    scenarios = load_scenarios(archive_path)
+
+    assert [scenario.name for scenario in scenarios] == ["package8"]
+    assert scenarios[0].tasks == ("Build a lost-and-found log.",)
 
 
 def test_mid_test_forwards_goal_step_cap_to_run_goal(

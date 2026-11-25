@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import time
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -104,18 +105,37 @@ class ScenarioSpec:
 
 
 def load_scenarios(root: Path) -> list[ScenarioSpec]:
+    if isinstance(root, Path) and root.is_file():
+        with zipfile.ZipFile(root) as archive:
+            return load_scenarios(zipfile.Path(archive))
     scenarios = []
+    entries = list(root.iterdir())
     candidates = (
         [root]
-        if any(root.glob("01_role_initialization*.md"))
-        else sorted(path for path in root.iterdir() if path.is_dir())
+        if any(
+            path.name.startswith("01_role_initialization")
+            for path in entries
+        )
+        else sorted(
+            (path for path in entries if path.is_dir()),
+            key=lambda path: path.name,
+        )
     )
     for directory in candidates:
         if not directory.is_dir() or directory.name == "__MACOSX":
             continue
-        role_files = sorted(directory.glob("01_role_initialization*.md"))
+        children = list(directory.iterdir())
+        role_files = sorted(
+            (
+                path
+                for path in children
+                if path.name.startswith("01_role_initialization")
+                and path.name.endswith(".md")
+            ),
+            key=lambda path: path.name,
+        )
         numbered_tasks = []
-        for path in directory.iterdir():
+        for path in children:
             match = TASK_FILE.fullmatch(path.name)
             if match:
                 numbered_tasks.append((int(match.group("number") or 1), path))
