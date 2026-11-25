@@ -621,12 +621,14 @@ class SubmitArtifactTool:
 
 class ReadHumanMessageTool:
     name = "read_human_message"
-    summary = 'Read a human message addressed to you in this group by message_id, offset and limit (max 8192 characters).'
+    summary = 'Read a group message or attachment by message_id, optional file_id, offset and limit (max 8192 characters).'
     policy = ToolPolicy()
     def run(self, args, ctx):
         reader = ctx.extra.get("read_human_message")
         if reader is None: return ToolResult.failure("group message reader unavailable")
-        return ToolResult.success(json.dumps(reader(args["message_id"],args.get("offset",0),args.get("limit",8192)),ensure_ascii=False))
+        pages = (args["message_id"], args.get("offset", 0), args.get("limit", 8192))
+        selection = {"file_id": args["file_id"]} if "file_id" in args else {}
+        return ToolResult.success(json.dumps(reader(*pages, **selection), ensure_ascii=False))
 
 
 class ReadMessageTool:

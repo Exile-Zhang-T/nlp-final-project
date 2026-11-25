@@ -81,4 +81,4 @@ PATCH["properties"].update(TASK["properties"])
 PATCH["required"]=[]
 PATCH["anyOf"]=[{"required":["id"]},{"required":["key"]}]
 
-TOOL_ARGS["read_human_message"] = obj({"message_id":{"type":"integer","minimum":1},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":8192}},["message_id"])
+TOOL_ARGS["read_human_message"] = obj({"file_id":S,"message_id":{"type":"integer","minimum":1},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":8192}},["message_id"])
