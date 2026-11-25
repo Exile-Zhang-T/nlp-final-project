@@ -4,7 +4,7 @@ One service owns execution. SQLite transactions arbitrate starts across callers;
 agent identities survive sessions, but mutable Agent instances never cross groups.
 """
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import json
 import base64
 import hashlib
@@ -20,7 +20,7 @@ from .supervisor import SuperTeam
 from .hitl import Answer, Question
 from .goals import ClarificationRequired
 from .attachments import TextStore
-from .chat_files import discuss_file
+from .chat_files import discuss_files, file_fields, message_files, prepare_uploads
 from .recovery import Runtime, RecoveringModel, GroupInterrupted
 from .llm import HKGAILLM, Message, deepseek_llm_for_role
 from .protocol import obj, S, loads
@@ -102,7 +102,7 @@ class GroupService:
                   AND json_extract(m.payload,'$.source_message') > coalesce(json_extract(g.data,'$.goal_source'),0)
             """).fetchall():
                 brief = json.loads(payload)
-                self._record_attachment_goal(db, gid, brief['source_message'], brief['file'], brief['text'])
+                self._record_attachment_goal(db, gid, brief['source_message'], message_files(brief), brief['text'])
             for name, skills in [
                 ("lead", ("planning",)),
                 *DEFAULT_TEAMMATES,
@@ -363,7 +363,7 @@ class GroupService:
                 def bind_identity(name, profile):
                     agent = scenario.agents[name]
                     aid = profile['id']
-                    agent.read_human_message = lambda mid,offset,limit:self.read_human_message(gid,aid,mid,offset,limit)
+                    agent.read_human_message = lambda mid,offset,limit,file_id=None:self.read_human_message(gid,aid,mid,offset,limit,file_id)
                     agent.system_note += '\nStable identity: ' + json.dumps(self.identity_context(aid,gid),ensure_ascii=False)
                     if profile.get('procedure'):
                         agent.system_note += '\n' + profile['procedure']
@@ -372,7 +372,7 @@ class GroupService:
                 def create(name, skills):
                     profiles.setdefault(name, dict(id=uuid.uuid4().hex,name=name,skills=list(skills)))
                     original_create(name, skills)
-                    scenario.agents[name].read_human_message = lambda mid,offset,limit:self.read_human_message(gid,profiles[name]['id'],mid,offset,limit)
+                    scenario.agents[name].read_human_message = lambda mid,offset,limit,file_id=None:self.read_human_message(gid,profiles[name]['id'],mid,offset,limit,file_id)
 
                 def friends():
                     return [p for p in self.list_agents() if p['relationship']=='friend'
@@ -607,26 +607,26 @@ class GroupService:
         if hasattr(inner,'max_retries'):inner.max_retries=0
         return RecoveringModel(inner,self,scope,aid,runtime,include_live_messages=False)
 
-    def send_direct(self,chat_id,text="",*,file=None):
+    def send_direct(self,chat_id,text="",*,file=None,files=None):
+        uploads = prepare_uploads(file, files)
         chat=self.get_direct(chat_id)
-        if file is not None and isinstance(text, str) and not text.strip():
+        if uploads and isinstance(text, str) and not text.strip():
             text = "请查看附件"
         if not isinstance(text,str) or not text.strip() or len(text)>16000:raise ValueError('private message must contain 1..16000 characters')
         with self._lock:
             if self._closed:raise RuntimeError('service closed')
             runtime=self._runtimes.setdefault(chat_id,Runtime())
-            with self._connect() as db:
+            with self._chat_upload(chat_id, uploads) as (db, refs):
                 row=db.execute("UPDATE direct_chats SET state='running' WHERE id=? AND state IN ('idle','interrupted','needs_attention')",(chat_id,))
                 if row.rowcount!=1:raise ValueError('wait for the current private reply')
                 payload=dict(sender='human',text=text,visibility='private',at=datetime.now(timezone.utc).isoformat())
-                if file is not None:
-                    payload['file'] = self._save_chat_file(chat_id, file, db)
+                payload.update(file_fields(refs))
                 cur=db.execute('INSERT INTO direct_messages(chat_id,payload) VALUES (?,?)',(chat_id,json.dumps(payload,ensure_ascii=False)))
                 seq=cur.lastrowid
             runtime.stop.clear()
             self._event(chat_id,dict(kind='private_message',message_id=seq))
             future=self.chat_pool.submit(self._reply_direct,chat,runtime)
-            return {'chat_id':chat_id,'message_id':seq},future
+            return {'chat_id':chat_id,'message_id':seq,**file_fields(refs)},future
 
     def _reply_direct(self,chat,runtime):
         cid,aid=chat['id'],chat['agent_id']
@@ -640,9 +640,9 @@ class GroupService:
             model = self._chat_model(cid,aid,runtime)
             latest = history[-1]
             if latest.get('file'):
-                file = latest['file']
-                context = {"identity": profile['name'], "private_history": history, "filename": file['name']}
-                raw = discuss_file(model, self._read_input(cid,file['id']), context, diagnostics=self.chat_diagnostics)['text']
+                context = {"identity": profile['name'], "private_history": history, "caption": latest['text']}
+                raw = discuss_files(model, message_files(latest), lambda fid: self._read_input(cid, fid),
+                                    context, diagnostics=self.chat_diagnostics)['text']
             else:
                 raw = model.complete(messages)
             if self._needs_chat_fallback(raw):
@@ -660,14 +660,14 @@ class GroupService:
             self._state(cid,'needs_attention');self._event(cid,dict(kind='private_error',error_type=type(exc).__name__))
             raise
 
-    def send_group(self,gid,text="",*,mention=None,file=None):
+    def send_group(self,gid,text="",*,mention=None,file=None,files=None):
         target=mention or 'team'
         aid='lead' if target=='team' else target
         with self._lock:
             if self._closed:raise RuntimeError('service closed')
             runtime=self._runtimes.setdefault(gid,Runtime())
             runtime.check()
-            message=self.post_message(gid,text,target=target,file=file)
+            message=self.post_message(gid,text,target=target,file=file,files=files)
             future=self.chat_pool.submit(self._reply_group,gid,aid,message['sequence'],runtime,text)
             if message.get('can_set_goal'):
                 waiting = self._goal_decisions.setdefault(gid, set())
@@ -733,7 +733,7 @@ class GroupService:
             model=self._chat_model(gid,aid,runtime)
             model.cursor=source_id
             if history[-1].get('file'):
-                return self._reply_attachment(gid, aid, group, history[-1], model)
+                return self._reply_attachment(gid, aid, group, history[-1], model, original_text)
             goal = None
             source = history[-1]
             if source.get('can_set_goal') and aid == 'lead':
@@ -770,15 +770,15 @@ class GroupService:
                                (gid,json.dumps(notice,ensure_ascii=False)))
             raise
 
-    def _reply_attachment(self, gid, aid, group, source, model):
-        file = source['file']
+    def _reply_attachment(self, gid, aid, group, source, model, caption=None):
+        refs = message_files(source)
         routing = source['target'] == 'team' and source['sender'] == 'human'
         members = {p['id']: p for p in group['members']}
         context = {
             "responder": aid, "goal": group['goal'], "members": list(members.values()),
-            "caption": source['text'], "filename": file['name'], "events": self._recent_events(gid),
+            "caption": caption or source['text'], "events": self._recent_events(gid),
         }
-        decision = discuss_file(model, self._read_input(gid, file['id']), context,
+        decision = discuss_files(model, refs, lambda fid: self._read_input(gid, fid), context,
                                 recipients=members if routing else None, diagnostics=self.chat_diagnostics)
         origin = source.get('source_message', source['sequence'])
         action = decision['action']
@@ -787,10 +787,10 @@ class GroupService:
         replies = []
         with self._connect() as db:
             if routing and action == 'task' and source.get('can_set_goal'):
-                self._record_attachment_goal(db, gid, origin, file, decision['text'])
+                self._record_attachment_goal(db, gid, origin, refs, decision['text'])
             for target in targets or ['team']:
                 reply = dict(sender=aid, target=target, visibility='group', kind=kind,
-                             reply_to=source['sequence'], source_message=origin, file=file,
+                             reply_to=source['sequence'], source_message=origin, **file_fields(refs),
                              text=decision['text'], at=datetime.now(timezone.utc).isoformat())
                 cur = db.execute('INSERT INTO messages(group_id,payload) VALUES (?,?)',
                                  (gid,json.dumps(reply,ensure_ascii=False)))
@@ -803,26 +803,25 @@ class GroupService:
                                       self._runtimes[gid])
         return replies[0]
 
-    def _save_chat_file(self, scope, file, db):
-        if not isinstance(file, dict):
-            raise ValueError('expected a text attachment')
-        name, content = file.get('name'), file.get('content')
-        if (not isinstance(name, str) or not name.strip() or len(name) > 200
-                or name in {'.', '..'} or any(ord(c) < 32 or c in '/\\:<>"|?*' for c in name)):
-            raise ValueError('invalid attachment name')
-        if not isinstance(content, str) or '\x00' in content:
-            raise ValueError('expected a UTF-8 text file')
-        data = content.encode('utf-8')
-        if len(data) > 8 * 1024 * 1024:
-            raise ValueError('text file exceeds 8 MiB')
-        from .goals import _path
-        rel = 'files/attachments/' + uuid.uuid4().hex + '/' + _path(name)
-        path = self._safe_file(scope,rel)
-        path.parent.mkdir(parents=True,exist_ok=True)
-        path.write_bytes(data)
-        fid = hashlib.sha256((scope+'\0'+rel).encode()).hexdigest()
-        db.execute('INSERT INTO files VALUES (?,?,?)',(fid,scope,rel))
-        return dict(id=fid,name=name,path=rel,size=len(data))
+    @contextmanager
+    def _chat_upload(self, scope, uploads):
+        """Commit the message and its references together; remove staged files on rollback."""
+        refs = []
+        with ExitStack() as cleanup:
+            with self._connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                for name, data in uploads:
+                    rel = f"files/attachments/{uuid.uuid4().hex}/{name}"
+                    path = self._safe_file(scope, rel)
+                    path.parent.mkdir(parents=True)
+                    cleanup.callback(path.parent.rmdir)
+                    cleanup.callback(path.unlink, missing_ok=True)
+                    path.write_bytes(data)
+                    fid = hashlib.sha256((scope + "\0" + rel).encode()).hexdigest()
+                    db.execute("INSERT INTO files VALUES (?,?,?)", (fid, scope, rel))
+                    refs.append(dict(id=fid, name=name, path=rel, size=len(data)))
+                yield db, refs
+            cleanup.pop_all()
 
     def _acquire_owner(self):
         import os
@@ -866,8 +865,9 @@ class GroupService:
             db.execute('UPDATE agents SET profile=? WHERE id=?',(json.dumps(profile,ensure_ascii=False),agent_id))
         return profile
 
-    def _record_attachment_goal(self, db, gid, origin, file, summary):
-        goal = f"Task brief from {file['name']} (read_human_message message_id={origin}): {summary}"
+    def _record_attachment_goal(self, db, gid, origin, refs, summary):
+        names = ", ".join(ref["name"] for ref in refs)
+        goal = f"Task brief from {names} (read_human_message message_id={origin}): {summary}"
         self._record_goal(db, gid, origin, goal)
 
     @staticmethod
@@ -880,9 +880,10 @@ class GroupService:
     def publish_task(self, gid, text):
         return self.post_message(gid, text, as_task=True)
 
-    def post_message(self,gid,text,*,target='team',file=None,as_task=False):
+    def post_message(self,gid,text,*,target='team',file=None,files=None,as_task=False):
+        uploads = prepare_uploads(file, files)
         group=self.get_group(gid)
-        if file is not None and isinstance(text, str) and not text.strip():
+        if uploads and isinstance(text, str) and not text.strip():
             text = "请查看附件"
         if not isinstance(text,str) or not text.strip(): raise ValueError('message is empty')
         known={'team','lead',*[p['id'] for p in group['members']]}
@@ -891,16 +892,14 @@ class GroupService:
         text,attachment=TextStore(self._group_path(gid)/'files'/'messages').message(text)
         payload=dict(sender='human',target=target,visibility='group',kind='chat' if target=='team' else 'mention',text=text,attachment=attachment,
                      at=datetime.now(timezone.utc).isoformat())
-        with self._connect() as db:
-            db.execute('BEGIN IMMEDIATE')
+        with self._chat_upload(gid, uploads) as (db, refs):
             state = db.execute('SELECT state FROM groups WHERE id=?', (gid,)).fetchone()[0]
             if as_task:
-                if state != 'created' or target != 'team' or file is not None:
+                if state != 'created' or target != 'team' or refs:
                     raise ValueError('请在任务开始前向群聊发布文字任务')
                 payload['kind'] = 'task'
-            payload['can_set_goal'] = state == 'created' and (target == 'team' or (target == 'lead' and file is None))
-            if file is not None:
-                payload['file'] = self._save_chat_file(gid, file, db)
+            payload['can_set_goal'] = state == 'created' and (target == 'team' or (target == 'lead' and not refs))
+            payload.update(file_fields(refs))
             cursor=db.execute('INSERT INTO messages(group_id,payload) VALUES (?,?)',(gid,json.dumps(payload,ensure_ascii=False)))
             seq=cursor.lastrowid
             if as_task:
@@ -942,9 +941,9 @@ class GroupService:
                 message['text']=f"[Group-visible mention addressed to {message['target']}] "+message['text']
             if message.get('file'):
                 mid = message.get('source_message',seq)
-                message['text'] += (f"\nAttachment: {message['file']['name']}. To read the original, "
-                                    f"call read_human_message(message_id={mid}, offset=0). "
-                                    "Use it if relevant, or explain why it does not help.")
+                for ref in message_files(message):
+                    message['text'] += (f"\nAttachment: {ref['name']}. Read with read_human_message("
+                                        f"message_id={mid}, file_id='{ref['id']}', offset=0).")
             result.append(message)
         return result
 
@@ -952,7 +951,7 @@ class GroupService:
     def _cursor(value):
         if type(value) is not int or value<0: raise ValueError('invalid cursor')
 
-    def read_human_message(self,gid,aid,message_id,offset=0,limit=8192):
+    def read_human_message(self,gid,aid,message_id,offset=0,limit=8192,file_id=None):
         self._cursor(offset)
         if type(limit) is not int or not 1<=limit<=8192:raise ValueError('invalid message range')
         group=self.get_group(gid)
@@ -962,8 +961,13 @@ class GroupService:
         if row is None:raise KeyError('unknown message')
         message=json.loads(row[0])
         if message['sender']!='human':raise ValueError('not a human message')
-        if message.get('file'):
-            content = self._read_input(gid,message['file']['id'])
+        refs = message_files(message)
+        if file_id is not None and file_id not in {ref['id'] for ref in refs}:
+            raise KeyError('attachment does not belong to this message')
+        if len(refs) > 1 and file_id is None:
+            return {"text": "Select an attachment using file_id.", "files": refs}
+        if refs:
+            content = self._read_input(gid, file_id or refs[0]['id'])
             return dict(text=content[offset:offset+limit],total_chars=len(content),
                         next_offset=min(len(content),offset+limit))
         if message.get('attachment'):

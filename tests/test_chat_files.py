@@ -146,3 +146,73 @@ def test_late_attachment_review_preserves_newer_task_across_restart(tmp_path):
         assert group["goal"] == "Updated request"
         assert group["goal_source"] == latest["sequence"]
         assert not reopened._model_messages(gid, "lead", 0)
+
+
+@pytest.mark.parametrize("channel,caption", [
+    ("group", "Compare all three files"), ("mention", ""), ("direct", "Use the third result")
+])
+def test_batch_is_one_message_and_one_routed_reply(tmp_path, channel, caption):
+    calls = []
+    files = [{"name": name, "content": content} for name, content in
+             [("notes.txt", "first note"), ("notes.txt", "second note"), ("example.py", "answer = 42")]]
+
+    class Model:
+        def __init__(self, scope, aid):
+            self.identity = (scope, aid)
+
+        def complete_structured(self, messages, schema):
+            calls.append(self.identity)
+            context = json.loads(messages[1].content)
+            assert context["caption"] == (caption or "请查看附件")
+            body = json.loads(messages[2].content)["body"]
+            assert [item["name"] for item in context["files"]] == [f["name"] for f in files]
+            for item, original in zip(context["files"], files):
+                start = item["offset"]
+                assert body[start:start + item["chars"]] == original["content"]
+            return decision("task" if channel == "group" else "reply", "Combined result")
+
+    with GroupService(tmp_path, model_factory=Model) as service:
+        gid = service.create_group(members=["writer"])["id"]
+        dm = service.open_direct("writer")["id"]
+        if channel == "direct":
+            sent, future = service.send_direct(dm, caption, files=files)
+            scope, responder = dm, "writer"
+        else:
+            responder = "lead" if channel == "group" else "writer"
+            sent, future = service.send_group(gid, caption, files=files,
+                                              mention=None if channel == "group" else responder)
+            scope = gid
+        future.result(5)
+        assert calls == [(scope, responder)]
+        history = service.direct_messages(dm) if channel == "direct" else service.messages(gid)
+        assert len(history) == 2 and history[0]["files"] == sent["files"]
+        assert len({ref["id"] for ref in sent["files"]}) == 3
+        for ref, original in zip(sent["files"], files):
+            result = service.read_file(scope, ref["id"])
+            assert base64.b64decode(result["data"]).decode() == original["content"]
+            with pytest.raises(KeyError):
+                service.read_file(gid if channel == "direct" else dm, ref["id"])
+        if channel == "group":
+            assert "example.py" in service.get_group(gid)["goal"]
+        if channel != "direct":
+            read = service.read_human_message
+            assert read(gid, "writer", sent["sequence"])["files"] == sent["files"]
+            assert read(gid, "writer", sent["sequence"], file_id=sent["files"][1]["id"])["text"] == "second note"
+            with pytest.raises(KeyError):
+                read(gid, "writer", sent["sequence"], file_id="unrelated")
+
+
+def test_invalid_batch_leaves_no_message_or_partial_files(tmp_path):
+    with GroupService(tmp_path) as service:
+        gid = service.create_group()["id"]
+        good = {"name": "ok.txt", "content": "accepted alone"}
+        with pytest.raises(ValueError):
+            service.send_group(gid, "caption", files=[good, {"name": "bad.txt", "content": chr(0)}])
+        assert not service.messages(gid)
+        assert not (service._group_path(gid) / "files/attachments").exists()
+        # A rejection after writing the files must also undo their registration and storage.
+        with pytest.raises(ValueError):
+            service.post_message(gid, "caption", files=[good], as_task=True)
+        assert not list((service._group_path(gid) / "files/attachments").iterdir())
+        with service._connect() as db:
+            assert db.execute("SELECT COUNT(*) FROM files WHERE group_id=?", (gid,)).fetchone()[0] == 0
