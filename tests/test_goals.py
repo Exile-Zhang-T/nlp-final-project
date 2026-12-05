@@ -576,19 +576,41 @@ def test_final_review_can_add_missing_work_without_rerunning_success(tmp_path):
         assert len(scenario.team.list_tasks()) == 2
 
 
-def test_replanning_budget_stops_repeated_failures(tmp_path):
+def test_execution_and_final_review_share_roster_budget(tmp_path):
     a = task("a")
-    fixed_a = {**a, "description": "different method"}
-    lead = ScriptedLLM([json.dumps({"tasks": [a]}), verdict(False),
-                        decision([fixed_a]), verdict(False)])
+    repaired = {**a, "description": "Retry using the verified source"}
+    extra = task("b", deps=["a"])
+    lead = ScriptedLLM([json.dumps({"tasks": [a]}), verdict(False), decision([repaired]),
+                        verdict(), verdict(False), decision([extra]), verdict(False)])
     events = []
-    with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
+    with build_scenario(tmp_path / "run", teammates=[("engineer", ())], lead_llm=lead) as scenario:
         fake_workers(scenario)
-        result = scenario.run_goal("Difficult work", max_replans=1, on_event=events.append)
-        assert result.outcome == "failure"
-        assert len([e for e in events if e["kind"] == "lead_deciding"]) == 1
-        assert any(e["kind"] == "replan_limit" for e in events)
-        assert len(lead.calls) == 4
+        result = scenario.run_goal("Difficult work", on_event=events.append)
+    assert result.outcome == "failure"
+    assert [e["replan_budget"] for e in events if e["kind"] == "lead_deciding"] == [
+        {"used": 1, "limit": 2}, {"used": 2, "limit": 2}]
+    assert any(e["kind"] == "replan_limit" for e in events)
+    assert len(lead.calls) == 7
+
+
+@pytest.mark.parametrize("answer, expected_limit", [("yes", 3), ("no", 2)])
+def test_only_admitted_worker_increases_goal_budget(tmp_path, answer, expected_limit):
+    from agentevo import ScriptedChannel
+    from tests.test_capabilities import proposal
+
+    a = task("a")
+    changed = json.loads(decision([{**a, "description": "Audit the revised source", "assignee": "analyst"}]))
+    changed["team_change"] = proposal()
+    lead = ScriptedLLM([json.dumps({"tasks": [a]}), verdict(False), json.dumps(changed),
+                        verdict(), verdict()])
+    events = []
+    with build_scenario(tmp_path / "run", teammates=[("engineer", ())], lead_llm=lead,
+                        human=ScriptedChannel([answer])) as scenario:
+        fake_workers(scenario)
+        scenario.on_capability_change = lambda _: fake_workers(scenario)
+        result = scenario.run_goal("Audit the source", on_event=events.append)
+    assert events[-1]["replan_budget"] == {"used": 1, "limit": expected_limit}
+    assert result.outcome == ("success" if answer == "yes" else "needs_attention")
 
 
 def test_keep_does_not_trigger_more_decisions_for_same_failure(tmp_path):
@@ -613,12 +635,16 @@ def test_stop_requires_user_attention_and_observer_errors_are_isolated(tmp_path)
         assert result.tasks["b"]["status"] == "blocked"
 
 
-def test_zero_replans_preserves_fixed_graph_behavior(tmp_path):
-    lead = ScriptedLLM([json.dumps({"tasks": [task("a")]}), verdict(False)])
+def test_legacy_fixed_limit_cannot_override_the_framework(tmp_path):
+    lead = ScriptedLLM([json.dumps({"tasks": [task("a")]}), verdict(False), decision(action="keep")])
+    events = []
     with build_scenario(tmp_path / "run", lead_llm=lead) as scenario:
         fake_workers(scenario)
-        assert scenario.run_goal("Do work", max_replans=0).outcome == "failure"
-        assert len(lead.calls) == 2
+        with pytest.warns(DeprecationWarning, match="live team size"):
+            result = scenario.run_goal("Do work", max_replans=0, on_event=events.append)
+        assert result.outcome == "failure"
+        assert events[-1]["replan_budget"] == {"used": 1, "limit": len(scenario.agents) + 1}
+        assert len(lead.calls) == 3
 
 
 def test_invalid_revision_never_mutates_task_board(tmp_path):

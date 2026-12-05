@@ -44,7 +44,9 @@ def test_blocking_audit_prevents_delivery_until_corrected_version_is_rechecked(t
             system = messages[0].content
             payload = json.loads(messages[-1].content)
             if "You now supervise execution feedback" in system:
-                pytest.fail("Version corrections must not spend a Lead replan")
+                assert rounds == 3 and seen.count("fix") == 2
+                assert payload["replan_budget"] == {"used": 3, "limit": 4}
+                return json.dumps({"action": "keep", "reason": "Outstanding finding requires correction"})
             if "assemble_project" in system:
                 catalog = payload["catalog"]
                 assert original["id"] not in {a["id"] for a in catalog}
@@ -96,7 +98,9 @@ def test_blocking_audit_prevents_delivery_until_corrected_version_is_rechecked(t
                 ok, _, detail = verify(_agent.workspace)
                 return SimpleNamespace(error=None if ok else detail)
             agent.run = run
-        result = scenario.run_goal("Independently check the article", max_replans=0, max_tasks=3)
+        events = []
+        result = scenario.run_goal("Independently check the article", max_tasks=3, on_event=events.append)
+    assert events[-1]["replan_budget"]["used"] == rounds
     output = Path(result.directory) / "output/project/article.md"
     if rounds > 2:
         assert result.outcome == "failure" and not output.exists()

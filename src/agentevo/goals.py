@@ -8,10 +8,12 @@ from __future__ import annotations
 import json
 import threading
 import uuid
+import warnings
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from .budgets import ReplanBudget
 from .goal_plan import (
     ClarificationRequired, PlanError, MAX_GRAPH_TASKS, revision_capacity,
     _artifact_path, _path, _plan_signature, _text,
@@ -246,7 +248,7 @@ def run_goal(scenario, goal, **kwargs):
 
 
 def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
-             max_replans=2, review_context_chars=DEFAULT_REVIEW_CONTEXT_CHARS,
+             max_replans=None, review_context_chars=DEFAULT_REVIEW_CONTEXT_CHARS,
              on_event=None, on_experience=None):
     """Run one goal. Inputs are explicit name->text attachments, never host paths."""
     goal = _text(goal)
@@ -254,8 +256,9 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         raise ValueError("parallel must be between 1 and 16")
     if not isinstance(max_tasks, int) or not 1 <= max_tasks <= 32:
         raise ValueError("max_tasks must be between 1 and 32")
-    if type(max_replans) is not int or not 0 <= max_replans <= 5:
-        raise ValueError("max_replans must be between 0 and 5")
+    if max_replans is not None:
+        warnings.warn("max_replans is deprecated; the framework uses the live team size",
+                      DeprecationWarning, stacklevel=3)
     if (type(review_context_chars) is not int
             or not 20_000 <= review_context_chars <= MAX_REVIEW_CONTEXT_CHARS):
         raise ValueError(
@@ -329,12 +332,13 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         "Describe deliverables by purpose, NOT filenames or manifests. The host generates task IDs "
         "and manages artifact registration/storage/delivery. Workers use submit_artifact. "
         "You may set per-task runtime budgets: max_steps (1..60), "
-        "deadline_sec (30..3600), and context "
+        "deadline_sec (30..3600). With a deadline, exhausting one allowance triggers a progress check; "
+        "exhausting both ends the attempt. You may also set context "
         "{\"room_chars\":0..16000, \"memory_top_k\":1..8}. "
         "Budget by task complexity and risk; do not inflate every task. Use more "
         "steps and time for implementation or end-to-end verification and fewer "
-        "for narrow document review. The deadline is cooperative: it stops before "
-        "the next model or tool action, while network calls retain their own timeout. "
+        "for narrow document review. The host checks budgets between actions and after model "
+        "responses. In-flight network and tool calls retain their own timeouts. "
         "Omit a field to use the scenario default. "
         "For software projects, plan interface contracts and end-to-end integration tests against the assembled project, "
         "not only isolated unit tests. Require scripts to resolve project files from a clean project root rather than "
@@ -428,8 +432,9 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
     save("plan.json", {"goal": goal, "inputs": inputs, **plan})
     save("plan-v1.json", plan)
     assignments = "; ".join(f"{r['id']} → {r['assignee']}" for r in plan["tasks"])
+    budget = ReplanBudget(scenario.agents)
     emit("plan_created", f"计划 v1 已就绪，共 {len(plan['tasks'])} 个任务：{assignments}。",
-         tasks=plan["tasks"])
+         replan_budget=budget.snapshot(), tasks=plan["tasks"])
     board_ids = {}
     for row in plan["tasks"]:
         board_ids[row["id"]] = scenario.team.add_task(
@@ -764,8 +769,6 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
     pinned_checks = None
     pending = {r["id"]: r for r in plan["tasks"]}
     busy = set()
-    decisions = 0
-    integration_decisions = 0
     seen_plans = {_plan_signature(plan)}
     handled_feedback = set()
     stopped = False
@@ -840,9 +843,11 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         affected = {k: new_rows[k] for k in changes["added"] + changes["changed"]}
         assignments = "; ".join(f"{k} → {r['assignee']}，依赖 {r['depends_on']}" for k, r in affected.items())
         actor = "框架安排修订与复核" if task_versions else "Lead 调整计划"
+        if task_versions:
+            budget.automatic_revisions += 1
         emit("plan_changed", f"{actor}，计划更新为 v{version}：{reason}。新增 {changes['added']}；"
              f"调整 {changes['changed']}；撤销 {changes['removed']}。{assignments}。"
-             "已完成结果继续保留。", **changes, tasks=affected, task_versions=versions,
+             "已完成结果继续保留。", **changes, tasks=affected, task_versions=versions, replan_budget=budget.snapshot(),
              initiated_by="framework" if task_versions else "lead")
         return True
 
@@ -853,7 +858,6 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
         previous_error=None,
         retry_count=0,
     ):
-        nonlocal decisions, integration_decisions
         nonlocal stopped
         # Called only after workers drain. Model decisions cannot race execution.
         fingerprint = json.dumps({"version": version, "feedback": feedback}, sort_keys=True)
@@ -861,30 +865,16 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
             if fingerprint in handled_feedback:
                 return False
             handled_feedback.add(fingerprint)
-        integration_failure = any(
-            isinstance(item, dict) and "final_review" in item
-            for item in feedback
-        )
-        if count_decision:
-            used = integration_decisions if integration_failure else decisions
-            if used >= max_replans:
-                scope = "集成验收" if integration_failure else "任务执行"
-                emit(
-                    "replan_limit",
-                    f"{scope}已达到重规划决策上限，保留当前成果并报告未解决问题。",
-                )
+            if budget.used >= budget.limit:
+                emit("replan_limit", "已用完本任务的重规划额度，保留当前成果并报告未解决问题。",
+                     replan_budget=budget.snapshot())
                 return False
-            if integration_failure:
-                integration_decisions += 1
-                decision_number = integration_decisions
-            else:
-                decisions += 1
-                decision_number = decisions
-            # Invalid, keep and stop responses consume the same family budget.
-            emit("lead_deciding", f"Lead 正在处理执行反馈（第 {decision_number}/{max_replans} 次调整决策）。")
+            budget.decisions += 1
+            emit("lead_deciding", f"Lead 正在处理反馈（已用重规划额度 {budget.used}/{budget.limit}）。",
+                 replan_budget=budget.snapshot())
         payload = {"goal": goal, "plan": plan, "available_friends": available_friends(), "members": roster(), "inputs": inputs,
                    "feedback": feedback, "results": _decision_records(records),
-                   "revised_graph_limit": revision_capacity(max_tasks)}
+                   "replan_budget": budget.snapshot(), "revised_graph_limit": revision_capacity(max_tasks)}
         if previous_error is not None:
             payload["previous_replan_error"] = previous_error
             payload["repair_instruction"] = (
@@ -973,7 +963,7 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
             return {"passed": False, "status": "error", "detail": "; ".join(service_errors)}
 
         revision = automatic_revision(plan, records, feedback)
-        if revision:
+        if revision and budget.used < budget.limit:
             try:
                 install_revision(revision, revision["reason"], set(scenario.agents),
                                  task_versions=revision["task_versions"])
@@ -1144,7 +1134,7 @@ def _run_goal(scenario, goal, *, parallel=3, max_tasks=12, inputs=None,
     save("tasks.json", records)
     emit("goal_finished", "目标执行完成，验收通过。" if verdict["passed"] else "目标未通过整体验收，详见反馈记录。",
          passed=verdict["passed"],
-         replan_decisions=decisions + integration_decisions)
+         replan_decisions=budget.decisions, replan_budget=budget.snapshot())
     outcome = "needs_attention" if stopped else ("success" if verdict["passed"] else "failure")
     result = GoalRun(outcome, plan, records, verdict, str(directory))
     save("result.json", result.as_dict())

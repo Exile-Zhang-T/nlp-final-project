@@ -21,11 +21,14 @@ from __future__ import annotations
 
 import json
 import contextlib
+import math
 import time
+from itertools import count
 from dataclasses import dataclass, field, asdict
 from typing import Callable, Literal
 
 from . import diagnostics as diag
+from .budgets import BudgetState, OvertimeWatch, TurnBudget
 from .errors import MalformedResponse, ModelUnavailable, WorkspaceEscape
 from .evolution import SAMPLE_LIMIT
 from .hitl import ApprovalPolicy, HumanChannel, Question
@@ -61,6 +64,9 @@ MAX_EMPTY_SEARCHES = 3
 MAX_TASK_SEARCHES = 12
 EXPLORATION_CHECK_INTERVAL = 5
 EXPLORATION_TOOLS = frozenset({"read_file", "list_files", "search_files", "web_search"})
+
+# Replaying a complete sequence of reads and exact file overwrites adds no new work.
+REPEATABLE_TOOLS = EXPLORATION_TOOLS | {"write_file"}
 
 EMPTY_SEARCH_NUDGE = (
     "The last {count} web searches produced no new results. Stop looking for "
@@ -321,9 +327,15 @@ class Agent:
             if isinstance(deadline_sec, bool) or not isinstance(deadline_sec, (int, float)):
                 raise ValueError("deadline_sec must be a positive number")
             deadline_sec = float(deadline_sec)
-            if deadline_sec <= 0:
+            if not math.isfinite(deadline_sec) or deadline_sec <= 0:
                 raise ValueError("deadline_sec must be a positive number")
         deadline_at = None if deadline_sec is None else started + deadline_sec
+        budget = TurnBudget(step_budget, deadline_at)
+        watch = OvertimeWatch()
+        previous_state = BudgetState.WITHIN
+        exhaustion_error = (f"hit the {step_budget}-step budget without finishing" if deadline_sec is None
+                            else f"both budgets exhausted ({step_budget} turns, {deadline_sec:g}s)")
+        budget_failure = False
         context_limit = (
             self.room_compact if room_compact is None else int(room_compact)
         )
@@ -400,13 +412,33 @@ class Agent:
         score = 0.0
 
         try:
-            for step in range(step_budget):
-                if deadline_at is not None and self._clock() >= deadline_at:
-                    error = f"deadline exceeded after {deadline_sec:g}s"
+            for step in count():
+                state = budget.state(step, self._clock())
+                if state is BudgetState.EXHAUSTED:
+                    error = exhaustion_error
+                    budget_failure = deadline_at is not None
                     break
+
+                reminders = []
+                if state in (BudgetState.STEPS_ONLY, BudgetState.TIME_ONLY):
+                    limit = "turn" if state is BudgetState.STEPS_ONLY else "time"
+                    notice = (f"The {limit} allowance is spent. Continue while making progress "
+                              "toward verification and delivery, or finish with the evidence available.")
+                    reminders.append(notice)
+                    check = watch.check(invocations, REPEATABLE_TOOLS)
+                    if state is not previous_state or check:
+                        diag.record("member_budget_check", agent=self.name, task_id=task_id,
+                                    turns=step, limit=limit, finding=check or "continue")
+                    if check == "warn":
+                        reminders.append("You repeated the same observations or failures. Change approach "
+                                         "or finish now. Repeating this cycle again ends this attempt.")
+                    elif check == "stalled":
+                        error = "progress stalled: repeated the same tool cycle after a budget warning"
+                        budget_failure = True
+                        break
+                previous_state = state
                 with self._span("model", task_id=task_id, family=task_family):
                     remaining = step_budget - step
-                    reminders = []
                     if exploration_streak and exploration_streak % EXPLORATION_CHECK_INTERVAL == 0:
                         notice = (
                             f"Progress check: your last {exploration_streak} tool calls only "
@@ -417,7 +449,7 @@ class Agent:
                         reminders.append(notice)
                         diag.record("member_progress_check", agent=self.name, task_id=task_id,
                                     step=step + 1, exploration_calls=exploration_streak, message=notice)
-                    if remaining * 2 < step_budget:
+                    if 0 < remaining * 2 < step_budget:
                         reminders.append(
                             f"Remaining action budget: {remaining} of {step_budget} "
                             "model turns, including this one. Allow time for "
@@ -430,6 +462,12 @@ class Agent:
                             *messages[1:],
                         ]
                     action = self._ask(request)
+                # Turns 1..steps may finish even after the deadline. An extra
+                # turn admitted only on time must still have time to act.
+                if step >= step_budget and budget.state(step, self._clock()) is BudgetState.EXHAUSTED:
+                    error = exhaustion_error
+                    budget_failure = True
+                    break
                 if action is None:
                     exploration_streak = 0
                     retries += 1
@@ -451,9 +489,6 @@ class Agent:
 
                 if action.is_final:
                     answer = action.final or ""
-                    break
-                if deadline_at is not None and self._clock() >= deadline_at:
-                    error = f"deadline exceeded after {deadline_sec:g}s"
                     break
 
                 with self._span(
@@ -536,8 +571,6 @@ class Agent:
                             ),
                         )
                     )
-            else:
-                error = f"hit the {step_budget}-step budget without finishing"
         except WorkspaceEscape as exc:  # defensive: the tool layer already guards
             diag.failure("agent_execution", exc, agent=self.name, task_id=task_id)
             error = f"workspace escape: {exc}"
@@ -556,7 +589,7 @@ class Agent:
             diag.failure("agent_verification", exc, agent=self.name, task_id=task_id)
             detail = f"verification error: {exc}"
 
-        outcome = _outcome(ok, score, error)
+        outcome = "failure" if budget_failure else _outcome(ok, score, error)
         if error is None and not ok:
             error = detail or "verification failed"
 

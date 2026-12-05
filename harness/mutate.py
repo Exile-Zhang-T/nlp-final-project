@@ -148,9 +148,9 @@ MUTATIONS: tuple[Mutation, ...] = (
     ),
     Mutation(
         name="step-budget-bound",
-        path="src/agentevo/agent.py",
-        old="            for _ in range(self.max_steps):",
-        new="            for _ in range(self.max_steps * 100):",
+        path="src/agentevo/budgets.py",
+        old="        steps_spent = turns >= self.steps",
+        new="        steps_spent = turns >= self.steps * 100",
         breaks="the step budget stops bounding a run",
     ),
     Mutation(

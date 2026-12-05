@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from agentevo.agent import Agent
 from agentevo.llm import ScriptedLLM
 from agentevo.memory import AgentMemory
@@ -119,31 +121,58 @@ def test_per_task_step_budget_can_raise_the_agent_default(tmp_path: Path) -> Non
     assert result.step_budget == 2
 
 
-def test_task_deadline_stops_before_a_tool_call_after_a_slow_model(tmp_path: Path) -> None:
+@pytest.mark.parametrize("max_steps, delays, expected", [
+    (1, [0, 0], "success"),     # Extra turn while time remains.
+    (2, [10, 10], "success"),   # Last included turn while over time.
+    (1, [0, 10], "failure"),    # Extra model call crosses the deadline in flight.
+    (1, [10], "failure"),       # Both spent before requesting another turn.
+])
+def test_dual_budget_after_model_response(tmp_path, max_steps, delays, expected):
     now = [0.0]
+    elapsed = iter(delays)
 
-    class SlowLLM(ScriptedLLM):
+    class TimedLLM(ScriptedLLM):
         def complete(self, messages):
-            now[0] += 10
+            now[0] += next(elapsed)
             return super().complete(messages)
 
-    agent = Agent(
-        "tester",
-        SlowLLM([_write("late.txt", "should not run"), _final()]),
-        Workspace("tester", tmp_path / "ws"),
-        clock=lambda: now[0],
-    )
-    result = agent.run(
-        task_id="t1",
-        task_family="f",
-        description="obey the wall-clock limit",
-        verify=_verify_wrote("late.txt"),
-        deadline_sec=5,
-    )
-    assert result.outcome == "failure"
-    assert result.num_tool_calls == 0
-    assert "deadline exceeded" in (result.error or "")
-    assert not (tmp_path / "ws" / "late.txt").exists()
+    llm = TimedLLM([_write("out.txt", "ready"), _final()])
+    agent = Agent("tester", llm, Workspace("tester", tmp_path / "ws"), clock=lambda: now[0])
+    result = agent.run(task_id="t", task_family="f", description="write it",
+                       verify=_verify_wrote("out.txt"), max_steps=max_steps, deadline_sec=5)
+    assert result.outcome == expected
+    assert agent.workspace.exists("out.txt")
+    assert len(llm.calls) == len(delays)
+    if expected == "success":
+        assert "allowance is spent" in llm.calls[-1][0].content
+    else:
+        assert "both budgets exhausted" in result.error
+
+
+def test_overtime_checks_evidence_and_allows_breaking_a_cycle(tmp_path):
+    def read(path):
+        return json.dumps({"tool": "read_file", "args": {"path": path}})
+
+    actions = [read("a"), read("b")] * 2 + [read("c"), _write("out", "verified"), _final()]
+    agent = _agent(tmp_path, actions, clock=lambda: 0)
+    for path in "abc":
+        agent.workspace.write(path, path)
+    result = agent.run(task_id="t", task_family="f", description="audit",
+                       verify=_verify_wrote("out"), max_steps=2, deadline_sec=60)
+    assert result.outcome == "success"
+    assert "Change approach" in agent.llm.calls[4][0].content
+    assert "Change approach" not in agent.llm.calls[5][0].content
+
+
+def test_overtime_stops_alternating_failed_actions_after_warning(tmp_path):
+    actions = [json.dumps({"tool": "read_file", "args": {"path": name}}) for name in "ababab"]
+    agent = _agent(tmp_path, actions, clock=lambda: 0)
+    result = agent.run(task_id="t", task_family="f", description="audit", verify=_verify_wrote("report"),
+                       max_steps=2, deadline_sec=60)
+    assert "progress stalled" in result.error
+    assert result.num_tool_calls == 6
+    assert len(agent.llm.calls) == 6
+    assert "Change approach" in agent.llm.calls[4][0].content
 
 
 def test_agent_injects_only_relevant_canonical_skill(tmp_path: Path) -> None:
