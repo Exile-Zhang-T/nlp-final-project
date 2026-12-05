@@ -669,6 +669,7 @@ def _prepare(workdir: Path) -> None:
     # added for, one directory over: leave it out and every mutation is
     # "killed" by a collection error that has nothing to do with the mutation.
     shutil.copytree(ROOT / "deploy", workdir / "deploy")
+    shutil.copytree(ROOT / "skills", workdir / "skills")
     shutil.copy(ROOT / "pyproject.toml", workdir / "pyproject.toml")
 
 
